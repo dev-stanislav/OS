@@ -8,6 +8,7 @@
 #include <kernel/string.h>
 #include <kernel/sysinfo.h>
 #include <kernel/vfs.h>
+#include <minios/block.h>
 
 static list_t devices = LIST_INIT(devices);
 /* Partitions that disappeared in a rescan.  Open descriptors may still point
@@ -150,6 +151,14 @@ static ssize_t blkdev_write(struct file *f, const void *buf, size_t n, u64 *pos)
     return done;
 }
 static int blkdev_fsync(struct file *f) { return bsync(f->priv); }
+static long blkdev_ioctl(struct file *f, u32 cmd, uintptr_t arg)
+{
+    struct block_device *bd = f->priv;
+    if (cmd == BLKFLUSH) return bsync(bd);
+    if (cmd != BLKRESCAN) return -ENOTTY;
+    if ((f->flags & O_ACCMODE) == O_RDONLY) return -EBADF;
+    return blk_rescan(bd);
+}
 static void blkdev_release(struct file *f)
 {
     struct block_device *bd = f->priv;
@@ -166,6 +175,7 @@ static const struct file_ops blkdev_ops = {
     .read = blkdev_read,
     .write = blkdev_write,
     .fsync = blkdev_fsync,
+    .ioctl = blkdev_ioctl,
 };
 
 /* --- Registration ----------------------------------------------------------- */
@@ -242,11 +252,11 @@ out:
     return error;
 }
 
-static int rescan(struct block_device *bd)
+/* Writes everything back and retires the partitions, unless something is mounted. */
+static int drop_partitions(struct block_device *bd)
 {
     struct block_device *part, *tmp;
-    list_for_each(part, &devices, node)
-        if (part->parent == bd && part->open_count) return -EBUSY;
+    if (in_use(bd)) return -EBUSY;
     int error = sync_views(bd);
     if (error) return error;
     list_for_each_safe(part, tmp, &devices, node) {
@@ -256,14 +266,33 @@ static int rescan(struct block_device *bd)
         part->sectors = 0;
         list_push_back(&retired, &part->node);
     }
-    if (bd->sectors) add_partitions(bd);
     return 0;
+}
+static int rescan(struct block_device *bd)
+{
+    int error = drop_partitions(bd);
+    if (!error && bd->sectors) add_partitions(bd);
+    return error;
 }
 int blk_rescan(struct block_device *bd)
 {
     if (bd->parent) return -EINVAL;
     mutex_lock(&blk_list_lock);
     int error = rescan(bd);
+    mutex_unlock(&blk_list_lock);
+    return error;
+}
+
+int blk_unregister(struct block_device *bd)
+{
+    if (bd->parent) return -EINVAL;
+    mutex_lock(&blk_list_lock);
+    int error = blk_find(bd->name) == bd ? drop_partitions(bd) : -ENODEV;
+    if (!error) {
+        devfs_unregister(bd->name);
+        list_remove(&bd->node);
+        bd->sectors = 0;                /* for descriptors that are still open */
+    }
     mutex_unlock(&blk_list_lock);
     return error;
 }

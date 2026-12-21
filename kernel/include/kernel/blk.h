@@ -43,6 +43,10 @@ struct block_device {
 /* Registers the device, creates /dev/<name>, scans MBR/GPT partitions.
  * The structure must stay allocated. */
 int blk_register(struct block_device *bd);
+/* Removes the device and its partitions from /dev; -EBUSY while one of them is
+ * mounted.  Descriptors may still be open: they get errors, and the structure
+ * may only be used for the same device name again, never freed. */
+int blk_unregister(struct block_device *bd);
 /* "hd" -> "hda", "hdb", ... */
 void blk_alloc_name(const char *prefix, char *out, size_t size);
 int blk_rescan(struct block_device *bd);        /* re-read partition table */

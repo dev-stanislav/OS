@@ -20,5 +20,11 @@ struct part_entry {
     u8 type;
 };
 #define MAX_PARTITIONS 128
+
+/* loop.c: attaching returns the number n of /dev/loop<n>. */
+struct file;
+int loop_attach(struct file *f, u32 flags);
+int loop_detach(u32 n);
+
 /* Fills `out`; returns the number of partitions (0 = no table) or -errno. */
 int partition_scan(struct block_device *bd, struct part_entry *out, u32 max);
