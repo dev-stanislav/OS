@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""HTTP and HTTPS servers for tests/host/http: httpserver.py DIRECTORY
+"""HTTP and HTTPS servers for tests/host/http and tests/test_network.py:
+httpserver.py DIRECTORY
 
 Prints "name port" lines, then "ready"; ends when standard input is closed."""
 import gzip
@@ -129,6 +130,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.reply(text.encode() + body)
         elif name == "text":
             self.reply(TEXT)
+        elif name == "big":                     # for the tests in QEMU
+            self.reply(FILE * 13)
+        elif name == "ca.pem":
+            with open(os.path.join(DIRECTORY, "System/Library/Certificates/ca.pem"), "rb") as file:
+                self.reply(file.read())
         elif name == "file":
             self.ranged(url.path, '"v1"')
         elif name == "status":

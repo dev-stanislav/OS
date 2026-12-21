@@ -1,0 +1,3 @@
+# Filesystems that are mounted at the start, besides / and /Temporary.
+# source      target            type    options
+#/dev/hdb1    /Volumes/Data     mnfs    nosuid,nodev

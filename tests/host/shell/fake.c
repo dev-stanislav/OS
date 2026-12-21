@@ -69,9 +69,9 @@ static const struct si_netif netifs[] = {
      .mtu = 1500, .flags = 2, .rx_packets = 10, .rx_bytes = 1000, .tx_packets = 12, .tx_bytes = 1200},
 };
 static const struct si_socket sockets[] = {
-    {.pid = 7, .family = 2, .type = 1, .laddr = {0}, .lport = 22, .state = 1},
+    {.pid = 7, .family = 2, .type = 1, .laddr = {0}, .lport = 22, .state = 10},
     {.pid = 12, .family = 2, .type = 1, .laddr = {10, 0, 2, 15}, .raddr = {1, 1, 1, 1}, .lport = 40000,
-     .rport = 80, .state = 4, .tx_queued = 5},
+     .rport = 80, .state = 1, .tx_queued = 5},
     {.pid = 7, .family = 2, .type = 2, .laddr = {0}, .lport = 68},
 };
 static const struct si_pci pci[] = {

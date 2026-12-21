@@ -165,11 +165,11 @@ bits 64
     mov rax, high_entry
     jmp rax
 
-section .boot.data progbits alloc noexec write align=8
+section .boot.data progbits alloc noexec nowrite align=8
 boot_gdt:
     dq 0
-    dq 0x00209A0000000000           ; 64-bit code
-    dq 0x0000920000000000           ; data
+    dq 0x00209B0000000000           ; 64-bit code (accessed bit preset:
+    dq 0x0000930000000000           ; data         the table is read-only)
 boot_gdt_pointer:
     dw $ - boot_gdt - 1
     dd boot_gdt

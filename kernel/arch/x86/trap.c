@@ -186,6 +186,11 @@ void trap_user_return(struct trapframe *tf)
         irq_disable();
         if (!current->need_resched) break;
     }
+#ifdef __x86_64__
+    /* IRET to a non-canonical address would fault in kernel mode; such a
+     * frame (a bad signal handler, say) faults at address 0 in user mode. */
+    if (unlikely(tf->rip >= USER_END)) tf->rip = 0;
+#endif
     sched_leave_kernel();
 }
 

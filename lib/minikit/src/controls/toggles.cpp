@@ -6,17 +6,17 @@ namespace mk {
 namespace {
 constexpr float kBox = 16, kGap = 8;
 
-void drawBox(Painter& p, Rect r, float radius, bool filled, bool enabled, bool hot, bool pressed)
+void drawBox(Painter& p, Rect r, float radius, bool filled, bool enabled, float hot, bool pressed)
 {
     const Theme& t = theme();
     if (!enabled) {
         p.fill(r, radius, t.controlDisabled);
         p.stroke(r, radius, 1, t.separator);
     } else if (filled) {
-        p.fill(r, radius, pressed ? t.accentPressed : hot ? t.accentHover : t.accent);
+        p.fill(r, radius, pressed ? t.accentPressed : gfx_mix(t.accent, t.accentHover, hot));
     } else {
         p.fill(r, radius, pressed ? t.controlPressed : t.field);
-        p.stroke(r, radius, 1, hot ? t.textSecondary : t.fieldBorder);
+        p.stroke(r, radius, 1, gfx_mix(t.fieldBorder, t.textSecondary, hot));
     }
 }
 }  // namespace
@@ -50,13 +50,15 @@ void Checkbox::paint(Painter& p)
     const Theme& t = theme();
     bool on = enabled();
     Rect box{0, std::round((bounds().h - kBox) / 2), kBox, kBox};
-    drawBox(p, box, 5, checked_ || mixed, on, hovered(), pressed_);
+    drawBox(p, box, 5, checked_ || mixed, on, hover_, pressed_);
     if (checked_ || mixed)
         p.icon(mixed ? "symbols/minus" : "symbols/check", box.inset(1), on ? t.onAccent : t.textDisabled);
     if (!title_.empty())
         p.text(title_, {kBox + kGap, 0, bounds().w - kBox - kGap, bounds().h}, t.body, on ? t.text : t.textDisabled);
     if (focusRingVisible()) p.focusRing(box, 5);
 }
+void Checkbox::mouseEnter() { fadeHover(this, &hover_, true); }
+void Checkbox::mouseLeave() { fadeHover(this, &hover_, false); }
 bool Checkbox::mouseDown(const MouseEvent& e)
 {
     if (e.button != 1) return false;
@@ -112,7 +114,7 @@ void RadioGroup::paint(Painter& p)
         bool chosen = static_cast<int>(i) == selected_;
         Rect row{0, static_cast<float>(i) * h, bounds().w, h};
         Rect box{0, row.y + std::round((h - kBox) / 2), kBox, kBox};
-        drawBox(p, box, kBox / 2, chosen, on, hot_ == static_cast<int>(i), false);
+        drawBox(p, box, kBox / 2, chosen, on, hot_ == static_cast<int>(i) ? 1.0f : 0.0f, false);
         if (chosen) p.circle(box.center(), 3, on ? t.onAccent : t.textDisabled);
         p.text(options_[i], {kBox + kGap, row.y, row.w - kBox - kGap, h}, t.body, on ? t.text : t.textDisabled);
         if (focusRingVisible() && (chosen || (selected_ < 0 && i == 0))) p.focusRing(box, kBox / 2);
@@ -186,7 +188,7 @@ void Switch::paint(Painter& p)
     p.save();
     if (!enabled()) p.opacity(0.4f);
     Color off = pressed_ ? gfx_mix(t.fieldBorder, t.text, 0.15f) : t.fieldBorder;
-    Color on = pressed_ ? t.accentPressed : hovered() && enabled() ? t.accentHover : t.accent;
+    Color on = pressed_ ? t.accentPressed : gfx_mix(t.accent, t.accentHover, enabled() ? hover_ : 0);
     p.fill(r, r.h / 2, gfx_mix(off, on, position_));
     Point c{r.x + 10 + 16 * position_, r.y + 10};
     // Held down, the knob reaches for the other side.
@@ -197,6 +199,8 @@ void Switch::paint(Painter& p)
     p.restore();
     if (focusRingVisible()) p.focusRing(r, r.h / 2);
 }
+void Switch::mouseEnter() { fadeHover(this, &hover_, true); }
+void Switch::mouseLeave() { fadeHover(this, &hover_, false); }
 bool Switch::mouseDown(const MouseEvent& e)
 {
     if (e.button != 1) return false;

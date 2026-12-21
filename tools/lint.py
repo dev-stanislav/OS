@@ -93,17 +93,19 @@ def check_files(files, vendored):
             continue                                    # adapted from another project
         code = path.endswith(SOURCE)
         wide = "enerated by" in text[:400] or path.startswith("tools/assets/")      # data tables
+        test = path.startswith("tests/")            # scripts and expected output are kept as they are
         for number, line in enumerate(text.split("\n"), 1):
             if re.match(r"(<{7}|>{7}) ", line):
                 report(path, number, "merge conflict mark")
             if "lint: allow" in line or not code:
                 continue
-            if "\t" in line and not path.endswith((".mk", ".asm")):
+            if "\t" in line and not test and not path.endswith((".mk", ".asm")):
                 report(path, number, "tab character")
-            if line != line.rstrip():
+            if line != line.rstrip() and not test:
                 report(path, number, "trailing blanks")
-            if len(line) > 130 and not wide:
-                report(path, number, "line longer than 130 characters")
+            limit = 180 if test else 130
+            if len(line) > limit and not wide:
+                report(path, number, "line longer than %d characters" % limit)
             found = WORDS.search(line)
             if found:
                 report(path, number, "unfinished work: " + found.group(0))

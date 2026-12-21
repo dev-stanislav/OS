@@ -351,8 +351,8 @@ static void default_variables(void)
     char text[1200], cwd[1100];
     var_set("IFS", " \t\n", 0);
     var_set("OPTIND", "1", 0);
-    if (!var_get("PATH")) var_set("PATH", "/System/Commands", V_EXPORT);
-    if (!var_get("HOME") && cmd_user_by_id(getuid(), &u)) var_set("HOME", u.home, V_EXPORT);
+    if (!var_get("PATH")) var_set("PATH", "/System/Commands:/Library/Commands", V_EXPORT);
+    if ((sh.interactive || sh.login) && !var_get("HOME") && cmd_user_by_id(getuid(), &u)) var_set("HOME", u.home, V_EXPORT);
     snprintf(text, sizeof(text), "%d", (int)getppid());
     var_set("PPID", text, 0);
     var_set("PS4", "+ ", 0);

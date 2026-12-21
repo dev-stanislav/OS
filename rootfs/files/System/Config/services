@@ -1,0 +1,28 @@
+# The background programs that init starts, from top to bottom.
+#
+#   name  restart  user  conditions  [option=value...]  command [argument...]
+#
+# restart     always, on-failure or never (runs once)
+# conditions  "-" for none, or a list without blanks: graphical, text, live, or
+#             any start option such as safe, recovery, console=ttyS0; "!" in
+#             front means the opposite
+# options     tty=DEVICE     run on this terminal instead of logging the output
+#             term=NAME      its TERM (xterm)
+#             wait=PATH      wait until PATH exists, at most ten seconds
+#             nice=N         priority from -20 to 19
+#
+# After a change: service reload
+
+# Completes or takes back what a power failure interrupted.
+packages      never   root  !recovery          /System/Commands/minipkg recover
+networkd      always  root  !safe,!recovery    /System/Services/networkd
+authd         always  root  graphical          /System/Services/authd
+windowserver  always  root  graphical          nice=-5 /System/Services/windowserver
+audiod        always  root  graphical,!safe    nice=-10 /System/Services/audiod
+loginwindow   always  root  graphical          wait=/Temporary/run/windowserver.tokens /System/Services/loginwindow
+
+# Text consoles.  The recovery shell needs no password: whoever can choose the
+# start options has the machine in his hands anyway.
+console       always  root  text,!recovery  tty=/dev/console /System/Commands/login
+recovery      always  root  recovery           tty=/dev/console /System/Commands/login -f root
+serial        always  root  console=ttyS0      tty=/dev/ttyS0 term=dumb /System/Commands/login -f root

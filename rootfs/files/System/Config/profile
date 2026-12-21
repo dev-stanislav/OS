@@ -1,0 +1,8 @@
+# Read by every login shell, before ~/.profile.
+export PATH=/System/Commands:/Library/Commands
+export PAGER=less
+export EDITOR=edit
+umask 022
+
+alias ll='ls -l'
+alias la='ls -la'

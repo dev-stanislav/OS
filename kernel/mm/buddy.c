@@ -75,6 +75,7 @@ struct page *buddy_alloc(struct buddy *b, unsigned order, unsigned max_zone)
                 half->order = (u8)have;
                 list_push_front(&b->free[zone][have], &half->node);
             }
+            page->flags |= PG_HEAD;
             page->order = (u8)order;
             b->free_pages -= 1ull << order;
             return page;
@@ -89,13 +90,11 @@ int buddy_free(struct buddy *b, struct page *page, unsigned order)
     if (page < b->pages || pfn >= b->npages || order > MAX_ORDER ||
         (pfn & ((1ull << order) - 1)) || pfn + (1ull << order) > b->npages)
         return -EINVAL;
-    if ((page->flags & (PG_FREE | PG_RESERVED)) || page->order != order) return -EINVAL;
-    /* Part of a larger free block?  Its head would sit at an aligned frame
-     * below and cover this one. */
-    for (unsigned o = order + 1; o <= MAX_ORDER; o++) {
-        struct page *head = &b->pages[pfn & ~((1ull << o) - 1)];
-        if (head != page && (head->flags & PG_FREE) && head->order >= o) return -EINVAL;
-    }
+    /* Only the first page of an allocated block carries PG_HEAD: pages inside
+     * a block, free pages and reserved ones are all refused. */
+    if (!(page->flags & PG_HEAD) || (page->flags & (PG_FREE | PG_RESERVED)) ||
+        page->order != order)
+        return -EINVAL;
     insert_free(b, pfn, order);
     b->free_pages += 1ull << order;
     return 0;

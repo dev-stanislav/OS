@@ -36,7 +36,7 @@ static struct regs backdoor(u32 command, u32 argument)
 }
 
 static bool active;
-static u32 last_x, last_y;
+static u32 last_x = ~0u, last_y = ~0u;
 static u8 last_buttons;
 
 static bool request_absolute(void)

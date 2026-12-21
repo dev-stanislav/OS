@@ -6,6 +6,7 @@
 
 #define PG_RAM 0x8000           /* internal: the frame exists (usable RAM) */
 #define PG_LARGE 0x4000         /* internal: head of a multi-page kmalloc */
+#define PG_HEAD 0x2000          /* internal: first page of an allocated block */
 
 enum { ZONE_ISA, ZONE_DMA32, ZONE_NORMAL, ZONE_COUNT };
 #define ZONE_ISA_PAGES 0x1000ull        /* 16 MiB */

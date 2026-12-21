@@ -128,8 +128,9 @@ TEST(relayout_is_cached_and_fast)
     for (Probe* p : leaves) after += p->measures;
     printf("    relayout of 451 views with one change: %.3f ms (with sanitizers)\n", each);
     CHECK(each < 1.0);
-    // Only the changed leaf is measured again, for a few proposals.
-    CHECK(after - before <= rounds * 4);
+    // Only the changed row is measured again (its ten views get new proposals),
+    // not the other 390.
+    CHECK(after - before <= rounds * 10 * 4);
 }
 
 TEST(scroll_view)
@@ -208,10 +209,10 @@ TEST(tab_bar)
     t->select(one);
     w->show();
     ui::advance(0);
-    ui::click(w, {200, 18});
+    ui::click(w, {300, 18});
     EQUAL(chosen, two);
     EQUAL(t->selected(), two);
-    ui::click(w, {200, 18}, 3);                 // middle button closes
+    ui::click(w, {300, 18}, 3);                 // middle button closes
     EQUAL(closed, two);
     ui::click(w, {588, 18});
     EQUAL(added, 1);

@@ -123,15 +123,15 @@ std::unique_ptr<View> choices()
 std::unique_ptr<View> values()
 {
     auto page = newPage(tr("Values"));
-    auto* row = sample(page.get(), tr("Slider: continuous, five steps, with symbols, disabled"), 24);
+    auto* row = sample(page.get(), tr("Slider: continuous, five steps, with symbols, disabled"), 18);
     auto* number = new Label("40");
-    sized(row->add<Slider>(0, 100, 40, [number](double v) { number->setText(std::to_string(static_cast<int>(v))); }), 130);
+    sized(row->add<Slider>(0, 100, 40, [number](double v) { number->setText(std::to_string(static_cast<int>(v))); }), 120);
     sized(number, 26);
     row->addView(std::unique_ptr<View>(number));
-    auto* steps = sized(row->add<Slider>(0, 4, 2), 130);
+    auto* steps = sized(row->add<Slider>(0, 4, 2), 120);
     steps->step = 1;
     steps->ticks = 5;
-    auto* volume = sized(row->add<Slider>(0, 100, 64), 180);
+    auto* volume = sized(row->add<Slider>(0, 100, 64), 170);
     volume->minIcon = "symbols/volume-1";
     volume->maxIcon = "symbols/volume-3";
     disabled(sized(row->add<Slider>(0, 100, 30), 90));
@@ -190,7 +190,10 @@ std::unique_ptr<View> texts()
     row->add<Label>("192.168.1.24", theme().mono)->selectable = true;
 
     row = sample(page.get(), tr("Text area"));
-    auto* area = sized(row->add<TextView>(), 540, 120);
+    auto* frame = sized(row->add<VStack>(0, 1), 560, 122);
+    frame->background = theme().separatorStrong;
+    auto* area = frame->add<TextView>();
+    area->layout.grow = 1;
     area->placeholder = tr("Write something");
     area->setText("Light at the horizon.\n\nText wraps at the edge of the view, keeps its place when the window is "
                   "resized, and knows \xD1\x83\xD0\xBA\xD1\x80\xD0\xB0\xD1\x97\xD0\xBD\xD1\x81\xD1\x8C\xD0\xBA\xD1\x83, "
@@ -211,7 +214,7 @@ std::unique_ptr<View> lists()
         box->layout.height = 330;
         return box;
     };
-    auto* files = frame(260)->add<ListView>();
+    auto* files = frame(230)->add<ListView>();
     files->layout.grow = 1;
     files->selectionMode = Selection::Multiple;
     files->name = "files";
@@ -228,7 +231,7 @@ std::unique_ptr<View> lists()
         return DataBundle::text(all);
     };
 
-    auto* people = frame(230)->add<ListView>();
+    auto* people = frame(200)->add<ListView>();
     people->layout.grow = 1;
     people->separators = true;
     people->iconSize = 28;
@@ -236,7 +239,7 @@ std::unique_ptr<View> lists()
                       {.title = "Taras", .subtitle = tr("Standard account"), .icon = "symbols/user"},
                       {.title = tr("Guest"), .subtitle = tr("Files are erased at logout"), .icon = "symbols/user"}});
 
-    auto* side = frame(180)->add<VStack>();
+    auto* side = frame(170)->add<VStack>();
     side->background = theme().sidebar;
     side->layout.grow = 1;
     auto* places = side->add<ListView>();

@@ -206,6 +206,7 @@ void boot_info_parse(uintptr_t magic, uintptr_t info)
     if (boot_fb.valid)
         kinfo("framebuffer %ux%u, %u bpp at %#llx", boot_fb.width, boot_fb.height, boot_fb.bpp,
               (unsigned long long)boot_fb.phys);
+    if (boot_rsdp) kinfo("ACPI RSDP at %#llx", (unsigned long long)boot_rsdp);
     if (!boot_mem_count) panic("the boot loader (magic %#lx) gave no memory map",
                                (unsigned long)magic);
 }

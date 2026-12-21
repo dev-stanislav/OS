@@ -53,6 +53,8 @@ public:
     void themeChanged() override;
     Cursor cursorAt(Point p) override;
     std::string accessibleText() const override;        // never the text of a secure field
+    const char* role() const override { return "textfield"; }
+    std::string accessibleValue() const override { return secure ? "" : text_; }
 private:
     struct State { std::string text; int caret, anchor; };
     enum class Step { None, Typing, Deleting, Other };
@@ -190,6 +192,8 @@ public:
     int dragOver(const DragEvent& e) override;
     void dragLeave() override;
     int dropped(const DragEvent& e) override;
+    const char* role() const override { return "textarea"; }
+    std::string accessibleText() const override;        // the first 16 KiB
 private:
     struct Impl;
     std::shared_ptr<TextDocument> document_;

@@ -20,6 +20,11 @@
  * LUMA_AUDIO_ROOM on the socket.  An impossible `write` counter ends the
  * stream; nothing else in the ring is trusted or even read by the service.
  *
+ * When the ring runs empty the service plays silence and goes on as soon as
+ * there are new frames.  After five seconds without any it sets `state` to
+ * LUMA_AUDIO_STOPPED, so that the device can be switched off: a program that
+ * finds that state after storing `write` sends LUMA_AUDIO_START again.
+ *
  * Volumes are 0..100; the amplitude is (volume / 100)^2.  All changes are
  * smooth ramps.  The master volume comes from the preferences domain "sound"
  * of the user whose session it is (see <base/prefs.h>). */
@@ -39,9 +44,11 @@ enum luma_audio_op {
                              * Answer: value[0] = capacity, + descriptor */
     LUMA_AUDIO_START,       /* play what is, and will be, in the ring */
     LUMA_AUDIO_PAUSE,       /* fade out quickly; START continues */
-    LUMA_AUDIO_FLUSH,       /* value[0] = `write`: drop everything before it */
+    LUMA_AUDIO_FLUSH,       /* value[0] = `write`: drop everything before it;
+                             * also takes back DRAIN */
     LUMA_AUDIO_DRAIN,       /* the end: play the rest, then LUMA_AUDIO_DRAINED.
-                             * value[0] = 1: also after the connection closed */
+                             * value[0] = 1: also after the connection was
+                             * closed, for at most 10 seconds */
     LUMA_AUDIO_VOLUME,      /* value[0] = volume of the stream */
     LUMA_AUDIO_TITLE,       /* title */
 

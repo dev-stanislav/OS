@@ -1,5 +1,6 @@
 /* passwd, group and shadow below /System/Config, passwords, switching user. */
 #include <cmd.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
@@ -405,11 +406,51 @@ bool cmd_become(const struct cmd_user *u, bool clean_environment)
         clearenv();
         for (int i = 0; i < 3; i++)
             if (keep[i]) setenv(names[i], keep[i], 1);
-        setenv("PATH", "/System/Commands:/Library/Packages/bin", 1);
+        setenv("PATH", "/System/Commands:/Library/Commands", 1);
     }
     setenv("USER", u->name, 1);
     setenv("LOGNAME", u->name, 1);
     setenv("HOME", u->home[0] ? u->home : "/", 1);
     setenv("SHELL", u->shell[0] ? u->shell : "/System/Commands/sh", 1);
     return true;
+}
+
+static int give_away(const struct cmd_entry *e, void *context)
+{
+    const struct cmd_user *u = context;
+    if (lchown(e->path, u->uid, u->gid)) cmd_err("%s", e->path);
+    return CMD_WALK_NEXT;
+}
+
+bool cmd_create_home(const struct cmd_user *u, const char *home)
+{
+    static const char *const folders[] = {
+        "Desktop", "Documents", "Downloads", "Pictures", "Music", "Library",
+    };
+    struct stat st;
+    if (!lstat(home, &st)) return true;
+    char *skel = config_path("skel"), *parent = cmd_strdup(home), *slash = strrchr(parent, '/');
+    bool ok = true;
+    if (slash && slash != parent) *slash = 0, ok = cmd_mkdirs(parent, 0755);
+    /* Private until it is complete and belongs to the user. */
+    ok = ok && !mkdir(home, 0700);
+    struct cmd_copy how = {.recursive = true, .force = true, .no_deref = true};
+    DIR *d = ok ? opendir(skel) : NULL;
+    for (struct dirent *e; d && (e = readdir(d));) {
+        if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+        char *from = cmd_join(skel, e->d_name), *to = cmd_join(home, e->d_name);
+        ok = cmd_copy(from, to, &how) && ok;
+        free(from);
+        free(to);
+    }
+    if (d) closedir(d);
+    for (size_t i = 0; ok && i < CMD_COUNT(folders); i++) {
+        char *path = cmd_join(home, folders[i]);
+        ok = !mkdir(path, 0755) || errno == EEXIST;
+        free(path);
+    }
+    if (ok) cmd_walk(home, 0, give_away, (void *)(uintptr_t)u);
+    free(skel);
+    free(parent);
+    return ok;
 }
