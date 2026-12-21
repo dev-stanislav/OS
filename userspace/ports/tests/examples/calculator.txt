@@ -1,0 +1,11 @@
+1
+10
+-4
+7
+(1 + 2
+      ^ expected ')'
+1 / 0
+     ^ division by zero
+foo + 1
+^ unknown name
+3

@@ -9,7 +9,9 @@ System calls go through tests/host/libc/linux/personality.c (docs/LIBC.md), so
 this needs an x86_64 Linux machine that can also run 32-bit programs.
 """
 import argparse
+import errno
 import importlib.util
+import os
 import platform
 import re
 import subprocess
@@ -74,7 +76,7 @@ class System:
                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=TIMEOUT)
         except subprocess.TimeoutExpired:
             raise Failure(f"no end after {TIMEOUT} s: {command[0]}")
-        text = done.stdout.decode("latin-1")
+        text = done.stdout.decode("utf-8", "surrogateescape")
         status = done.returncode if done.returncode >= 0 else 128 - done.returncode
         if check and status:
             raise Failure(f"{Path(command[0]).name}: exit status {status}\n{text}")
@@ -105,7 +107,7 @@ REPLACE = {"96_nodata_wanted": ("  non-zero/non-zero", "  zero/non-zero")}
 
 def tests2(system, tmp, name):
     source = TESTS2 / f"{name}.c"
-    expected = (TESTS2 / f"{name}.expect").read_text(encoding="latin-1")
+    expected = (TESTS2 / f"{name}.expect").read_text(encoding="utf-8", errors="surrogateescape")
     expected = expected.replace(*REPLACE.get(name, ("", "")))
     flags = [*FLAGS.get(name, []), *(TESTS2 / f for f in MORE_FILES.get(name, []))]
     # Some files contain many small programs, the output names them.
@@ -239,6 +241,7 @@ def lua_command(system, tmp):
 
 # --- Compiling, linking and running with tcc ------------------------------------
 SAMPLES = HERE / "tcc"
+EXAMPLES = ["hello", "formats", "numbers", "structures", "files", "words", "threads", "json", "calculator"]
 
 
 def program_output(system, tmp, *arguments, run=(), status=0, stdin=""):
@@ -406,6 +409,43 @@ def errors(system, tmp):
     compare(f"1 tcc: error: could not write '{tmp}/none/out': No such file or directory", f"{status} {text}")
 
 
+def example(system, tmp, name):
+    """A program of /Developer/examples: the same output with clang and tcc, and the expected one."""
+    source = system.developer / "examples/c" / name
+    sources = sorted(source.glob("*.c")) if source.is_dir() else [source.with_suffix(".c")]
+    objects = []
+    for file in sources:
+        objects.append(system.clang(file, tmp / f"{file.stem}.o", "-Werror"))
+    data = HERE / "examples"
+    stdin = (data / f"{name}.in").read_text(encoding="utf-8") if (data / f"{name}.in").exists() else ""
+    expected = (data / f"{name}.txt").read_text(encoding="utf-8")
+    for files in (objects, sources):
+        text = system.compile("-Wall", "-o", tmp / "program", *files, system.personality, check=True)[1]
+        if text:
+            raise Failure(text)
+        compare(expected, system.run(tmp / "program", cwd=tmp, stdin=stdin)[1])
+
+
+def example_messages(system, tmp):
+    """The JSON formatter names the place of mistakes; system.c starts."""
+    examples = system.developer / "examples/c"
+    system.compile("-o", tmp / "json", examples / "json.c", system.personality, check=True)
+    for text, message in (
+        ("[1, 2,\n 3,]", "2:4: a value is missing here"), ('{"a" 1}', "1:6: expected ':' after \"a\""),
+        ('{"a":1,}', "1:8: expected a name in quotes"), ("[1 2]", "1:4: expected ',' or ']'"),
+        ('"abc', "1:5: the string has no end"), ("", "1:1: a value is missing at the end"),
+        ("1 2", "1:3: unexpected text after the value"), ("[01]", "1:2: bad number"),
+        ('"\\q"', "1:3: unknown escape sequence"), ('"\\u12"', "1:5: \\u needs four hexadecimal digits"),
+        ("1e999", "1:1: the number is too large"), ("[" * 201 + "]" * 201, "1:201: more than 200 levels"),
+    ):
+        compare(f"1 input:{message}", "{} {}".format(*system.run(tmp / "json", stdin=text)))
+    compare('0 [1,{"a":"b"}]', "{} {}".format(*system.run(tmp / "json", "-c", stdin='[ 1, {"a" : "b"} ]')))
+    # The Linux personality has no list of processes: system.c stops after the first part.
+    text = program_output(system, tmp, examples / "system.c", status=1)
+    if not text.endswith(f"system: {os.strerror(errno.ENOSYS)}\n") or "MiniOS linux-test" not in text:
+        raise Failure(text)
+
+
 def compiles_lua(system, tmp):
     sources = [p for p in sorted((PORTS / "lua/src").glob("*.c")) if p.name != "luac.c"]
     system.compile("-o", tmp / "lua", "-DLUA_USE_POSIX", *sources, system.personality, "-lm", check=True)
@@ -435,6 +475,9 @@ def other_cases(system):
     yield "executable", lambda tmp: executable(system, tmp)
     yield "options", lambda tmp: options(system, tmp)
     yield "errors", lambda tmp: errors(system, tmp)
+    for name in EXAMPLES:
+        yield f"examples/{name}", lambda tmp, name=name: example(system, tmp, name)
+    yield "examples/messages", lambda tmp: example_messages(system, tmp)
     yield "compiles-lua", lambda tmp: compiles_lua(system, tmp)
     yield "compiles-itself", lambda tmp: compiles_itself(system, tmp)
     yield "lua/command", lambda tmp: lua_command(system, tmp)
@@ -461,6 +504,7 @@ def main():
             directory.mkdir(parents=True, exist_ok=True)
             System(arch, options.makefile, directory)
         return 0
+    sys.stdout.reconfigure(errors="backslashreplace")
     failed = total = 0
     for arch in archs:
         with tempfile.TemporaryDirectory(prefix="ports-") as directory:
