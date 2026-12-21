@@ -1,5 +1,7 @@
 #include <unistd.h>
 
+#include "../../../assets/tokens/luma_tokens.hpp"
+#include "core/tokens.h"
 #include "kit.h"
 
 static std::string root;
@@ -9,6 +11,27 @@ void picture(Window* w, const std::string& name)
 {
     ui::advance(0);
     CHECK(ui::savePng(w->snapshot(), "tests/out/minikit/" + name + ".png"));
+}
+
+// lib/minikit/src/core/tokens.h is a copy of the design system's tokens.
+TEST(tokens_agree)
+{
+    namespace t = mk::tokens;
+    constexpr size_t roles = sizeof(luma::Palette) / sizeof(uint32_t);
+    EQUAL(sizeof(t::roles) / sizeof(t::roles[0]), roles);
+    uint32_t light[roles], dark[roles];
+    memcpy(light, &luma::kLight, sizeof(light));
+    memcpy(dark, &luma::kDark, sizeof(dark));
+    for (size_t i = 0; i < roles; i++) CHECK(t::roles[i].light == light[i] && t::roles[i].dark == dark[i]);
+    EQUAL(sizeof(t::accents) / sizeof(t::accents[0]), sizeof(luma::kAccents) / sizeof(luma::kAccents[0]));
+    for (size_t i = 0; i < sizeof(t::accents) / sizeof(t::accents[0]); i++) {
+        EQUAL(std::string(t::accents[i].name), std::string(luma::kAccents[i][0].name));
+        for (int d = 0; d < 2; d++) {
+            const luma::Accent& a = luma::kAccents[i][d];
+            const t::AccentTone& b = d ? t::accents[i].dark : t::accents[i].light;
+            CHECK(a.fill == b.fill && a.hover == b.hover && a.pressed == b.pressed && a.text == b.text);
+        }
+    }
 }
 
 int main(int argc, char** argv)
