@@ -142,7 +142,8 @@ static void record(bool insert, struct pos at, struct pos end, char *s, size_t n
     if (saved_at > change_now) saved_at = (size_t)-1;   /* that state is gone */
     if (change_count == change_cap)
         history = cmd_realloc(history, (change_cap = change_cap * 2 + 256) * sizeof(*history));
-    history[change_count++] = (struct change){.insert = insert, .at = at, .end = end, .cursor = cur, .s = s, .n = n, .step = step};
+    history[change_count++] = (struct change){
+        .insert = insert, .at = at, .end = end, .cursor = cur, .s = s, .n = n, .step = step};
     change_now = change_count;
     modified = change_now != saved_at;
 }
@@ -334,7 +335,8 @@ static void draw(const char *prompt)
                 space > -cols / 2 ? where : "");
     if (prompt) cbuf_str(&out, prompt);
     else if (message[0]) cbuf_printf(&out, "%.*s", cols - 1, message);
-    else cbuf_str(&out, cols > 70 ? "^S save  ^Q quit  ^F find  ^R replace  ^Z undo  ^K cut  ^V insert  F1 help" : "^S save ^Q quit F1 help");
+    else cbuf_str(&out, cols > 70 ? "^S save  ^Q quit  ^F find  ^R replace  ^Z undo  ^K cut  ^V insert  F1 help"
+                                  : "^S save ^Q quit F1 help");
     cbuf_str(&out, "\033[K");
     if (!prompt) cbuf_printf(&out, "\033[%zu;%dH", cur.line - top + 1, margin + column - left + 1);
     cbuf_str(&out, "\033[?25h");
@@ -432,7 +434,8 @@ static bool save(void)
     }
     if (exists && (!file_known || now.st_mtim.tv_sec != file_stat.st_mtim.tv_sec ||
                    now.st_mtim.tv_nsec != file_stat.st_mtim.tv_nsec || now.st_ino != file_stat.st_ino) &&
-        choose(file_known ? "The file was changed by another program. Overwrite it? (y/n)" : "The file exists. Overwrite it? (y/n)", "yn") != 'y')
+        choose(file_known ? "The file was changed by another program. Overwrite it? (y/n)"
+                          : "The file exists. Overwrite it? (y/n)", "yn") != 'y')
         return free(path), false;
     struct cbuf temporary = {0};
     int error = 0;

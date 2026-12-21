@@ -95,7 +95,8 @@ static void draw(const char *message)
     printf("cpu   %5.1f%% user, %5.1f%% system, %5.1f%% devices, %5.1f%% idle", percent(user, all), percent(system, all),
            percent(irq, all), percent(idle, all));
     end_line(&left);
-    printf("mem   %s of %s used, %s cache", cmd_human(a, m.total - m.free - m.cache), cmd_human(b, m.total), cmd_human(c, m.cache));
+    printf("mem   %s of %s used, %s cache", cmd_human(a, m.total - m.free - m.cache),
+           cmd_human(b, m.total), cmd_human(c, m.cache));
     end_line(&left);
     if (message) printf("\033[1m%s\033[0m", message);
     end_line(&left);
@@ -190,7 +191,8 @@ int main(int argc, char **argv)
     while ((c = cmd_getopt(argc, argv, "d:n:b", "delay:d iterations:n batch:b")) != -1) {
         if (c == 'b') batch = true;
         if (c == 'n' && !cmd_number(cmd_optarg, 1, 1 << 30, &times)) cmd_usage("-n needs a number");
-        if (c == 'd' && (!cmd_duration(cmd_optarg, &pause_time) || pause_time < 0.1)) cmd_usage("-d needs a time of 0.1 s or more");
+        if (c == 'd' && (!cmd_duration(cmd_optarg, &pause_time) || pause_time < 0.1))
+            cmd_usage("-d needs a time of 0.1 s or more");
     }
     if (!isatty(0) || !isatty(1)) batch = true;
     if (batch && times < 0 && !isatty(1)) times = 1;

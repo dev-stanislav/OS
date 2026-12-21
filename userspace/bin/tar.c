@@ -322,7 +322,8 @@ static bool next_member(struct member *m)
         unsigned sum = 8 * ' ';
         for (size_t i = 0; i < sizeof(h); i++) if (i < 148 || i >= 156) sum += ((unsigned char *)&h)[i];
         long long size = number(h.size, 12);
-        if (number(h.checksum, 8) != (long long)sum || size < 0) cmd_diex(2, "%s: this is not a tar archive, or it is damaged", archive_name);
+        if (number(h.checksum, 8) != (long long)sum || size < 0)
+            cmd_diex(2, "%s: this is not a tar archive, or it is damaged", archive_name);
         if (h.type == 'x' || h.type == 'g' || h.type == 'L' || h.type == 'K') {
             char *s = read_text(size);
             if (h.type == 'x') parse_pax(s, size, &x);

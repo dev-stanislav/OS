@@ -64,7 +64,8 @@ int main(int argc, char **argv)
     struct si_mount *m = minios_sysinfo_list(SYSINFO_MOUNTS, sizeof(*m), 0, &n);
     if (!m) cmd_die(1, "no information about filesystems");
     printf("%-14s%s", "Filesystem", types ? " Type   " : "");
-    printf(" %10s %10s %10s %5s Mounted on\n", inodes ? "Files" : human ? "Size" : "1K-blocks", "Used", inodes ? "Free" : "Available", "Use%");
+    printf(" %10s %10s %10s %5s Mounted on\n", inodes ? "Files" : human ? "Size" : "1K-blocks", "Used",
+           inodes ? "Free" : "Available", "Use%");
     if (cmd_optind == argc) {
         for (size_t i = 0; i < n; i++) if (all || m[i].blocks) print(&m[i]);
     } else for (int i = cmd_optind; i < argc; i++) {

@@ -116,7 +116,8 @@ static void print_long(const struct entry *list, size_t n)
         if (w > owner) owner = w;
         w = numeric ? snprintf(text, sizeof(text), "%u", (unsigned)s->st_gid) : (int)strlen(cmd_gid_name(s->st_gid));
         if (w > group) group = w;
-        if (S_ISCHR(s->st_mode) || S_ISBLK(s->st_mode)) w = snprintf(text, sizeof(text), "%u, %3u", (unsigned)major(s->st_rdev), (unsigned)minor(s->st_rdev));
+        if (S_ISCHR(s->st_mode) || S_ISBLK(s->st_mode))
+            w = snprintf(text, sizeof(text), "%u, %3u", (unsigned)major(s->st_rdev), (unsigned)minor(s->st_rdev));
         else if (human) w = (int)strlen(cmd_human(buf, s->st_size));
         else w = snprintf(text, sizeof(text), "%lld", (long long)s->st_size);
         if (w > size) size = w;

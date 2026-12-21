@@ -42,7 +42,8 @@ int main(int argc, char **argv)
     struct si_socket *s = minios_sysinfo_list(SYSINFO_SOCKETS, sizeof(*s), 0, &n);
     if (!s) cmd_die(1, "no information about connections");
     struct si_proc *p = programs ? minios_sysinfo_list(SYSINFO_PROCS, sizeof(*p), 0, &count) : NULL;
-    printf("Proto Recv-Q Send-Q %-21s %-21s %-11s%s\n", "Local address", "Remote address", "State", programs ? " PID/Program" : "");
+    printf("Proto Recv-Q Send-Q %-21s %-21s %-11s%s\n", "Local address", "Remote address", "State",
+           programs ? " PID/Program" : "");
     for (size_t i = 0; i < n; i++) {
         bool is_tcp = s[i].type == SOCK_STREAM, is_udp = s[i].type == SOCK_DGRAM;
         bool server = is_tcp ? s[i].state == TCP_LISTEN : !s[i].rport;

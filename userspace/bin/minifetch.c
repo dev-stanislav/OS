@@ -59,7 +59,8 @@ int main(int argc, char **argv)
     for (size_t i = 0; i < n; i++)
         if (!strcmp(mounts[i].target, "/") && mounts[i].blocks)
             row("Disk", "%s of %s used (%s%s)", cmd_human(a, (mounts[i].blocks - mounts[i].blocks_free) * mounts[i].block_size),
-                cmd_human(b, mounts[i].blocks * mounts[i].block_size), mounts[i].fstype, s.flags & SI_FLAG_LIVE ? ", in memory" : "");
+                cmd_human(b, mounts[i].blocks * mounts[i].block_size), mounts[i].fstype,
+                s.flags & SI_FLAG_LIVE ? ", in memory" : "");
     free(mounts);
     struct si_netif *nif = minios_sysinfo_list(SYSINFO_NETIFS, sizeof(*nif), 0, &n);
     for (size_t i = 0; i < n; i++)
