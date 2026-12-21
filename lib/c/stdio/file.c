@@ -201,7 +201,9 @@ int __stdio_underflow(FILE *f)
 
 int64_t __stdio_tell(FILE *f)
 {
-    int64_t pos = f->seek(f, 0, SEEK_CUR);
+    /* Text for a file in append mode goes to its end, wherever that is now. */
+    int at_end = f->flags & F_WRITING && f->flags & F_APPEND && f->wpos > f->buf;
+    int64_t pos = f->seek(f, 0, at_end ? SEEK_END : SEEK_CUR);
     if (pos < 0) {
         errno = (int)-pos;
         return -1;
@@ -258,7 +260,8 @@ int __stdio_mode(const char *mode, int *oflags)
     if (strchr(mode, 'x')) fl |= O_EXCL;
     if (strchr(mode, 'e')) fl |= O_CLOEXEC;
     *oflags = fl;
-    return plus ? F_CANREAD | F_CANWRITE : *mode == 'r' ? F_CANREAD : F_CANWRITE;
+    int can = plus ? F_CANREAD | F_CANWRITE : *mode == 'r' ? F_CANREAD : F_CANWRITE;
+    return fl & O_APPEND ? can | F_APPEND : can;
 }
 
 FILE *fdopen(int fd, const char *mode)
@@ -354,7 +357,7 @@ FILE *freopen(const char *restrict path, const char *restrict mode, FILE *restri
     }
     if (ok) {
         f->fd = fd;
-        f->flags = (f->flags & ~(unsigned)(F_CANREAD | F_CANWRITE | F_EOF | F_ERR | F_LINE)) |
+        f->flags = (f->flags & ~(unsigned)(F_CANREAD | F_CANWRITE | F_APPEND | F_EOF | F_ERR | F_LINE)) |
                    (unsigned)can | (f->flags & F_UNBUF ? 0 : F_DETECT);
         f->read = fd_read, f->write = fd_write, f->seek = fd_seek, f->close = fd_close;
         idle(f);
