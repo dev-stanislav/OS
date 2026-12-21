@@ -167,7 +167,8 @@ UFLAGS := --target=$(TRIPLE) $(ARCH_UCFLAGS) $(OPT) -D__minios__=1 -nostdinc $(U
   -fno-pic -fno-pie -fno-stack-protector -fno-omit-frame-pointer -fno-common \
   -ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables $(VERSION_FLAGS)
 UCFLAGS := $(UFLAGS) -std=gnu11 $(CWARN)
-UCXXFLAGS := $(UFLAGS) -std=c++20 $(WARN) -fno-exceptions -fno-rtti \
+# The C++ headers come first: <cstdlib> and friends wrap the C ones.
+UCXXFLAGS := -isystem lib/c/include/c++ $(UFLAGS) -std=c++20 $(WARN) -fno-exceptions -fno-rtti \
   -fno-threadsafe-statics -nostdinc++
 # lib/<name>/flags.mk may add LIB_CFLAGS_<name> (for vendored code).
 -include $(wildcard lib/*/flags.mk)
