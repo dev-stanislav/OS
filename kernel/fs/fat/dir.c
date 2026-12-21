@@ -7,12 +7,12 @@
 #define FREE_MARK 0xe5
 #define UNITS 13                        /* of a long name in one entry */
 
-void node_for_dir(struct fatfs *fs, struct fnode *fn, u32 first)
+void fat_node_for_dir(struct fatfs *fs, struct fnode *fn, u32 first)
 {
     memset(fn, 0, sizeof(*fn));
     fn->root = first == fs->root_cluster;
     fn->first = first;
-    node_forget_chain(fn);
+    fat_node_forget_chain(fn);
 }
 
 /* Entry `index` in its buffer; 0 = behind the last cluster. */
@@ -25,7 +25,7 @@ static int entry_at(struct fatfs *fs, struct fnode *dir, u32 index, struct buf *
     } else {
         u32 cluster, per_cluster = fs->cluster_size / 32;
         if (index >= FAT_DIR_MAX) return 0;
-        int error = node_cluster(fs, dir, index / per_cluster, &cluster);
+        int error = fat_node_cluster(fs, dir, index / per_cluster, &cluster);
         if (error || !cluster) return error;
         *pos = cluster_pos(fs, cluster) + index % per_cluster * 32;
     }
@@ -72,7 +72,7 @@ static bool finish_name(const struct long_name *l, struct found *out)
     return out->len != 0;
 }
 
-int dir_next(struct fatfs *fs, struct fnode *dir, u32 *index, struct found *out)
+int fat_dir_next(struct fatfs *fs, struct fnode *dir, u32 *index, struct found *out)
 {
     struct long_name l;
     l.any = false;
@@ -105,19 +105,19 @@ int dir_next(struct fatfs *fs, struct fnode *dir, u32 *index, struct found *out)
         }
     }
 }
-int dir_find(struct fatfs *fs, struct fnode *dir, const char *name, size_t len, struct found *out)
+int fat_dir_find(struct fatfs *fs, struct fnode *dir, const char *name, size_t len, struct found *out)
 {
     u32 index = 0;
     int result;
-    while ((result = dir_next(fs, dir, &index, out)) == 1)
+    while ((result = fat_dir_next(fs, dir, &index, out)) == 1)
         if (out->len == len && !memcmp(out->name, name, len)) return 0;
     return result ? result : -ENOENT;
 }
-int dir_empty(struct fatfs *fs, struct fnode *dir)
+int fat_dir_empty(struct fatfs *fs, struct fnode *dir)
 {
     struct found f;
     u32 index = 0;
-    int result = dir_next(fs, dir, &index, &f);
+    int result = fat_dir_next(fs, dir, &index, &f);
     return result == 1 ? -ENOTEMPTY : result;
 }
 int fat_find_label(struct fatfs *fs, struct fnode *root, char *out, size_t size)
@@ -142,16 +142,16 @@ int fat_find_label(struct fatfs *fs, struct fnode *root, char *out, size_t size)
 }
 
 /* --- Changing --------------------------------------------------------------------------------- */
-int entry_write(struct fatfs *fs, u64 pos, const struct fat_dirent *de)
+int fat_entry_write(struct fatfs *fs, u64 pos, const struct fat_dirent *de)
 {
     ssize_t n = blk_pwrite(fs->bd, de, sizeof(*de), pos);
     return n == sizeof(*de) ? 0 : n < 0 ? (int)n : -EIO;
 }
-int entry_store(struct fatfs *fs, const struct fnode *fn)
+int fat_entry_store(struct fatfs *fs, const struct fnode *fn)
 {
-    return fn->root || fn->deleted ? 0 : entry_write(fs, fn->pos, &fn->de);
+    return fn->root || fn->deleted ? 0 : fat_entry_write(fs, fn->pos, &fn->de);
 }
-int dir_erase(struct fatfs *fs, struct fnode *dir, u32 slot, u32 slots)
+int fat_dir_erase(struct fatfs *fs, struct fnode *dir, u32 slot, u32 slots)
 {
     /* The 8.3 entry goes first: without it the long name means nothing. */
     for (u32 i = slots; i-- > 0;) {
@@ -183,7 +183,7 @@ static int check_names(struct fatfs *fs, struct fnode *dir, const char *name, si
     struct found f;
     u32 index = 0;
     int result;
-    while ((result = dir_next(fs, dir, &index, &f)) == 1) {
+    while ((result = fat_dir_next(fs, dir, &index, &f)) == 1) {
         if (f.pos != except) {
             if (!memcmp(f.de.name, basis, 11)) *basis_used = true;
             if (fat_same_name(f.name, f.len, name, len)) return -EEXIST;
@@ -247,7 +247,7 @@ static int find_slots(struct fatfs *fs, struct fnode *dir, u32 want, u32 *slot)
         if (result < 0) return result;
         if (!result) {
             u32 cluster;
-            result = node_extend(fs, dir, index / (fs->cluster_size / 32), true, &cluster);
+            result = fat_node_extend(fs, dir, index / (fs->cluster_size / 32), true, &cluster);
             if (result) return result;
             end = true;                 /* new clusters are empty */
             continue;
@@ -276,7 +276,7 @@ static int find_slots(struct fatfs *fs, struct fnode *dir, u32 want, u32 *slot)
     return 0;
 }
 
-int dir_add(struct fatfs *fs, struct fnode *dir, const char *name, size_t len, u64 except,
+int fat_dir_add(struct fatfs *fs, struct fnode *dir, const char *name, size_t len, u64 except,
             const struct fat_dirent *template, struct found *out)
 {
     u16 units[20 * UNITS];
@@ -306,7 +306,7 @@ int dir_add(struct fatfs *fs, struct fnode *dir, const char *name, size_t len, u
         int result = entry_at(fs, dir, out->slot + i, &b, &de, &out->pos);
         if (result <= 0) {
             error = result ? result : -EUCLEAN;
-            if (i) dir_erase(fs, dir, out->slot, i);
+            if (i) fat_dir_erase(fs, dir, out->slot, i);
             return error;
         }
         if (i == parts) {

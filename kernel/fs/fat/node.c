@@ -59,7 +59,7 @@ static struct fnode *pin_node(struct fatfs *fs, struct fnode *dir, const struct 
         fn->slots = f->index - f->slot + 1;
         fn->de = f->de;
         fn->first = first_cluster(fs, &f->de);
-        node_forget_chain(fn);
+        fat_node_forget_chain(fn);
         bool dir_entry = fn->de.attr & FAT_ATTR_DIR;
         if ((fn->first || dir_entry) &&
             (!cluster_valid(fs, fn->first) || (fs->wide && fn->first == fs->root_cluster))) {
@@ -107,7 +107,7 @@ static int measure(struct fatfs *fs, struct vnode *vn)
     if (!fs->wide && fn->root) {
         vn->size = fs->root_entries * 32ull;
     } else {
-        int error = node_cluster(fs, fn, limit ? limit - 1 : 0, &cluster);
+        int error = fat_node_cluster(fs, fn, limit ? limit - 1 : 0, &cluster);
         if (error) return error;
         vn->size = (fn->last_index + 1ull) * fs->cluster_size;
     }
@@ -145,7 +145,7 @@ struct vnode *fat_root(struct fatfs *fs)
     struct fnode *fn = kzalloc(sizeof(*fn));
     struct vnode *vn;
     if (!fn) return ERR_PTR(-ENOMEM);
-    node_for_dir(fs, fn, fs->root_cluster);
+    fat_node_for_dir(fs, fn, fs->root_cluster);
     fn->root = true;
     fn->ino = 1;                        /* the boot sector: never an entry */
     fn->pins = 1;
@@ -181,7 +181,7 @@ static int fat_lookup(struct vnode *dir, const char *name, size_t len, struct vn
     struct found f;
     struct fnode *fn = NULL;
     mutex_lock(&fs->lock);
-    int error = fnode(dir)->deleted ? -ENOENT : dir_find(fs, fnode(dir), name, len, &f);
+    int error = fnode(dir)->deleted ? -ENOENT : fat_dir_find(fs, fnode(dir), name, len, &f);
     if (!error) {
         fn = pin_node(fs, fnode(dir), &f);
         if (IS_ERR(fn)) error = (int)PTR_ERR(fn);
@@ -213,7 +213,7 @@ static void touch_dir(struct fatfs *fs, struct vnode *dir)
     struct fnode *fn = fnode(dir);
     if (!fn->root) {
         stamp(&fn->de, false);
-        entry_store(fs, fn);            /* the time is not worth failing for */
+        fat_entry_store(fs, fn);            /* the time is not worth failing for */
         mirror(fs, dir);
     }
     dir->size = MAX(dir->size, (fn->last_index + 1ull) * fs->cluster_size);
@@ -230,10 +230,10 @@ static int write_dots(struct fatfs *fs, const struct fat_dirent *de, u32 parent)
     dot.attr = FAT_ATTR_DIR;
     dot.lcase = 0;
     dot.size = 0;
-    int error = entry_write(fs, cluster_pos(fs, self), &dot);
+    int error = fat_entry_write(fs, cluster_pos(fs, self), &dot);
     dot.name[1] = '.';
     set_first(&dot, parent == fs->root_cluster ? 0 : parent);
-    return error ? error : entry_write(fs, cluster_pos(fs, self) + 32, &dot);
+    return error ? error : fat_entry_write(fs, cluster_pos(fs, self) + 32, &dot);
 }
 
 static int make(struct vnode *dir, const char *name, size_t len, u32 mode, struct vnode **out)
@@ -255,7 +255,7 @@ static int make(struct vnode *dir, const char *name, size_t len, u32 mode, struc
         set_first(&de, cluster);
         error = write_dots(fs, &de, fnode(dir)->first);
     }
-    if (!error) error = dir_add(fs, fnode(dir), name, len, 0, &de, &f);
+    if (!error) error = fat_dir_add(fs, fnode(dir), name, len, 0, &de, &f);
     if (error) {
         if (cluster) fat_free_chain(fs, cluster);
         goto out;
@@ -294,8 +294,8 @@ static int drop(struct vnode *dir, struct vnode *vn, bool directory)
     if (S_ISDIR(vn->mode) != directory) return directory ? -ENOTDIR : -EISDIR;
     mutex_lock(&fs->lock);
     int error = fn->root ? -EBUSY : fn->deleted ? -ENOENT : fat_begin(fs);
-    if (!error && directory) error = dir_empty(fs, fn);
-    if (!error) error = dir_erase(fs, fnode(dir), fn->slot, fn->slots);
+    if (!error && directory) error = fat_dir_empty(fs, fn);
+    if (!error) error = fat_dir_erase(fs, fnode(dir), fn->slot, fn->slots);
     if (!error) {
         mark_deleted(fs, vn);
         touch_dir(fs, dir);
@@ -321,26 +321,26 @@ static int rename_locked(struct fatfs *fs, struct vnode *odir, struct vnode *vn,
     u32 slot = fn->slot, slots = fn->slots;
     bool directory = S_ISDIR(vn->mode);
     int error = fn->deleted || fnode(ndir)->deleted ? -ENOENT : fat_begin(fs);
-    if (!error && target && directory) error = dir_empty(fs, to);
+    if (!error && target && directory) error = fat_dir_empty(fs, to);
     if (error) return error;
     if (target) {
         /* The existing entry takes over the contents, in one sector. */
         struct fat_dirent de = fn->de;
         memcpy(de.name, to->de.name, sizeof(de.name));
         de.lcase = to->de.lcase;
-        error = entry_write(fs, to->pos, &de);
+        error = fat_entry_write(fs, to->pos, &de);
         if (error) return error;
         fn->de = de;
         move_node(fs, fn, to->pos, to->slot, to->slots);
         mark_deleted(fs, target);
     } else {
         struct found f;
-        error = dir_add(fs, fnode(ndir), name, len, fn->pos, &fn->de, &f);
+        error = fat_dir_add(fs, fnode(ndir), name, len, fn->pos, &fn->de, &f);
         if (error) return error;
         fn->de = f.de;
         move_node(fs, fn, f.pos, f.slot, f.index - f.slot + 1);
     }
-    error = dir_erase(fs, fnode(odir), slot, slots);
+    error = fat_dir_erase(fs, fnode(odir), slot, slots);
     if (!error && directory && fnode(ndir)->first != fn->dir_first)
         error = write_dots(fs, &fn->de, fnode(ndir)->first);
     fn->dir_first = fnode(ndir)->first;
@@ -370,7 +370,7 @@ static int fat_readdir(struct vnode *dir, u64 cookie, dir_emit_t emit, void *ctx
     u32 index = (u32)cookie;
     for (;;) {
         mutex_lock(&fs->lock);
-        int result = dir_next(fs, fnode(dir), &index, &f);
+        int result = fat_dir_next(fs, fnode(dir), &index, &f);
         struct fnode *fn = result == 1 ? find_node(fs, f.pos) : NULL;
         u64 ino = fn ? fn->ino : f.pos / 32;
         mutex_unlock(&fs->lock);
@@ -389,7 +389,7 @@ static int run_length(struct fatfs *fs, struct fnode *fn, u32 index, u32 cluster
     u32 next = cluster;
     for (*bytes = fs->cluster_size; *bytes < want; *bytes += fs->cluster_size) {
         u32 previous = next;
-        int error = node_cluster(fs, fn, ++index, &next);
+        int error = fat_node_cluster(fs, fn, ++index, &next);
         if (error) return error;
         if (next != previous + 1) break;
     }
@@ -409,7 +409,7 @@ static ssize_t fat_read(struct vnode *vn, void *buf, size_t n, u64 pos)
         u32 index = (u32)(pos / fs->cluster_size), offset = (u32)(pos % fs->cluster_size), cluster;
         u64 run, want = offset + (n - done);
         if (sequential) want = MAX(want, (u64)READ_AHEAD);
-        error = node_cluster(fs, fn, index, &cluster);
+        error = fat_node_cluster(fs, fn, index, &cluster);
         if (!error && !cluster)
             error = fat_damaged(fs, "a file of %llu bytes ends at cluster %u",
                                 (unsigned long long)vn->size, index);
@@ -444,7 +444,7 @@ static ssize_t put_bytes(struct fatfs *fs, struct fnode *fn, const void *buf, si
     int error = 0;
     while (done < n) {
         u32 cluster, offset = (u32)(pos % fs->cluster_size);
-        error = node_extend(fs, fn, (u32)(pos / fs->cluster_size), false, &cluster);
+        error = fat_node_extend(fs, fn, (u32)(pos / fs->cluster_size), false, &cluster);
         if (error) break;
         size_t part = MIN(n - done, (size_t)(fs->cluster_size - offset));
         if (!buf) part = MIN(part, sizeof(zeros));
@@ -468,12 +468,12 @@ static int finish_write(struct fatfs *fs, struct vnode *vn, u32 size)
     fn->de.attr |= FAT_ATTR_ARCHIVE;
     stamp(&fn->de, false);
     mirror(fs, vn);
-    return entry_store(fs, fn);
+    return fat_entry_store(fs, fn);
 }
 /* Give back what a failed extension allocated. */
 static void cut_back(struct fatfs *fs, struct fnode *fn, u64 size)
 {
-    node_cut(fs, fn, (u32)DIV_ROUND_UP(size, (u64)fs->cluster_size));
+    fat_node_cut(fs, fn, (u32)DIV_ROUND_UP(size, (u64)fs->cluster_size));
 }
 /* What lies between the old end and `to` must read as zeros. */
 static int fill_gap(struct fatfs *fs, struct vnode *vn, u64 to)
@@ -534,7 +534,7 @@ static int fat_truncate(struct vnode *vn, u64 size)
         if (!size) fn->first = 0;
         error = finish_write(fs, vn, (u32)size);
         fn->first = first;
-        if (!error) error = node_cut(fs, fn, (u32)DIV_ROUND_UP(size, (u64)fs->cluster_size));
+        if (!error) error = fat_node_cut(fs, fn, (u32)DIV_ROUND_UP(size, (u64)fs->cluster_size));
     }
     mutex_unlock(&fs->lock);
     return error;
@@ -559,7 +559,7 @@ static int fat_setattr(struct vnode *vn, const struct vattr *attr)
         u16 ignored;
         if (attr->mask & ATTR_ATIME) fat_from_unix(attr->atime, &fn->de.adate, &ignored, NULL);
         mirror(fs, vn);
-        error = entry_store(fs, fn);
+        error = fat_entry_store(fs, fn);
     }
     mutex_unlock(&fs->lock);
     return error;
