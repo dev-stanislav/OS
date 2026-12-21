@@ -156,7 +156,7 @@ int loop_detach(u32 n)
     if (n >= LOOP_MAX) return -ENXIO;
     struct loop *lo = &loops[n];
     mutex_lock(&attach_lock);
-    int error = lo->file ? blk_unregister(&lo->bd) : -ENXIO;
+    int error = lo->file ? blk_unregister_unused(&lo->bd) : -ENXIO;
     if (!error) {
         mutex_lock(&lo->bd.lock);       /* a read may still be under way */
         struct file *f = lo->file;

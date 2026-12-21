@@ -54,8 +54,8 @@ struct usb_hub {
     bool super;                         /* USB 3 port status format */
     u64 poll_at;                        /* root hubs without change interrupts */
     struct usb_xfer status;             /* external hubs: which ports changed */
-    u8 *bitmap;
-    u16 *words;                         /* port status, change */
+    u8 *bitmap;                         /* a page that every controller reaches */
+    u16 *words;                         /* in it: port status, change */
     bool idle;                          /* `status` must be submitted again */
     volatile bool self_changed;
     u64 failing_since;                  /* first of the errors in a row, or 0 */
@@ -372,8 +372,7 @@ static void hub_event(struct usb_interface *intf)
 
 static void hub_free(struct usb_hub *hub)
 {
-    kfree(hub->bitmap);
-    kfree(hub->words);
+    if (hub->bitmap) dma_free(hub->bitmap, PAGE_SIZE);
     kfree(hub);
 }
 static int hub_probe(struct usb_interface *intf, const struct usb_id *id)
@@ -401,9 +400,10 @@ static int hub_probe(struct usb_interface *intf, const struct usb_id *id)
     u32 bytes = MIN((ports + 8) / 8, (unsigned)ep->max_packet);
     hub->dev = dev;
     hub->super = super;
-    hub->bitmap = kzalloc(MAX(bytes, 16u));
-    hub->words = kzalloc(16);
-    int error = hub->bitmap && hub->words ? 0 : -ENOMEM;
+    paddr_t pa;
+    hub->bitmap = dma_alloc(PAGE_SIZE, &pa);
+    hub->words = (u16 *)(hub->bitmap + PAGE_SIZE / 2);
+    int error = hub->bitmap ? 0 : -ENOMEM;
     if (!error && super)
         error = MIN(usb_control(dev, HUB_OUT, REQ_SET_HUB_DEPTH, dev->level, 0, NULL, 0,
                                 USB_TIMEOUT), 0);

@@ -343,27 +343,41 @@ int bcache_throttle(struct block_device *bd)
     return writeback(bd, UINT64_MAX, dirty_limit / 4);
 }
 
-void binvalidate(struct block_device *bd)
+static u32 drop(struct block_device *bd, bool complain, u32 *lost)
 {
-    if (!table) return;
+    u32 used = 0;
+    if (!table) return 0;
     mutex_lock(&bd->wb_lock);           /* let a running batch finish */
     for (u32 i = 0; i <= table_mask; i++) {
         struct buf *b, *tmp;
         list_for_each_safe(b, tmp, &table[i], hash_node) {
             if (b->bd != bd) continue;
-            if (b->refcount) kwarn("%s: block %llu is still in use", bd->name,
-                                   (unsigned long long)b->block);
-            else destroy(b);
+            if (b->refcount) {
+                used++;
+                if (complain) kwarn("%s: block %llu is still in use", bd->name,
+                                    (unsigned long long)b->block);
+            } else {
+                if (b->dirty) ++*lost;
+                destroy(b);
+            }
         }
     }
     mutex_unlock(&bd->wb_lock);
+    return used;
 }
+void binvalidate(struct block_device *bd)
+{
+    u32 lost = 0;
+    drop(bd, true, &lost);
+}
+u32 bcache_forget(struct block_device *bd, u32 *lost) { return drop(bd, false, lost); }
 
 static void writeback_thread(void *arg)
 {
     (void)arg;
     for (;;) {
         thread_sleep_ns(NSEC_PER_SEC);
+        blk_reap();
         u64 now = ktime_ns();
         if (list_empty(&dirty_list) || now < WRITEBACK_AGE) continue;
         struct block_device *bd = NULL;
@@ -424,6 +438,7 @@ void breadahead(struct block_device *bd, u64 block, u32 blocks)
 ssize_t blk_pread(struct block_device *bd, void *buf, size_t n, u64 pos)
 {
     u64 size = bd->sectors << SECTOR_SHIFT;
+    if (bd->gone) return -EIO;          /* and not "end of file" */
     if (pos >= size) return 0;
     if (n > size - pos) n = (size_t)(size - pos);
     if (n > INTPTR_MAX) n = INTPTR_MAX & ~(size_t)(BLOCK_SIZE - 1);
@@ -447,6 +462,7 @@ ssize_t blk_pread(struct block_device *bd, void *buf, size_t n, u64 pos)
 ssize_t blk_pwrite(struct block_device *bd, const void *buf, size_t n, u64 pos)
 {
     u64 size = bd->sectors << SECTOR_SHIFT;
+    if (bd->gone) return -EIO;
     if (bd->flags & BLK_READONLY) return -EROFS;
     if (!n) return 0;
     if (pos >= size) return -ENOSPC;

@@ -30,13 +30,15 @@ struct hid_device {
     struct list_node node;              /* on `keyboards` when it has LEDs */
     struct usb_interface *intf;
     struct usb_xfer input, leds;
-    u8 *input_buf, *led_buf;
+    u8 *input_buf, *led_buf;            /* one page that every controller reaches */
     unsigned errors;                    /* in a row */
     bool led_busy;
     u32 led_sent;
     struct hid_map map;
 };
+#define LED_OFFSET (PAGE_SIZE / 2)
 #define LED_BUFFER 64
+_Static_assert(HID_MAX_REPORT_BYTES + 1 <= LED_OFFSET, "reports have half of the page");
 
 static struct spinlock led_lock = SPINLOCK_INIT;
 static list_t keyboards = LIST_INIT(keyboards);
@@ -173,8 +175,7 @@ static void announce(u32 caps, bool present)
 
 static void hid_free(struct hid_device *hid)
 {
-    kfree(hid->input_buf);
-    kfree(hid->led_buf);
+    if (hid->input_buf) dma_free(hid->input_buf, PAGE_SIZE);
     kfree(hid);
 }
 static int hid_probe(struct usb_interface *intf, const struct usb_id *id)
@@ -193,11 +194,12 @@ static int hid_probe(struct usb_interface *intf, const struct usb_id *id)
 
     /* A report may span packets, and then its exact length tells where it
      * ends.  Within one packet accept more than was promised. */
-    u32 length = MAX(hid->map.input_bytes, (u32)ep->max_packet);
+    u32 length = MIN(MAX(hid->map.input_bytes, (u32)ep->max_packet), (u32)LED_OFFSET);
+    paddr_t pa;
     error = -ENOMEM;
-    hid->input_buf = kzalloc(length);
-    hid->led_buf = kzalloc(LED_BUFFER);
-    if (!hid->input_buf || !hid->led_buf) goto fail;
+    hid->input_buf = dma_alloc(PAGE_SIZE, &pa);
+    if (!hid->input_buf) goto fail;
+    hid->led_buf = hid->input_buf + LED_OFFSET;
     intf->priv = hid;
     usb_xfer_init(&hid->input, intf->dev, ep, hid->input_buf, length, input_complete, hid);
     if ((error = usb_submit(&hid->input))) goto fail;
