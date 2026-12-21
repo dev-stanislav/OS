@@ -32,7 +32,7 @@ const char *usb_speed_name(enum usb_speed speed)
     return (unsigned)speed < ARRAY_SIZE(names) ? names[speed] : "unknown";
 }
 
-/* --- Transfers -------------------------------------------------------------------- */
+/* --- Transfers ------------------------------------------------------------------- */
 void usb_xfer_init(struct usb_xfer *x, struct usb_device *dev, struct usb_endpoint *ep,
                    void *buf, u32 length, void (*complete)(struct usb_xfer *x), void *ctx)
 {
@@ -222,7 +222,7 @@ int usb_get_descriptor(struct usb_device *dev, u8 type, u8 index, void *buf, u16
     return n ? n : -EIO;
 }
 
-/* --- Endpoints -------------------------------------------------------------------- */
+/* --- Endpoints ------------------------------------------------------------------- */
 static struct usb_endpoint *enabled_endpoint(struct usb_device *dev, u8 address)
 {
     const struct usb_config *c = dev->config;
@@ -295,7 +295,7 @@ int usb_set_interface(struct usb_interface *intf, u8 alternate)
     return error ? error : enabled;
 }
 
-/* --- Drivers ------------------------------------------------------------------------ */
+/* --- Drivers --------------------------------------------------------------------- */
 static const struct usb_id *match(const struct usb_driver *driver, const struct usb_interface *intf)
 {
     const struct usb_device_desc *d = &intf->dev->desc;
@@ -361,7 +361,7 @@ static struct usb_interface *next_notified(void)
     return node ? list_entry(node, struct usb_interface, event_node) : NULL;
 }
 
-/* --- Enumeration ----------------------------------------------------------------------- */
+/* --- Enumeration ----------------------------------------------------------------- */
 void usb_get(struct usb_device *dev) { dev->refcount++; }
 void usb_put(struct usb_device *dev)
 {
@@ -622,7 +622,7 @@ void usb_reset_later(struct usb_device *dev)
     if (!dev->gone) usb_hub_port_changed(dev->hub, dev->port, true);
 }
 
-/* --- Host controllers and the thread ---------------------------------------------------- */
+/* --- Host controllers and the thread --------------------------------------------- */
 void usb_wake_thread(void) { waitq_wake_all(&thread_wait); }
 
 static bool buses_changed(void)
@@ -666,6 +666,16 @@ static void usb_thread(void *arg)
     }
 }
 
+void usb_hcd_init(struct usb_hcd *hc, const char *name, const struct usb_hcd_ops *ops, void *priv)
+{
+    hc->name = name;
+    hc->ops = ops;
+    hc->priv = priv;
+    mutex_init(&hc->lock);
+    hc->queue_lock = (struct spinlock)SPINLOCK_INIT;
+    list_init(&hc->done);
+    hc->addresses[0] = 1;               /* 0 is the default address */
+}
 int usb_hcd_register(struct usb_hcd *hc)
 {
     static unsigned next_number = 1;
@@ -676,12 +686,8 @@ int usb_hcd_register(struct usb_hcd *hc)
             return -ENOMEM;
         }
     }
-    mutex_init(&hc->lock);
-    hc->queue_lock = (struct spinlock)SPINLOCK_INIT;
-    list_init(&hc->done);
     hc->number = next_number++;
     hc->registered_ns = ktime_ns();
-    hc->addresses[0] = 1;               /* 0 is the default address */
     list_push_back(&buses, &hc->node);
     usb_wake_thread();
     return 0;
@@ -711,7 +717,7 @@ static int usb_settle(void)
 }
 INITCALL_LATE(usb_settle);
 
-/* --- sysinfo(SYSINFO_USB) ------------------------------------------------------------------ */
+/* --- sysinfo(SYSINFO_USB) -------------------------------------------------------- */
 static ssize_t usb_sysinfo(void *buf, size_t size, uintptr_t arg)
 {
     struct si_usb *out = buf;

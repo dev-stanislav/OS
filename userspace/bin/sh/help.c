@@ -1,5 +1,5 @@
 /* The command overview.  tests/host/shell checks that this table and the
- * programs in userspace/bin agree. */
+ * programs in userspace/bin agree; what is not installed is not shown. */
 #include "sh.h"
 #include <dirent.h>
 #include <stdlib.h>
@@ -24,6 +24,10 @@ const struct command_info command_table[] = {
     {"Files", "chgrp", "change the group"},
     {"Files", "find", "search for files"},
     {"Files", "tar", "pack and unpack archives"},
+    {"Files", "gzip", "compress files"},
+    {"Files", "gunzip", "unpack .gz files"},
+    {"Files", "zip", "create ZIP archives"},
+    {"Files", "unzip", "unpack ZIP archives"},
     {"Files", "du", "space used by directories"},
     {"Files", "basename", "last part of a path"},
     {"Files", "dirname", "path without its last part"},
@@ -72,6 +76,7 @@ const struct command_info command_table[] = {
     {"System", "lspci", "PCI devices"},
     {"System", "lsblk", "disks and partitions"},
     {"System", "hostname", "show or set the computer name"},
+    {"System", "minipkg", "install and remove software"},
     {"System", "reboot", "restart"},
     {"System", "poweroff", "switch off"},
     {"System", "shutdown", "switch off or restart, perhaps later"},
@@ -89,6 +94,7 @@ const struct command_info command_table[] = {
     {"Network", "ping", "test a connection"},
     {"Network", "netstat", "open connections"},
     {"Network", "nslookup", "look up a name"},
+    {"Network", "curl", "fetch files from the web"},
     {"Network", "nc", "talk TCP or UDP"},
     {"Terminal", "clear", "clear the screen"},
     {"Terminal", "reset", "repair the terminal"},

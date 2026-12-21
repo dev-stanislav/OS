@@ -3,6 +3,7 @@
 #include <base/files.h>
 #include <base/prefs.h>
 #include <pthread.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <cstring>

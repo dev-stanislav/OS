@@ -57,12 +57,14 @@ u64 __fixunsdfdi(double x) { return (u64)x; }
 u64 __fixunsxfdi(long double x) { return (u64)x; }
 
 /* va_arg() of the System V ABI.  `where` is the class that the compiler found
- * for the type: general register, SSE register or memory. */
+ * for the type: 0 integer registers, 1 SSE registers, 2 memory; for
+ * __va_arg_mixed() 3 one integer and one SSE register, 4 the other order. */
 struct va_list_state {
     unsigned gp_offset, fp_offset;
     char *overflow, *registers;
 };
 void *__va_arg(struct va_list_state *ap, int where, int size, int align);
+void *__va_arg_mixed(struct va_list_state *ap, int where, int size, u64 copy[2]);
 
 void *__va_arg(struct va_list_state *ap, int where, int size, int align)
 {
@@ -73,14 +75,25 @@ void *__va_arg(struct va_list_state *ap, int where, int size, int align)
         ap->gp_offset += bytes;
         return result;
     }
-    if (where == 1 && ap->fp_offset + 16 <= 176) {
-        result = ap->registers + ap->fp_offset;
-        ap->fp_offset += 16;
-        return result;
+    if (where == 1 && ap->fp_offset + 2 * bytes <= 176) {
+        /* 16 bytes for each register, the values are in the lower halves */
+        u64 *value = (u64 *)(void *)(ap->registers + ap->fp_offset);
+        if (bytes == 16) value[1] = value[2];
+        ap->fp_offset += 2 * bytes;
+        return value;
     }
     result = ap->overflow;
     if (align > 8) result += -(uintptr_t)result & ((uintptr_t)align - 1);
     ap->overflow = result + bytes;
     return result;
+}
+void *__va_arg_mixed(struct va_list_state *ap, int where, int size, u64 copy[2])
+{
+    if (ap->gp_offset + 8 > 48 || ap->fp_offset + 16 > 176) return __va_arg(ap, 2, size, 8);
+    copy[where == 4] = *(u64 *)(void *)(ap->registers + ap->gp_offset);
+    copy[where == 3] = *(u64 *)(void *)(ap->registers + ap->fp_offset);
+    ap->gp_offset += 8;
+    ap->fp_offset += 16;
+    return copy;
 }
 #endif

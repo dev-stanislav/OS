@@ -1,0 +1,7 @@
+by name: Bohdan 1985 Marta 1990 Olena 1979
+by birthday: Olena 1979 Bohdan 1985 Marta 1990
+Olena: 1979-05-17, then 1980
+color fc01, 2 bytes: 0 63 0
+box: 12.00
+circle: 12.57
+Olena, Bohdan, Marta; born is at offset 16 of 16

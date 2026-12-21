@@ -10,6 +10,7 @@ int main(int argc, char **argv)
 {
     struct si_system s;
     cmd_init(argc, argv, help);
+    if (argc > 1) cmd_usage("no arguments are possible");
     if (minios_sysinfo(SYSINFO_SYSTEM, &s, sizeof(s), 0) < (ssize_t)sizeof(s)) cmd_die(1, "no system information");
     printf("%s %s (%s) for %s\n", s.os_name, s.version, s.build, s.arch);
     puts("An independent operating system: its own kernel, drivers, C library,\n"

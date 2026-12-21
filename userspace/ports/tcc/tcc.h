@@ -1759,6 +1759,9 @@ ST_FUNC int macho_load_dll(TCCState *s1, int fd, const char *filename, int lev);
 #ifdef TCC_TARGET_MINIOS
 ST_FUNC int minios_output_file(TCCState *s1, const char *filename);
 ST_FUNC void minios_unlink(const char *name);
+#ifdef TCC_TARGET_X86_64
+ST_FUNC void arch_transfer_ret_regs(int);
+#endif
 ST_FUNC int minios_run(TCCState *s1, int argc, char **argv);
 ST_DATA const char minios_predefs[];
 #endif

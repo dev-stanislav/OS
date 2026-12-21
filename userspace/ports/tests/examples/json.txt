@@ -1,0 +1,13 @@
+{
+  "name": "MiniOS",
+  "list": [
+    1,
+    2.5e3,
+    -0,
+    [],
+    {}
+  ],
+  "ok": true,
+  "none": null,
+  "text": "tab\t quote\" € 😀 \\/"
+}

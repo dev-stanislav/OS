@@ -80,7 +80,7 @@ VERSION_FLAGS := -DMINIOS_VERSION='"$(VERSION)"' -DMINIOS_REVISION='"$(GIT_REV)"
 rwildcard = $(foreach d,$(wildcard $(1:=/*)),$(call rwildcard,$d,$2) $(filter $(subst *,%,$2),$d))
 
 .PHONY: all help kernel user rootfs initrd disk reset-disk iso run run-iso debug \
-  test test-host test-kernel test-boot test-gui lint clean legacy sdk FORCE
+  test test-host test-tools test-kernel test-boot test-gui lint clean legacy sdk FORCE
 all: kernel user initrd
 
 help:
@@ -289,8 +289,10 @@ run-iso: iso
 # Tests
 # ---------------------------------------------------------------------------
 test: test-host test-kernel test-boot test-gui
-test-host:
+test-host: test-tools
 	$(Q)$(MAKE) --no-print-directory -C tests/host
+test-tools:
+	$(Q)$(PYTHON) -B -m unittest discover -s tests/tools
 test-kernel: kernel
 	$(Q)$(PYTHON) tests/run.py --arch $(ARCH) --mode $(MODE) kernel
 test-boot: kernel initrd disk
