@@ -206,7 +206,7 @@ $(B)/obj/%.asm.o: %.asm Makefile
 # ---------------------------------------------------------------------------
 # Programs.  Unused library members are discarded by the linker, so every
 # program simply links against every library.
-#   userspace/bin/<name>.c or userspace/bin/<name>/  -> /System/Commands/<name>
+#   userspace/bin/<name>.c, .cpp or <name>/          -> /System/Commands/<name>
 #   services/<name>/                                 -> /System/Services/<name>
 #   apps/<name>/ (with app.json)  -> /Applications/<name>.miniapp/<name>
 #   tests/user/<name>.c or tests/user/<name>/        -> /Developer/Tests/<name>
@@ -233,7 +233,7 @@ endef
 
 dirs_of = $(patsubst $(1)/%/,%,$(filter %/,$(wildcard $(1)/*/)))
 src_of = $(sort $(call rwildcard,$(1),*.c *.cpp))
-$(foreach s,$(wildcard userspace/bin/*.c),$(eval $(call PROGRAM,System/Commands/$(basename $(notdir $(s))),$(s))))
+$(foreach s,$(wildcard userspace/bin/*.c userspace/bin/*.cpp),$(eval $(call PROGRAM,System/Commands/$(basename $(notdir $(s))),$(s))))
 $(foreach d,$(call dirs_of,userspace/bin),$(eval $(call PROGRAM,System/Commands/$(d),$(call src_of,userspace/bin/$(d)))))
 $(foreach d,$(call dirs_of,services),$(eval $(call PROGRAM,System/Services/$(d),$(call src_of,services/$(d)))))
 APP_NAMES := $(patsubst apps/%/app.json,%,$(wildcard apps/*/app.json))
