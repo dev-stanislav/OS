@@ -8,6 +8,9 @@
 
 namespace mk {
 
+// KEY_* of a character on a US keyboard, 0 = none.
+int keyCodeOf(uint32_t base);
+
 struct WindowPrivate {
     explicit WindowPrivate(Window* w) : window(w) {}
     virtual ~WindowPrivate();

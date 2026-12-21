@@ -380,12 +380,54 @@ std::string Prefs::formatList(const std::vector<std::string>& values)
     return out;
 }
 
-// The only writer.  `change` sees the newest value; the rest of the file,
-// including comments and the order of lines, stays as it is.
-static bool editFile(const std::string& path, const std::string& key,
-                     const std::function<bool(std::string* value, bool* present)>& change)
+// The only writer: replaces, adds and removes "key = value" lines.  The rest of
+// the file, including comments and the order of lines, stays as it is.
+class Editor {
+public:
+    explicit Editor(const std::string& text) : lines_(split(text, '\n'))
+    {
+        if (!lines_.empty() && lines_.back().empty()) lines_.pop_back();
+    }
+    bool get(const std::string& key, std::string* value) const
+    {
+        size_t at = find(key, value);
+        return at < lines_.size();
+    }
+    void set(const std::string& key, const std::string& value)
+    {
+        std::string old;
+        size_t at = find(key, &old);
+        if (at < lines_.size() && old == value) return;
+        changed_ = true;
+        std::string line = key + " = " + encodeValue(value);
+        if (at < lines_.size()) lines_[at] = line;
+        else lines_.push_back(line);
+    }
+    void remove(const std::string& key)
+    {
+        std::string old;
+        for (size_t at; (at = find(key, &old)) < lines_.size(); changed_ = true)
+            lines_.erase(lines_.begin() + static_cast<std::ptrdiff_t>(at));
+    }
+    bool changed() const { return changed_; }
+    std::string text() const { return lines_.empty() ? "" : join(lines_, "\n") + "\n"; }
+
+private:
+    // The last line with the key counts, as when reading.
+    size_t find(const std::string& key, std::string* value) const
+    {
+        std::string k, v;
+        for (size_t i = lines_.size(); i-- > 0;)
+            if (parseLine(lines_[i], &k, &v) && k == key) return *value = v, i;
+        return lines_.size();
+    }
+    std::vector<std::string> lines_;
+    bool changed_ = false;
+};
+
+static bool editFile(const std::string& path, const std::function<void(Editor&)>& edit)
 {
-    std::string directory = pathParent(path), text, name, value;
+    std::string directory = pathParent(path), text;
     if (!preparePreferences(directory)) return false;
     detail::FileLock lock(directory + "/.lock", 0600);
     if (!lock.held()) return false;
@@ -394,30 +436,13 @@ static bool editFile(const std::string& path, const std::string& key,
         lchown((directory + "/.lock").c_str(), st.st_uid, st.st_gid) < 0)
         return false;
     if (!readFile(path, &text, kMaxFile) && errno != ENOENT) return false;
-
-    std::vector<std::string> lines = split(text, '\n');
-    if (!lines.empty() && lines.back().empty()) lines.pop_back();
-    size_t at = lines.size();
-    std::string current;
-    for (size_t i = 0; i < lines.size(); i++)
-        if (parseLine(lines[i], &name, &value) && name == key) at = i, current = value;
-    bool present = at < lines.size(), before = present;
-    value = current;
-    if (!change(&value, &present)) return true;
-    if (present == before && value == current) return true;
-
-    std::string line = key + " = " + encodeValue(value);
-    if (present && before) lines[at] = line;
-    else if (present) lines.push_back(line);
-    else
-        lines.erase(std::remove_if(lines.begin(), lines.end(), [&](const std::string& l) {
-            std::string k, v;
-            return parseLine(l, &k, &v) && k == key;
-        }), lines.end());
+    Editor editor(text);
+    edit(editor);
+    if (!editor.changed()) return true;
     detail::ReplaceOptions options;
     options.followLink = geteuid() != 0;
     options.inheritOwner = true;
-    return detail::replaceFile(path, lines.empty() ? "" : join(lines, "\n") + "\n", options);
+    return detail::replaceFile(path, editor.text(), options);
 }
 
 bool Prefs::update(const char* key, const std::function<bool(std::string* value)>& change)
@@ -426,20 +451,37 @@ bool Prefs::update(const char* key, const std::function<bool(std::string* value)
         errno = EINVAL;
         return false;
     }
-    std::string fallback;
-    if (userPath_ != systemPath_) {
+    bool ok = editFile(userPath_, [&](Editor& editor) {
+        std::string value;
         std::map<std::string, std::string> system;
-        readInto(systemPath_, &system);
-        fallback = system[key];
-    }
-    bool ok = editFile(userPath_, key, [&](std::string* value, bool* present) {
-        if (!*present) *value = fallback;
-        if (!change(value)) return false;
-        *present = true;
-        return true;
+        if (!editor.get(key, &value) && userPath_ != systemPath_) {
+            readInto(systemPath_, &system);
+            value = system[key];
+        }
+        if (change(&value)) editor.set(key, value);
     });
     int error = errno;
     values_ = load();                   // also what others changed in the meantime
+    errno = error;
+    return ok;
+}
+
+bool Prefs::apply(const std::map<std::string, std::string>& changed, const std::vector<std::string>& removed)
+{
+    bool valid = !userPath_.empty();
+    for (const auto& [key, value] : changed) valid = valid && validName(key, "/+");
+    for (const std::string& key : removed) valid = valid && validName(key, "/+");
+    if (!valid) {
+        errno = EINVAL;
+        return false;
+    }
+    if (changed.empty() && !exists(userPath_)) return true;
+    bool ok = editFile(userPath_, [&](Editor& editor) {
+        for (const std::string& key : removed) editor.remove(key);
+        for (const auto& [key, value] : changed) editor.set(key, value);
+    });
+    int error = errno;
+    values_ = load();
     errno = error;
     return ok;
 }
@@ -456,17 +498,7 @@ bool Prefs::setList(const char* key, const std::vector<std::string>& values)
     return set(key, formatList(values));
 }
 
-bool Prefs::remove(const char* key)
-{
-    if (userPath_.empty() || !validName(key, "/+")) {
-        errno = EINVAL;
-        return false;
-    }
-    bool ok = !exists(userPath_) ||
-              editFile(userPath_, key, [](std::string*, bool* present) { return *present = false, true; });
-    values_ = load();
-    return ok;
-}
+bool Prefs::remove(const char* key) { return apply({}, {key}); }
 
 int Prefs::watchFd()
 {

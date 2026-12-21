@@ -182,6 +182,7 @@ struct Tracker {
     std::string typed;
     uint64_t typedAt = 0;
     int generation = 0;                             // of the open menu
+    uint32_t owner = 0;                             // window it was opened from
 };
 Tracker& tracker()
 {
@@ -442,6 +443,11 @@ void closeAll() { if (active()) closeFrom(0); }
 void windowGone(Window::Private* w)
 {
     Tracker& t = tracker();
+    if (active() && w->id == t.owner) {
+        t.closed = nullptr;                         // its views are being destroyed
+        closeFrom(0);
+        return;
+    }
     for (size_t i = 0; i < t.levels.size(); i++)
         if (t.levels[i].window == w->id) {
             // Its panel dies with it.
@@ -573,6 +579,7 @@ static void open(const Menu& menu, View* view, Rect anchor, luma_side side, floa
     menus::closeAll();
     Tracker& t = tracker();
     t.generation++;
+    t.owner = window->d->id;
     t.closed = std::move(closed);
     t.pressedInside = t.moved = t.choosing = t.haveOpened = false;
     t.openedAt = EventLoop::get().now();

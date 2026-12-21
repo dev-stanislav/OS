@@ -1,0 +1,15 @@
+{
+  "id": "hello",
+  "name": "Hello",
+  "names": {"uk": "Вітання"},
+  "version": "1.0.0",
+  "developer": "MiniOS",
+  "category": "development",
+  "description": "A small guest book: the example application of MiniKit",
+  "descriptions": {"uk": "Невелика книга гостей: приклад програми на MiniKit"},
+  "icon": "symbols/documents",
+  "executable": "hello",
+  "documents": ["ext:guests"],
+  "keywords": ["example", "minikit"],
+  "singleInstance": true
+}

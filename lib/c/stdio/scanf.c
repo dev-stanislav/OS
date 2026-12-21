@@ -82,7 +82,7 @@ static void sink_byte(struct sink *k, int c)
 
 static int scan(struct scan *s, const char *fmt, va_list *ap)
 {
-    int stored = 0, matched_any = 0;
+    int stored = 0;
     long long total = 0;                /* characters before the current item */
     unsigned char set[256];
 #define ADVANCE() (total += s->count, scan_limit(s, 0))
@@ -211,7 +211,7 @@ static int scan(struct scan *s, const char *fmt, va_list *ap)
             if (k.failed || !n || (conv == 'c' && !k.wide && n != width)) {
                 if (alloc) free(k.dst);
                 if (k.failed) return stored ? stored : EOF;
-                if (conv == 'c' && !stored && !matched_any) return EOF;
+                if (conv == 'c' && !stored) return EOF;
                 return stored;
             }
             if (alloc) *(void **)dst = k.dst;
@@ -221,7 +221,6 @@ static int scan(struct scan *s, const char *fmt, va_list *ap)
             goto bad_format;
         }
         ADVANCE();
-        matched_any = 1;
         if (dst) stored++;
     }
     return stored;
@@ -229,7 +228,7 @@ bad_format:
     errno = EINVAL;
     return stored ? stored : EOF;
 input_failure:
-    return stored || matched_any ? stored : EOF;
+    return stored ? stored : EOF;
 }
 
 int vfscanf(FILE *restrict f, const char *restrict fmt, va_list ap)

@@ -166,23 +166,11 @@ static void sendKey(luma_key e)
     advance(0);
 }
 
-// Code of a character on a US keyboard.
-static uint32_t codeOf(uint32_t base)
-{
-    static const struct { const char* keys; int first; } rows[] = {
-        {"1234567890-=", KEY_1}, {"qwertyuiop[]", KEY_Q}, {"asdfghjkl;'`", KEY_A}, {"\\zxcvbnm,./", KEY_BACKSLASH}};
-    if (base == ' ') return KEY_SPACE;
-    if (base > 32 && base < 127)
-        for (const auto& row : rows)
-            if (const char* at = strchr(row.keys, static_cast<int>(base))) return static_cast<uint32_t>(row.first + (at - row.keys));
-    return 0;
-}
-
 void key(const char* text)
 {
     Shortcut s(text);
     auto e = message<luma_key>(LUMA_KEY);
-    e.code = s.code ? static_cast<uint32_t>(s.code) : codeOf(s.base);
+    e.code = s.code ? static_cast<uint32_t>(s.code) : static_cast<uint32_t>(keyCodeOf(s.base));
     e.base = s.base;
     e.mods = modBits(s.mods);
     if (s.code == KEY_SPACE) e.base = ' ';
@@ -204,7 +192,7 @@ void type(const char* text)
         memcpy(e.text, text + start, static_cast<size_t>(at - start));
         std::string low = base::lower(std::string(text + start, static_cast<size_t>(at - start)));
         e.base = low.size() == 1 ? static_cast<uint32_t>(low[0]) : 0;
-        e.code = codeOf(e.base);
+        e.code = static_cast<uint32_t>(keyCodeOf(e.base));
         e.sym = c;
         if (c >= 'A' && c <= 'Z') e.mods = LUMA_MOD_SHIFT;
         sendKey(e);

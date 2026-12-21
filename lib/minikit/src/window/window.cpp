@@ -79,6 +79,9 @@ Window::~Window()
     while (!d->children.empty()) {
         Private* child = d->children.back();
         child->setParent(nullptr);
+        // Their callbacks may refer to views of this window.
+        child->dismissed = nullptr;
+        child->window->onClosed = nullptr;
         child->window->destroy();
     }
     if (d->created && connection()) {
