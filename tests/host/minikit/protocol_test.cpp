@@ -33,7 +33,9 @@ void clientMain(Shared* shared, bool shell)
         w->show();
     };
     app.onOpen = [](const std::vector<std::string>& files) { s->opened += static_cast<int>(files.size()); };
-    app.setMenus({MenuItem("Test", {MenuItem("Count", [] { s->menuActions++; }, "Ctrl+K"),
+    app.setMenus({MenuItem("Test", {MenuItem("Count", [&app] {
+                                                    app.windows()[0]->setTitle("Count " + std::to_string(++s->menuActions));
+                                                }, "Ctrl+K"),
                                     MenuItem("Off", [] { s->menuActions += 100; }).enableIf([] { return false; })})});
     if (shell) shell::subscribe();
     int code = app.run();
@@ -119,6 +121,14 @@ TEST(protocol_resize_and_menus)
     for (unsigned i : {id, id + 1, 0u, 99999u}) v.value = i, p.send(v);    // "Off" and unknown ones do nothing
     p.quiet(100);
     EQUAL(p.shared->menuActions, 1);
+    // Shortcuts in one batch; the menu bar still learns about the last title.
+    auto key = message<luma_key>(LUMA_KEY, p.window.h.window);
+    key.code = KEY_K, key.base = 'k', key.mods = LUMA_MOD_CTRL, key.down = 1;
+    p.send(key);
+    p.send(key);
+    p.quiet(200);
+    EQUAL(p.shared->menuActions, 3);
+    CHECK(p.menu.find("Count 3\n") != std::string::npos);
     p.send(message<luma_header_only>(LUMA_QUIT));
     EQUAL(p.exitCode(), 0);
 }
