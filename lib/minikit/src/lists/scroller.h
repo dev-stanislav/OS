@@ -19,8 +19,10 @@ public:
     float page() const { return axis_ == Axis::Vertical ? area_.h : area_.w; }
     bool scrollTo(double offset);                   // true when it moved; shows the bar
     void setOffset(double offset);                  // silently, clamped
-    // One wheel event, exactly as far as asked for.  False at the end.
-    bool wheel(float delta) { return delta != 0 && limit() > 0 && scrollTo(offset_ + delta); }
+    // Wheel events count in lines and scroll exactly as far as asked for.
+    // False at the end: the parent may scroll.
+    static constexpr float kWheelLine = 20;
+    bool wheel(float lines) { return lines != 0 && limit() > 0 && scrollTo(offset_ + lines * kWheelLine); }
     void flash();
 
     void paint(Painter& p);
