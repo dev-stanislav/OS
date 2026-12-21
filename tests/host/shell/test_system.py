@@ -351,13 +351,20 @@ def test_network(suite):
     suite.expect("system nc -z", suite.run(["nc", "-z", "127.0.0.1", port]), "port %s is open\n" % port)
     server.close()
     suite.expect("system nc to a closed port", suite.run(["nc", "-w", "3", "127.0.0.1", port]), "", 1, "refused")
-    p = subprocess.Popen([suite.program("nc"), "-v", "-l", "127.0.0.1", port], stdin=subprocess.DEVNULL,
-                         stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=suite.env)
-    p.stderr.readline()                                 # "waiting at ..."
-    client = socket.create_connection(("127.0.0.1", int(port)), 10)
-    client.sendall(b"to the server")
-    client.close()
-    suite.check("system nc -l", p.communicate(timeout=10)[0] == b"to the server" and p.returncode == 0)
+    # Somebody else may take a free port before nc does: then try another one.
+    for _ in range(5):
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = str(probe.getsockname()[1])
+        p = subprocess.Popen([suite.program("nc"), "-v", "-l", "127.0.0.1", port], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=suite.env)
+        message = p.stderr.readline()
+        if b"waiting at" in message:
+            client = socket.create_connection(("127.0.0.1", int(port)), 10)
+            client.sendall(b"to the server")
+            client.close()
+            break
+    suite.check("system nc -l", p.communicate(timeout=10)[0] == b"to the server" and p.returncode == 0, repr(message))
     udp = socket.socket(type=socket.SOCK_DGRAM)
     udp.bind(("127.0.0.1", 0))
     udp.settimeout(10)
