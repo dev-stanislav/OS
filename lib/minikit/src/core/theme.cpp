@@ -53,7 +53,20 @@ const Faces& faces()
 }  // namespace
 
 gfx_font* Font::face() const { return faces().face[mono][static_cast<int>(weight)]; }
-float Font::lineHeight() const { return ceilToPixel(size * 1.4f); }
+float Font::lineHeight() const
+{
+    // The type scale of the design; other sizes are interpolated.
+    static constexpr float scale[][2] = {{0, 0}, {11, 14}, {12, 16}, {13, 18}, {15, 20}, {20, 26}, {28, 34}};
+    constexpr int n = sizeof(scale) / sizeof(scale[0]);
+    float k = theme().textScale, s = size / k, h = s * scale[n - 1][1] / scale[n - 1][0];
+    for (int i = 1; i < n; i++)
+        if (s <= scale[i][0]) {
+            const float *a = scale[i - 1], *b = scale[i];
+            h = a[1] + (s - a[0]) / (b[0] - a[0]) * (b[1] - a[1]);
+            break;
+        }
+    return ceilToPixel(h * k);
+}
 float Font::ascent() const
 {
     gfx_font* f = face();
@@ -120,6 +133,7 @@ void build(const ThemeSettings& s, bool dark, Theme& t)
     t.menu = role(kMenu);
     t.tooltip = role(kTooltip);
     t.onTooltip = role(kOnTooltip);
+    t.segment = role(kSegment);
     t.text = role(kText);
     t.textSecondary = role(kTextSecondary);
     t.textTertiary = role(kTextTertiary);
@@ -155,7 +169,7 @@ void build(const ThemeSettings& s, bool dark, Theme& t)
     t.selection = tone.fill;
     t.selectionText = t.onAccent;
     t.textSelection = gfx_with_alpha(tone.fill, dark ? 0.55f : 0.24f);
-    t.focusRing = gfx_with_alpha(tone.text, 0.75f);
+    t.focusRing = tone.text;
     t.shadow = dark ? 0x73000000 : 0x33261f14;
 
     if (s.highContrast) {
@@ -165,13 +179,13 @@ void build(const ThemeSettings& s, bool dark, Theme& t)
         t.textDisabled = dark ? 0xff8c877e : 0xff79736a;
         t.window = t.sidebar = t.toolbar = t.toolbarInactive = dark ? 0xff000000 : 0xffffffff;
         t.content = t.card = t.menu = t.field = t.control = t.window;
+        t.segment = t.control;
         t.rowAlternate = dark ? 0xff141312 : 0xfff2f0ec;
         t.controlHover = dark ? 0xff2c2a28 : 0xffeae8e3;
         t.controlPressed = dark ? 0xff43403c : 0xffdcd9d3;
         t.controlBorder = t.fieldBorder = t.border = t.separatorStrong = t.text;
         t.separator = gfx_with_alpha(t.text, 0.6f);
-        t.focusRing = t.accentText = t.link = tone.text;
-        t.tooltip = 0xff000000;
+                t.tooltip = 0xff000000;
         t.reduceTransparency = true;
     }
 
@@ -182,16 +196,16 @@ void build(const ThemeSettings& s, bool dark, Theme& t)
     t.caption = font(11, Weight::Regular);
     t.headline = font(15, Weight::SemiBold);
     t.title = font(20, Weight::SemiBold);
-    t.largeTitle = font(28, Weight::Bold);
-    t.mono = font(12.5f, Weight::Regular);
+    t.largeTitle = font(28, Weight::SemiBold);
+    t.mono = font(13, Weight::Regular);
     t.mono.mono = true;
     // Controls grow with their text, but not smaller than a finger or pointer needs.
     float grow = std::max(1.0f, k);
     t.controlHeight = __builtin_floorf(28 * grow + 0.5f);
     t.smallControlHeight = __builtin_floorf(22 * grow + 0.5f);
-    t.rowHeight = __builtin_floorf(26 * grow + 0.5f);
-    t.titleBarHeight = __builtin_floorf(40 * (1 + (grow - 1) / 2) + 0.5f);
-    t.toolbarHeight = __builtin_floorf(52 * (1 + (grow - 1) / 2) + 0.5f);
+    t.rowHeight = __builtin_floorf(28 * grow + 0.5f);
+    t.titleBarHeight = __builtin_floorf(38 * (1 + (grow - 1) / 2) + 0.5f);
+    t.toolbarHeight = __builtin_floorf(48 * (1 + (grow - 1) / 2) + 0.5f);
     t.menuBarHeight = __builtin_floorf(28 * (1 + (grow - 1) / 2) + 0.5f);
 }
 

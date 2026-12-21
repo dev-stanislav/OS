@@ -133,7 +133,7 @@ void Painter::shadow(Rect r, float radius, float blur, float dy, Color color)
 void Painter::focusRing(Rect r, float radius)
 {
     // Outside the edge, so that it never hides the control.
-    const float width = theme().highContrast ? 3 : 2, gap = 1;
+    const float width = theme().highContrast ? 3 : 2, gap = 2;
     float grow = width + gap;
     Rect outer = {r.x - grow, r.y - grow, r.w + 2 * grow, r.h + 2 * grow};
     stroke(outer, radius > 0 ? radius + grow : 0, width, theme().focusRing);
