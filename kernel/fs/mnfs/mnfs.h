@@ -128,6 +128,7 @@ int inode_free(struct mnfs *fs, u32 ino, bool dir);
 
 /* inode.c */
 struct vnode *mnfs_iget(struct mnfs *fs, u32 ino);      /* or ERR_PTR */
+int inode_check_free(struct mnfs *fs, u32 ino);
 int inode_store(struct mnfs *fs, struct vnode *vn);     /* mnode -> buffer, vnode */
 void inode_mirror(struct vnode *vn);                    /* mnode -> vnode */
 void inode_init_vnode(struct vnode *vn);                /* operations by type */

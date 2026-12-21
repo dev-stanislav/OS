@@ -6,6 +6,7 @@
 #include <kernel/mm.h>
 #include <kernel/string.h>
 #include <kernel/sysinfo.h>
+#include <kernel/time.h>
 
 u32 t_seed = 12345;
 u32 t_random(void)
@@ -105,8 +106,7 @@ struct disk *disk_open(int slot, const void *image, size_t size)
 /* --- Vnodes -------------------------------------------------------------------------------------- */
 struct tvnode {
     struct vnode vn;                    /* first */
-    bool ready;
-    struct waitq wait;
+    bool ready, evicting;
 };
 static list_t vnodes = LIST_INIT(vnodes);
 u32 live_vnodes;
@@ -118,8 +118,8 @@ again:
     list_for_each(vn, &vnodes, hash_node) {
         if (vn->mnt != mnt || vn->ino != ino) continue;
         struct tvnode *t = (struct tvnode *)vn;
-        if (!t->ready) {
-            wait_event(&t->wait, t->ready);
+        if (!t->ready || t->evicting) {
+            thread_sleep_ns(NSEC_PER_MSEC);     /* the vnode may disappear */
             goto again;
         }
         vn->refcount++;
@@ -127,12 +127,11 @@ again:
         return vn;
     }
     struct tvnode *t = kzalloc(sizeof(*t));
-    if (!t) return ERR_PTR(-ENOMEM);
+    if (!t) return NULL;
     t->vn.refcount = 1;
     t->vn.mnt = mnt;
     t->vn.ino = ino;
     mutex_init(&t->vn.lock);
-    waitq_init(&t->wait);
     list_init(&t->vn.watches);
     list_push_back(&vnodes, &t->vn.hash_node);
     live_vnodes++;
@@ -142,7 +141,6 @@ again:
 void vnode_ready(struct vnode *vn)
 {
     ((struct tvnode *)vn)->ready = true;
-    waitq_wake_all(&((struct tvnode *)vn)->wait);
 }
 static void vnode_free(struct vnode *vn)
 {
@@ -160,6 +158,7 @@ void vnode_put(struct vnode *vn)
 {
     ASSERT(vn->refcount > 0);
     if (--vn->refcount) return;
+    ((struct tvnode *)vn)->evicting = true;     /* lookups wait for the end */
     vn->ops->evict(vn);
     ASSERT(!vn->priv);
     vnode_free(vn);

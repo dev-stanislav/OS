@@ -105,7 +105,9 @@ crosses a group boundary.
 Inode numbers start at 1 (the root directory). Inode n is entry
 (n−1) % inodes_per_group of group (n−1) / inodes_per_group. An inode table
 entry means something only while its bitmap bit is set, so mkfs does not clear
-the tables.
+the tables (the seed of the checksums changes with every mkfs).  Deleting an
+inode clears its entry: an entry with a valid checksum whose bit is clear is
+damage, which the driver checks before it reuses a number.
 
 | off | type | field |
 |---|---|---|
