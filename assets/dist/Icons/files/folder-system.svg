@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="g1" gradientUnits="userSpaceOnUse" x1="0" y1="20" x2="0" y2="54"><stop offset="0" stop-color="#DDD8CE"/><stop offset="1" stop-color="#B3AC9F"/></linearGradient>
+  </defs>
+  <path d="M5 15.5A4.5 4.5 0 0 1 9.5 11h13.2a4.5 4.5 0 0 1 3.3 1.45l2.5 2.7a4.5 4.5 0 0 0 3.3 1.45H54.5A4.5 4.5 0 0 1 59 21.1V48.5a5 5 0 0 1-5 5H10a5 5 0 0 1-5-5z" fill="#8E877B"/>
+  <rect x="8.5" y="18.5" width="47" height="12" rx="2" fill="#FFFFFF" fill-opacity="0.85"/>
+  <path d="M5 26a4 4 0 0 1 4-4h46a4 4 0 0 1 4 4v23a5 5 0 0 1-5 5H10a5 5 0 0 1-5-5z" fill="url(#g1)"/>
+  <path d="M6 25.5a3 3 0 0 1 3-3h46a3 3 0 0 1 3 3" fill="none" stroke="#FFFFFF" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.6"/>
+  <path d="M30.46 32.08L30.66 29.6L33.34 29.6L33.54 32.08L35.45 32.87L37.35 31.26L39.24 33.15L37.63 35.05L38.42 36.96L40.9 37.16L40.9 39.84L38.42 40.04L37.63 41.95L39.24 43.85L37.35 45.74L35.45 44.13L33.54 44.92L33.34 47.4L30.66 47.4L30.46 44.92L28.55 44.13L26.65 45.74L24.76 43.85L26.37 41.95L25.58 40.04L23.1 39.84L23.1 37.16L25.58 36.96L26.37 35.05L24.76 33.15L26.65 31.26L28.55 32.87z" fill="none" stroke="#3A3631" stroke-opacity="0.8" stroke-width="2.4" stroke-linejoin="round"/>
+  <circle cx="32" cy="38.5" r="2.6" fill="#3A3631" fill-opacity="0.8"/>
+</svg>
