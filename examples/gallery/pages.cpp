@@ -123,15 +123,15 @@ std::unique_ptr<View> choices()
 std::unique_ptr<View> values()
 {
     auto page = newPage(tr("Values"));
-    auto* row = sample(page.get(), tr("Slider: continuous, five steps, with symbols, disabled"), 24);
+    auto* row = sample(page.get(), tr("Slider: continuous, five steps, with symbols, disabled"), 18);
     auto* number = new Label("40");
-    sized(row->add<Slider>(0, 100, 40, [number](double v) { number->setText(std::to_string(static_cast<int>(v))); }), 130);
+    sized(row->add<Slider>(0, 100, 40, [number](double v) { number->setText(std::to_string(static_cast<int>(v))); }), 120);
     sized(number, 26);
     row->addView(std::unique_ptr<View>(number));
-    auto* steps = sized(row->add<Slider>(0, 4, 2), 130);
+    auto* steps = sized(row->add<Slider>(0, 4, 2), 120);
     steps->step = 1;
     steps->ticks = 5;
-    auto* volume = sized(row->add<Slider>(0, 100, 64), 180);
+    auto* volume = sized(row->add<Slider>(0, 100, 64), 170);
     volume->minIcon = "symbols/volume-1";
     volume->maxIcon = "symbols/volume-3";
     disabled(sized(row->add<Slider>(0, 100, 30), 90));
