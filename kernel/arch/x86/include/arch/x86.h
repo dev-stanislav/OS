@@ -102,7 +102,6 @@ pte_t *pt_walk(struct arch_vmspace *space, vaddr_t va, bool create);
 /* Kernel mappings: 0 or -ENOMEM.  `flags` are PTE bits besides PTE_P. */
 int kmap_range(vaddr_t va, paddr_t pa, size_t size, pte_t flags);
 void kunmap_range(vaddr_t va, size_t size);
-void kprotect_range(vaddr_t va, size_t size, pte_t flags);
 void tlb_flush_page(vaddr_t va);
 void tlb_flush_all(void);
 

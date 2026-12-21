@@ -115,7 +115,9 @@ KTEST(mm_page_reserved_regions)
 }
 
 /* Takes every free page, checks that none of them is something reserved,
- * dirties them, and gives them back in an order that forces merging. */
+ * dirties them, and gives them back in an order that forces merging.  While
+ * no memory is left interrupts stay off, so that no other part of the kernel
+ * runs into the shortage. */
 KTEST(mm_page_exhaustion_and_merging)
 {
     struct chain {
@@ -139,6 +141,8 @@ KTEST(mm_page_exhaustion_and_merging)
     struct chain *even = NULL, *odd = NULL;
     u64 count = 0;
     bool bad = false;
+    irqflags_t flags = irq_save();
+    before = free_pages();
     for (;;) {
         struct page *page = page_alloc(0, 0);
         if (!page) break;
@@ -154,24 +158,30 @@ KTEST(mm_page_exhaustion_and_merging)
         link->next = *list;
         *list = link;
     }
-    KEXPECT_EQ(count, before);
-    KEXPECT_EQ(free_pages(), 0);
-    KEXPECT(page_alloc(0, 0) == NULL && page_alloc(4, GFP_ISA) == NULL);
-    KEXPECT(kmalloc(3 * PAGE_SIZE) == NULL);    /* the heap fails cleanly too */
+    u64 left = free_pages();
+    bool none_left = !page_alloc(0, 0) && !page_alloc(4, GFP_ISA) &&
+                     !kmalloc(3 * PAGE_SIZE) && !vmalloc(PAGE_SIZE) && !dma_alloc(64, NULL);
     /* Every second page first: nothing can merge until the rest follows. */
     while (even) {
         struct chain *next = even->next;
         page_free(even->page, 0);
         even = next;
     }
-    KEXPECT(page_alloc(1, 0) == NULL);
+    bool fragmented = !page_alloc(1, 0);
     while (odd) {
         struct chain *next = odd->next;
         page_free(odd->page, 0);
         odd = next;
     }
+    u64 after = free_pages();
+    irq_restore(flags);
+
+    KEXPECT_EQ(count, before);
+    KEXPECT_EQ(left, 0);
+    KEXPECT(none_left);                         /* every allocator fails cleanly */
+    KEXPECT(fragmented);
     KEXPECT(!bad);
-    KEXPECT_EQ(free_pages(), before);
+    KEXPECT_EQ(after, before);
     /* Fully merged again: the same number of largest blocks exists. */
     unsigned again = 0;
     while (again < ARRAY_SIZE(blocks) && (blocks[again] = page_alloc(MAX_ORDER, 0))) again++;
@@ -525,7 +535,10 @@ KTEST(mm_shrinkers_give_memory_back)
     } *taken = NULL;
     struct mm_stats st;
     mm_get_stats(&st);
-    u64 keep = 32;                              /* far below the low-water mark */
+    /* Just below the low-water mark (1/32 of the managed memory): enough
+     * for the rest of the kernel to carry on meanwhile. */
+    u64 low = MAX((st.total_pages - st.reserved_pages) / 32, (u64)64);
+    u64 keep = low - 16;
     while (free_pages() > keep) {
         struct page *page = page_alloc(0, 0);
         if (!page) break;
