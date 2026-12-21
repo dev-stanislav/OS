@@ -24,7 +24,7 @@ distinguished_name = dn
 # name: (subject, key, issuer, days from, days to, digest, extensions)
 SERVER = "extendedKeyUsage=serverAuth\nbasicConstraints=critical,CA:false\n"
 AUTHORITY = "basicConstraints=critical,CA:true\nkeyUsage=critical,keyCertSign,cRLSign\n"
-GOOD = SERVER + "subjectAltName=DNS:good.test,DNS:*.wild.test,DNS:localhost,DNS:xn--bcher-kva.test,IP:127.0.0.1\n"
+GOOD = SERVER + "subjectAltName=DNS:good.test,DNS:*.wild.test,DNS:localhost,DNS:xn--bcher-kva.test,IP:127.0.0.1,IP:10.0.2.2\n"
 CERTIFICATES = {
     "root": ("/C=XX/O=MiniOS Test/CN=Test Root", "ec1", None, -1000, 3000, "sha256", AUTHORITY),
     "inter": ("/O=MiniOS Test/CN=Test Intermediate", "rsa1", "root", -900, 2000, "sha256", AUTHORITY),
