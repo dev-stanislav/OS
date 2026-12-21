@@ -293,6 +293,11 @@ void testSearch()
 `testing::savePng()` make a picture of it. Look at the pictures of everything
 visible in light and dark and at 125 %.
 
+The same program can run natively against the real window server, without QEMU:
+`make -f tests/host/minikit/native.mk` builds the examples into
+`build/host/native`, `tests/harness/luma.py` starts the server and drives mouse
+and keyboard, `tests/host/minikit/server_test.py` shows how.
+
 ## How it works inside
 
 * `src/core`: values, theme, painter, views, containers, event loop, animations.

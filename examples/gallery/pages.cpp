@@ -1,5 +1,6 @@
 #include "pages.h"
 
+#include <cctype>
 #include <cmath>
 
 using namespace mk;

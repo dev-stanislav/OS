@@ -331,7 +331,8 @@ void Application::Private::handle(const luma_header* m, size_t size, int fd)
         break;
     case LUMA_BUFFER_RELEASE: {
         uint32_t buffer = reinterpret_cast<const luma_buffer*>(m)->buffer;
-        if (w) w->bufferReleased(buffer);
+        // The message need not name the window: buffers belong to the connection.
+        for (Window* each : allWindows()) each->d->bufferReleased(buffer);
         if (buffer && buffer == drag.iconBuffer && !drag.active) drag.icon.release();
         break;
     }

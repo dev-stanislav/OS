@@ -237,7 +237,7 @@ bool CollectionInput::type(const std::string& text)
     bool repeated = true;
     size_t first = utf::nextGrapheme(typed_, 0);
     for (size_t i = first; i < typed_.size(); i += first)
-        repeated &= typed_.compare(i, first, typed_, 0, first) == 0;
+        repeated &= std::string_view(typed_).substr(i, first) == std::string_view(typed_).substr(0, first);
     std::string key = repeated ? typed_.substr(0, first) : typed_;
     int n = c->itemCount(), from = std::max(0, c->current_ + (repeated ? 1 : 0));
     const auto& name = c->searchText ? c->searchText : title;

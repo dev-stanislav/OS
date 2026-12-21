@@ -175,7 +175,7 @@ struct Peer {
         for (int y = 0; y < b.h; y++) wrong += memcmp(&screen[static_cast<size_t>(y * b.w)], b.data + y * b.stride, static_cast<size_t>(b.w) * 4) != 0;
         CHECK(wrong == 0);
         if (committed && buffers.count(committed)) {
-            auto r = message<luma_buffer>(LUMA_BUFFER_RELEASE, window.h.window);
+            auto r = message<luma_buffer>(LUMA_BUFFER_RELEASE);
             r.buffer = committed;
             send(r);
         }

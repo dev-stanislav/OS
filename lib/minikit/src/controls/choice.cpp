@@ -79,7 +79,11 @@ void ComboBox::mouseLeave() { fadeHover(this, &hover_, false); }
 bool ComboBox::mouseDown(const MouseEvent& e)
 {
     if (e.button != 1) return false;
-    open();
+    // After this event: the press must not stay with this view, because the menu
+    // gets the release.
+    EventLoop::get().later([self = ViewRef(this), this] {
+        if (self) open();
+    });
     return true;
 }
 bool ComboBox::keyDown(const KeyEvent& e)
