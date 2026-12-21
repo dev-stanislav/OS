@@ -206,6 +206,7 @@ TEST(ops_permissions)
     if (!pid) {
         failures = 0;
         if (setgid(65534) || setuid(65534)) _exit(99);
+        if (access(dir.c_str(), X_OK) < 0) _exit(77);
         FileOperation op;
         CHECK(!op.copy({dir + "/from/locked"}, dir + "/to"));
         CHECK(contains(op.error, "“x”") && contains(op.error, "permission"));
@@ -221,6 +222,10 @@ TEST(ops_permissions)
     }
     int status;
     waitpid(pid, &status, 0);
+    if (WEXITSTATUS(status) == 77) {
+        std::printf("skipped: other users cannot reach the temporary directory\n");
+        return;
+    }
     EQ(status, 0);
     CHECK(exists(dir + "/from/mine"));
     FileOperation op;                   // root keeps owners
