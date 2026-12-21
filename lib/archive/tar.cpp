@@ -268,6 +268,17 @@ bool TarReader::scan()
         if (padded > end && stream_.read(padding, static_cast<size_t>(padded - end)) < 0)
             return bad(stream_.error());
     }
+    // Read to the very end: that verifies the gzip checksum of everything.
+    if (format_ == Format::TarGz) {
+        std::vector<uint8_t> rest(65536);
+        for (uint64_t behind = 0;;) {
+            ssize_t n = stream_.read(rest.data(), rest.size());
+            if (n < 0) return bad(stream_.error());
+            if (!n) break;
+            if ((behind += static_cast<uint64_t>(n)) > limits_.ratioFree)
+                return bad("unpacks to an unreasonable size");
+        }
+    }
     return true;
 }
 
