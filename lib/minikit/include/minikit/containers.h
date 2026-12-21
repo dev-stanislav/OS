@@ -112,10 +112,20 @@ public:
     bool mouseDown(const MouseEvent& e) override;
     void mouseDrag(const MouseEvent& e) override;
     void mouseUp(const MouseEvent& e) override;
-    bool hitTest(Point p) const override;
+    bool interceptsAt(Point p) const override;
+    void mouseMove(const MouseEvent& e) override;
+    void mouseLeave() override;
+    void reveal(Rect r) override;
+    float scrollStep = 20;                      // logical units per wheel line
 private:
-    Point offset_;
-    int dragging_ = 0;
+    void place();
+    void flashBars();
+    Rect bar(Axis axis, bool track = false) const;
+    Size contentSize_;
+    Point offset_, target_;
+    int dragging_ = 0, hot_ = 0;
+    uint64_t shownUntil_ = 0;
+    bool fading_ = false;
     float grab_ = 0, barAlpha_ = 0;
 };
 
@@ -134,8 +144,9 @@ public:
     bool mouseDown(const MouseEvent& e) override;
     void mouseDrag(const MouseEvent& e) override;
     Cursor cursorAt(Point p) override;
-    bool hitTest(Point p) const override;
+    bool interceptsAt(Point p) const override;
 private:
+    float first() const;                        // current size of the first pane
     float grab_ = 0;
 };
 
@@ -178,10 +189,13 @@ public:
     void mouseMove(const MouseEvent& e) override;
     void mouseLeave() override;
 private:
+    Rect tabRect(size_t index) const;
+    Rect addRect() const;
+    int hit(Point p, bool* close) const;        // id, -1 = add button, 0 = nothing
     std::vector<Tab> tabs_;
     int selected_ = 0, nextId_ = 1, hot_ = 0, pressed_ = 0;
-    bool hotClose_ = false;
-    float dragX_ = 0;
+    bool hotClose_ = false, pressedClose_ = false, dragging_ = false;
+    float dragX_ = 0, grab_ = 0;
 };
 
 }  // namespace mk
