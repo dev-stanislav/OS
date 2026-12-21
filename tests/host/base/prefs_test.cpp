@@ -40,6 +40,8 @@ TEST(prefs_basic)
     CHECK(p.remove("mode") && p.get("mode") == "dark" && p.has("mode"));
     CHECK(!p.set("bad key", "x") && !p.set("", "x") && !p.set("a=b", "x") && !p.set("#c", "x"));
     CHECK(p.set("text/plain", "editor"));
+    CHECK(p.apply({{"m1", "1"}, {"m2", "2"}}, {"on", "none"}) && p.get("m2") == "2" && !p.has("on"));
+    CHECK(!p.apply({{"m3", "1"}, {"b d", "2"}}) && !p.has("m3"));
     Prefs invalid("../../etc/passwd");
     CHECK(!invalid.set("a", "b") && !invalid.has("a") && invalid.watchFd() < 0);
     Prefs machine("look", rootPath("/"));

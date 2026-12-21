@@ -55,11 +55,17 @@ struct Progress {
     uint64_t filesDone = 0, filesTotal = 0;
     std::string current;
 };
+// Replace swaps the whole item (folders are not merged), and only after the new
+// one is complete.
 enum class Conflict { Replace, Skip, KeepBoth, Cancel };
 struct FileOperation {
     std::function<bool(const Progress&)> onProgress;            // false = cancel
     std::function<Conflict(const std::string& existing)> onConflict;    // default KeepBoth
     std::string error;                                          // first failure, readable
+    bool cancelled = false;     // then the result is false and `error` may be empty
+    // Mode, times and (for root) owner are kept, symbolic links stay links.  Items
+    // appear under their name when they are complete; an item that fails leaves
+    // nothing behind and does not stop the others, unless the disk is full.
     bool copy(const std::vector<std::string>& sources, const std::string& directory);
     bool move(const std::vector<std::string>& sources, const std::string& directory);
     bool remove(const std::vector<std::string>& paths);         // permanent
@@ -72,10 +78,10 @@ std::string uniqueName(const std::string& directory, const std::string& name);
 bool moveToTrash(const std::vector<std::string>& paths, std::string* error);
 struct TrashItem {
     std::string name;           // inside ~/.Trash
-    std::string original;       // full original path
+    std::string original;       // full original path, "" when unknown
     int64_t deletedAt = 0;
 };
-std::vector<TrashItem> trashItems();
+std::vector<TrashItem> trashItems();                    // newest first
 bool restoreFromTrash(const std::string& name, std::string* error);
 bool emptyTrash(std::string* error);
 std::string trashDir();

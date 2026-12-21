@@ -75,6 +75,11 @@ private:
 // "Report.txt" -> {"Report", ".txt"}; ".tar.gz" and friends stay together.
 std::pair<std::string, std::string> splitExtension(std::string_view name);
 
+// Moves one item into `directory` as `name` (which must be free there), also
+// between file systems.
+bool moveItem(const std::string& source, const std::string& directory, const std::string& name,
+              std::string* error);
+
 // Connects a SOCK_SEQPACKET (or other) client socket, close-on-exec; -1 + errno.
 int connectUnix(const std::string& path, int type);
 // poll() for input that survives signals.  1 ready, 0 timeout, -1 error.
