@@ -90,6 +90,8 @@ public:
     void paint(Painter& p) override;
     bool mouseDown(const MouseEvent& e) override;
     void mouseUp(const MouseEvent& e) override;
+    void mouseEnter() override { invalidate(); }
+    void mouseLeave() override { invalidate(); }
     bool keyDown(const KeyEvent& e) override;
     std::string accessibleText() const override { return title_.empty() ? name : title_; }
 private:
@@ -125,6 +127,8 @@ public:
     void paint(Painter& p) override;
     bool mouseDown(const MouseEvent& e) override;
     void mouseUp(const MouseEvent& e) override;
+    void mouseEnter() override { invalidate(); }
+    void mouseLeave() override { invalidate(); }
     bool keyDown(const KeyEvent& e) override;
 private:
     void toggle();
@@ -171,7 +175,7 @@ private:
 };
 class Spinner : public View {
 public:
-    explicit Spinner(float size = 18) : size_(size) {}
+    explicit Spinner(float size = 20) : size_(size) {}
     Size measure(Size) override { return {size_, size_}; }
     void paint(Painter& p) override;
     void attached() override;

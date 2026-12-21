@@ -6,17 +6,17 @@ namespace mk {
 namespace {
 constexpr float kBox = 16, kGap = 8;
 
-void drawBox(Painter& p, Rect r, float radius, bool filled, bool enabled, bool pressed)
+void drawBox(Painter& p, Rect r, float radius, bool filled, bool enabled, bool hot, bool pressed)
 {
     const Theme& t = theme();
     if (!enabled) {
         p.fill(r, radius, t.controlDisabled);
         p.stroke(r, radius, 1, t.separator);
     } else if (filled) {
-        p.fill(r, radius, pressed ? t.accentPressed : t.accent);
+        p.fill(r, radius, pressed ? t.accentPressed : hot ? t.accentHover : t.accent);
     } else {
         p.fill(r, radius, pressed ? t.controlPressed : t.field);
-        p.stroke(r, radius, 1, t.fieldBorder);
+        p.stroke(r, radius, 1, hot ? t.textSecondary : t.fieldBorder);
     }
 }
 }  // namespace
@@ -50,7 +50,7 @@ void Checkbox::paint(Painter& p)
     const Theme& t = theme();
     bool on = enabled();
     Rect box{0, std::round((bounds().h - kBox) / 2), kBox, kBox};
-    drawBox(p, box, 5, checked_ || mixed, on, pressed_);
+    drawBox(p, box, 5, checked_ || mixed, on, hovered(), pressed_);
     if (checked_ || mixed)
         p.icon(mixed ? "symbols/minus" : "symbols/check", box.inset(1), on ? t.onAccent : t.textDisabled);
     if (!title_.empty())
@@ -112,8 +112,7 @@ void RadioGroup::paint(Painter& p)
         bool chosen = static_cast<int>(i) == selected_;
         Rect row{0, static_cast<float>(i) * h, bounds().w, h};
         Rect box{0, row.y + std::round((h - kBox) / 2), kBox, kBox};
-        drawBox(p, box, kBox / 2, chosen, on, false);
-        if (!chosen && on && hot_ == static_cast<int>(i)) p.fill(box, kBox / 2, t.hover);
+        drawBox(p, box, kBox / 2, chosen, on, hot_ == static_cast<int>(i), false);
         if (chosen) p.circle(box.center(), 3, on ? t.onAccent : t.textDisabled);
         p.text(options_[i], {kBox + kGap, row.y, row.w - kBox - kGap, h}, t.body, on ? t.text : t.textDisabled);
         if (focusRingVisible() && (chosen || (selected_ < 0 && i == 0))) p.focusRing(box, kBox / 2);
@@ -164,7 +163,7 @@ void Switch::setOn(bool v, bool animated)
     on_ = v;
     float from = position_, to = v ? 1 : 0;
     if (!animated || !window()) {
-        animate(this, 0, Easing::Linear, {}, {}, "switch");     // stops a running one
+        stopAnimation(this, "switch");
         position_ = to;
         invalidate();
         return;
@@ -190,8 +189,11 @@ void Switch::paint(Painter& p)
     Color on = pressed_ ? t.accentPressed : hovered() && enabled() ? t.accentHover : t.accent;
     p.fill(r, r.h / 2, gfx_mix(off, on, position_));
     Point c{r.x + 10 + 16 * position_, r.y + 10};
-    p.circle({c.x, c.y + 1}, 8.25f, 0x30000000);
-    p.circle(c, 8, 0xFFFFFFFF);
+    // Held down, the knob reaches for the other side.
+    float wide = pressed_ ? 18 : 16;
+    Rect knob{c.x - 8 - (wide - 16) * position_, c.y - 8, wide, 16};
+    p.shadow(knob, 8, 3, 1, 0x4018120A);
+    p.fill(knob, 8, 0xFFFFFFFF);
     p.restore();
     if (focusRingVisible()) p.focusRing(r, r.h / 2);
 }

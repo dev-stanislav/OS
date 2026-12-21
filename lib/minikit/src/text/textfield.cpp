@@ -44,17 +44,27 @@ int TextField::fromShown(int offset) const
     for (int dots = offset / 3; dots > 0; dots--) i = utf::nextGrapheme(text_, i);
     return static_cast<int>(i);
 }
+float TextField::fieldHeight() const
+{
+    return plain ? std::ceil(font.lineHeight()) + 4 : std::max(theme().controlHeight, std::ceil(font.lineHeight()) + 8);
+}
+Rect TextField::fieldRect() const
+{
+    Rect b = bounds();
+    if (!plain && !error.empty() && b.h >= fieldHeight() + theme().caption.lineHeight()) b.h = fieldHeight();
+    return b;
+}
 Rect TextField::clearRect() const
 {
     if (!clearButton || text_.empty() || !enabled()) return {};
-    Rect b = bounds();
+    Rect b = fieldRect();
     return {b.right() - b.h, b.y, b.h, b.h};
 }
 Rect TextField::textRect() const
 {
-    Rect b = bounds();
+    Rect b = fieldRect();
     float left = plain ? kPlainPadding : kPadding, right = left;
-    if (icon) left += 16 + 6;
+    if (icon) left += 16 + 7;
     if (clearButton) right = b.h;               // reserved, so that the text does not jump
     return {b.x + left, b.y, std::max(0.0f, b.w - left - right), b.h};
 }
@@ -63,8 +73,8 @@ Rect TextField::caretRect() const
     Rect r = textRect();
     std::string s = shown();
     float x = gfx_text_x_at(font.face(), font.size, s.data(), static_cast<int>(s.size()), toShown(caret_));
-    float h = std::min(r.h - 4, std::ceil(font.lineHeight()));
-    return {std::round(r.x + x - scroll_) - 1, std::round(r.y + (r.h - h) / 2), 2, h};
+    float h = std::min(r.h - 4, std::ceil(font.lineHeight()) - 2);
+    return {std::round((r.x + x - scroll_) * 2) / 2 - 0.5f, std::round(r.y + (r.h - h) / 2), 1.5f, h};
 }
 int TextField::offsetAt(float x) const
 {
@@ -73,7 +83,7 @@ int TextField::offsetAt(float x) const
     if (at >= static_cast<int>(s.size())) return static_cast<int>(text_.size());
     return fromShown(at);
 }
-void TextField::reveal()
+void TextField::showCaret()
 {
     float w = textRect().w;
     if (w <= 0) return;
@@ -104,26 +114,32 @@ void TextField::restartBlink()
 
 Size TextField::measure(Size available)
 {
-    float h = plain ? std::ceil(font.lineHeight()) + 4 : std::max(theme().controlHeight, std::ceil(font.lineHeight()) + 8);
+    float h = fieldHeight();
+    if (!plain && !error.empty()) h += 4 + theme().caption.lineHeight();
     return {std::min(available.w, 200.0f), h};
 }
 void TextField::paint(Painter& p)
 {
     const Theme& t = theme();
-    Rect b = bounds(), r = textRect();
+    Rect b = fieldRect(), r = textRect();
     if (plain) {
         if (focused()) {                        // inline editing over a row
             p.fill(b, 4, t.field);
-            p.stroke(b, 4, 1.5f, t.accent);
+            p.stroke(b, 4, 2, t.focusRing);
         }
+    } else if (toolbar && enabled() && !focused() && error.empty()) {
+        p.fill(b, t.radius, t.hover);
     } else {
         drawField(p, *this, b, !error.empty());
     }
+    if (b.h < bounds().h && !error.empty())
+        p.text(error, {1, bounds().h - t.caption.lineHeight(), b.w - 2, t.caption.lineHeight()}, t.caption, t.danger);
     bool active = enabled();
     if (icon)
-        p.icon(icon, {r.x - 22, std::round((b.h - 16) / 2), 16, 16}, active ? t.textSecondary : t.textDisabled);
+        p.icon(icon, {r.x - 23, std::round((b.h - 16) / 2), 16, 16}, active ? t.textSecondary : t.textDisabled);
     std::string s = shown();
-    float baseline = centeredBaseline(b, font);
+    // The same line as Painter::text() uses: capitals in the middle.
+    float baseline = b.y + (b.h + gfx_font_measure(font.face(), font.size).cap_height) / 2;
     p.save();
     p.clip({r.x - 2, r.y, r.w + 4, r.h});
     if (s.empty() && !placeholder.empty())
@@ -137,7 +153,7 @@ void TextField::paint(Painter& p)
         if (focused()) p.fill({r.x + a - scroll_, c.y, e - a, c.h}, 2, t.textSelection);
     }
     if (!s.empty()) p.textAt(s, {r.x - scroll_, baseline}, font, active ? t.text : t.textDisabled);
-    if (caretOn_ && focused()) p.fill(caretRect(), 1, t.accent);
+    if (caretOn_ && focused()) p.fill(caretRect(), t.accentText);
     p.restore();
     Rect c = clearRect();
     if (!c.empty())
@@ -155,7 +171,7 @@ void TextField::setText(std::string text)
     undo_.clear();
     redo_.clear();
     lastStep_ = Step::None;
-    reveal();
+    showCaret();
     invalidate();
 }
 void TextField::moveTo(int caret, bool extend)
@@ -163,7 +179,7 @@ void TextField::moveTo(int caret, bool extend)
     caret_ = std::clamp(caret, 0, static_cast<int>(text_.size()));
     if (!extend) anchor_ = caret_;
     lastStep_ = Step::None;
-    reveal();
+    showCaret();
     restartBlink();
     invalidate();
 }
@@ -205,7 +221,7 @@ bool TextField::change(int start, int end, std::string_view inserted, Step step)
     text_.replace(size(start), size(end - start), add);
     caret_ = anchor_ = start + static_cast<int>(add.size());
     lastStep_ = step;
-    reveal();
+    showCaret();
     restartBlink();
     invalidate();
     if (onChange) onChange(text_);
@@ -382,6 +398,7 @@ bool TextField::contextMenuAt(Point p)
 {
     if (contextMenu) return View::contextMenuAt(p);
     if (!enabled()) return false;
+    if (focusRingVisible()) p = {caretRect().x, bounds().h};      // with the menu key
     if (!focused()) focus();
     int at = offsetAt(p.x);
     if (at < selectionStart() || at > selectionEnd()) moveTo(at, false);
@@ -408,6 +425,19 @@ void TextField::focusChanged(bool focused)
     invalidate();
     lastStep_ = Step::None;
     if (!focused && onEnd) onEnd();
+}
+void TextField::setError(std::string reason)
+{
+    if (reason == error) return;
+    error = tooltip = std::move(reason);
+    relayout();
+    invalidate();
+}
+void TextField::themeChanged()
+{
+    font.size *= theme().textScale / fontScale_;
+    fontScale_ = theme().textScale;
+    View::themeChanged();
 }
 std::string TextField::accessibleText() const
 {

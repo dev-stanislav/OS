@@ -15,10 +15,12 @@ public:
     bool secure = false;                        // password dots, no copying
     bool clearButton = false;
     bool plain = false;                         // no border (inline editing)
+    bool toolbar = false;                       // tinted, no line until focused
     Icon icon;
     Font font = theme().body;
     int maxLength = 0;                          // characters, 0 = unlimited
-    std::string error;                          // shown as a red border + tooltip
+    std::string error;                          // red border; see setError()
+    void setError(std::string reason);          // also shows the reason below, "" = none
     std::function<void(const std::string&)> onChange, onSubmit;     // Enter
     std::function<bool(const std::string& inserted)> accepts;       // filter typing
     std::function<bool(const KeyEvent&)> onKey; // before the field; true = handled
@@ -48,6 +50,7 @@ public:
     bool keyDown(const KeyEvent& e) override;
     bool contextMenuAt(Point p) override;
     void focusChanged(bool focused) override;
+    void themeChanged() override;
     Cursor cursorAt(Point p) override;
     std::string accessibleText() const override;        // never the text of a secure field
 private:
@@ -56,6 +59,8 @@ private:
     std::string shown() const;                  // what is drawn (dots when secure)
     int toShown(int offset) const;
     int fromShown(int offset) const;
+    float fieldHeight() const;
+    Rect fieldRect() const;                     // without the reason of an error
     Rect textRect() const;
     Rect clearRect() const;
     Rect caretRect() const;
@@ -63,11 +68,11 @@ private:
     void moveTo(int caret, bool extend);
     bool change(int start, int end, std::string_view inserted, Step step);
     void restore(std::vector<State>& from, std::vector<State>& to);
-    void reveal();
+    void showCaret();
     void restartBlink();
     std::string text_;
     int caret_ = 0, anchor_ = 0;
-    float scroll_ = 0;
+    float scroll_ = 0, fontScale_ = theme().textScale;
     std::vector<State> undo_, redo_;
     Step lastStep_ = Step::None;
     int blinkTimer_ = 0, clicks_ = 0, wordStart_ = 0, wordEnd_ = 0;

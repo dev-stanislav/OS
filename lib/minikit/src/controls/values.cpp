@@ -42,27 +42,25 @@ Size Slider::measure(Size available) { return {std::min(available.w, 160.0f), ti
 void Slider::paint(Painter& p)
 {
     const Theme& t = theme();
-    bool on = enabled();
     Rect r = trackRect();
+    p.save();
+    if (!enabled()) p.opacity(0.4f);
     float part = max > min ? static_cast<float>((value_ - min) / (max - min)) : 0;
     float x = r.x + kKnob / 2 + (r.w - kKnob) * part, y = r.y + 8;
     p.fill({r.x, y, r.w, 4}, 2, t.track);
-    if (x > r.x) p.fill({r.x, y, x - r.x, 4}, 2, on ? t.accent : t.textDisabled);
+    if (x > r.x) p.fill({r.x, y, x - r.x, 4}, 2, t.accent);
     for (int i = 0; ticks > 1 && i < ticks; i++) {
         float tx = r.x + kKnob / 2 + (r.w - kKnob) * static_cast<float>(i) / static_cast<float>(ticks - 1);
-        p.vline(std::round(tx), r.y + 21, 4, on ? t.fieldBorder : t.separator);
+        p.vline(std::round(tx), r.y + 21, 4, t.fieldBorder);
     }
     Point knob{x, r.y + 10};
-    if (on) {
-        p.shadow({knob.x - 8, knob.y - 8, kKnob, kKnob}, 8, 3, 1, 0x4018120A);
-        p.circle(knob, 9, 0x2E18120A);
-        p.circle(knob, 8, dragging_ ? 0xFFF1EFEB : 0xFFFFFFFF);
-    } else {
-        p.circle(knob, 8, t.dark ? 0xFF69655E : 0xFFE6E3DD);
-    }
-    Color ink = on ? t.textSecondary : t.textDisabled;
-    if (minIcon) p.icon(minIcon, {0, r.y + 2, kIcon, kIcon}, ink);
-    if (maxIcon) p.icon(maxIcon, {bounds().w - kIcon, r.y + 2, kIcon, kIcon}, ink);
+    float radius = dragging_ ? 8.8f : 8;
+    p.shadow({knob.x - radius, knob.y - radius, 2 * radius, 2 * radius}, radius, 3, 1, 0x4018120A);
+    p.circle(knob, radius + 1, 0x2E18120A);
+    p.circle(knob, radius, 0xFFFFFFFF);
+    if (minIcon) p.icon(minIcon, {0, r.y + 2, kIcon, kIcon}, t.textSecondary);
+    if (maxIcon) p.icon(maxIcon, {bounds().w - kIcon, r.y + 2, kIcon, kIcon}, t.textSecondary);
+    p.restore();
     if (focusRingVisible()) p.focusRing({knob.x - 8, knob.y - 8, kKnob, kKnob}, 8);
 }
 bool Slider::mouseDown(const MouseEvent& e)
@@ -132,10 +130,10 @@ void ProgressBar::attached() { run(); }
 void ProgressBar::run()
 {
     if (value_ >= 0) return;
-    loop(this, 1500, "progress", [this](float t) {
+    loop(this, 1400, "progress", [this](float t) {
         phase_ = t;
         if (value_ < 0) invalidate();
-        else animate(this, 0, Easing::Linear, {}, {}, "progress");
+        else stopAnimation(this, "progress");
     });
 }
 Size ProgressBar::measure(Size available) { return {std::min(available.w, 160.0f), 6}; }
@@ -151,7 +149,8 @@ void ProgressBar::paint(Painter& p)
         return;
     }
     // A third of the bar travels through and out at the other side.
-    float w = r.w * 0.34f, x = t.reduceMotion ? (r.w - w) / 2 : -w + (r.w + w) * phase_;
+    float ease = phase_ * phase_ * (3 - 2 * phase_);
+    float w = r.w * 0.34f, x = t.reduceMotion ? (r.w - w) / 2 : -w + (r.w + w) * ease;
     p.save();
     p.clip(r, 3);
     p.fill({r.x + x, r.y, w, 6}, 3, c);
@@ -162,7 +161,7 @@ void ProgressBar::paint(Painter& p)
 void Spinner::attached() { run(); }
 void Spinner::run()
 {
-    loop(this, 1100, "spinner", [this](float t) {
+    loop(this, 900, "spinner", [this](float t) {
         phase_ = t;
         invalidate();
     });

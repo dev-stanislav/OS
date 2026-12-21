@@ -117,7 +117,7 @@ void SegmentedControl::select(int index)
         position_ = to;
         return;
     }
-    animate(this, 160, Easing::EaseOut, [this, from, to](float t) {
+    animate(this, 140, Easing::EaseOut, [this, from, to](float t) {
         position_ = from + (to - from) * t;
         invalidate();
     }, {}, "segment");
@@ -167,25 +167,22 @@ void SegmentedControl::paint(Painter& p)
     const Theme& t = theme();
     bool on = enabled();
     std::vector<Rect> r = rects();
+    p.save();
+    if (!on) p.opacity(0.4f);
     p.fill(bounds(), t.radius, t.track);
     if (selected_ >= 0 && selected_ < static_cast<int>(r.size())) {
         float at = std::clamp(position_, 0.0f, static_cast<float>(r.size() - 1));
         size_t a = static_cast<size_t>(at), b = std::min(a + 1, r.size() - 1);
         float k = at - static_cast<float>(a);
         Rect thumb{r[a].x + (r[b].x - r[a].x) * k, 2, r[a].w + (r[b].w - r[a].w) * k, bounds().h - 4};
-        if (on) {
-            p.fill({thumb.x - 1, thumb.y - 1, thumb.w + 2, thumb.h + 2}, 6, t.separator);
-            p.fill(thumb, 5, t.segment);
-        } else {
-            p.fill(thumb, 5, t.controlDisabled);
-        }
+        p.fill({thumb.x - 1, thumb.y - 1, thumb.w + 2, thumb.h + 2}, 6, t.separator);
+        p.fill(thumb, 5, t.segment);
     }
     Font f = t.body.with(Weight::Medium);
     for (size_t i = 0; i < r.size(); i++) {
         const Segment& s = segments_[i];
         bool chosen = static_cast<int>(i) == selected_;
-        if (on && !chosen && hot_ == static_cast<int>(i)) p.fill(r[i], 5, t.hover);
-        Color ink = !on ? t.textDisabled : chosen ? t.text : t.textSecondary;
+        Color ink = chosen || (on && hot_ == static_cast<int>(i)) ? t.text : t.textSecondary;
         if (s.title.empty()) {
             p.icon(s.icon, r[i].centered({16, 16}), ink);
             continue;
@@ -198,6 +195,7 @@ void SegmentedControl::paint(Painter& p)
         }
         p.text(s.title, {x, 2, w, r[i].h}, f, ink);
     }
+    p.restore();
     if (focusRingVisible()) p.focusRing(bounds(), t.radius);
 }
 bool SegmentedControl::mouseDown(const MouseEvent& e)

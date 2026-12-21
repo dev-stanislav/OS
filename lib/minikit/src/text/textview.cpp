@@ -80,7 +80,7 @@ struct TextView::Impl {
     Scroller bar, barH;
     // What the layout was made for.
     Font font;
-    float fontScale = 0, wrapWidth = -1, widest = 0;
+    float fontScale = theme().textScale, wrapWidth = -1, widest = 0;
     int tabWidth = 0;
     bool wrap = true, stale = true, complete = false;
     float rowHeight = 18, ascent = 14, spaceWidth = 4;
@@ -433,7 +433,7 @@ struct TextView::Impl {
     {
         Place p = place(v->caret_, upstream);
         float x = left() + p.x - static_cast<float>(barH.offset());
-        return {std::round(x) - 1, rowY(rows.before(p.line) + p.row), 2, rowHeight};
+        return {std::round(x * 2) / 2 - 0.5f, rowY(rows.before(p.line) + p.row), 1.5f, rowHeight};
     }
 
     // --- Changes ------------------------------------------------------------------------
@@ -874,7 +874,7 @@ struct TextView::Impl {
                     rowHeight}, t.accent);
         } else if (caretOn && v->focused() && !v->readOnly) {
             Rect c = caret();
-            if (c.x >= g - 1) p.fill(c, 1, t.accent);
+            if (c.x >= g - 1) p.fill(c, t.accentText);
         }
         p.restore();
     }
@@ -1028,6 +1028,7 @@ void TextView::arrange()
 }
 void TextView::themeChanged()
 {
+    font.size *= theme().textScale / impl_->fontScale;
     impl_->stale = true;
     View::themeChanged();
 }
@@ -1264,6 +1265,7 @@ bool TextView::contextMenuAt(Point p)
     if (contextMenu) return View::contextMenuAt(p);
     Impl& d = *impl_;
     d.ensure();
+    if (focusRingVisible()) p = {d.caret().x, d.caret().bottom()};     // with the menu key
     focus();
     bool atRowEnd;
     size_t pos = d.positionAt(p, &atRowEnd);
