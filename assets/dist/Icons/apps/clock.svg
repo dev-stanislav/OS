@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="g1" gradientUnits="userSpaceOnUse" x1="0" y1="4" x2="0" y2="57.5"><stop offset="0" stop-color="#FDFCFA"/><stop offset="1" stop-color="#E9E6E0"/></linearGradient>
+    <linearGradient id="g2" gradientUnits="userSpaceOnUse" x1="0" y1="4" x2="0" y2="30"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.9"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>
+    <linearGradient id="g3" gradientUnits="userSpaceOnUse" x1="0" y1="10" x2="0" y2="51"><stop offset="0" stop-color="#3F3B36"/><stop offset="1" stop-color="#262321"/></linearGradient>
+  </defs>
+  <rect x="5" y="6.5" width="54" height="53.5" rx="15" fill="#BDB8AE"/>
+  <rect x="5" y="4" width="54" height="53.5" rx="15" fill="url(#g1)"/>
+  <rect x="5.5" y="4.5" width="53" height="52.5" rx="14.5" fill="none" stroke="url(#g2)" stroke-width="1"/>
+  <g transform="translate(0 1.5)" opacity="0.18"><circle cx="32" cy="30.75" r="20" fill="#000000"/></g>
+  <circle cx="32" cy="30.75" r="20" fill="url(#g3)"/>
+  <circle cx="48.4" cy="30.75" r="1.5" fill="#D9D4CA"/>
+  <circle cx="46.2" cy="38.95" r="0.85" fill="#D9D4CA"/>
+  <circle cx="40.2" cy="44.95" r="0.85" fill="#D9D4CA"/>
+  <circle cx="32" cy="47.15" r="1.5" fill="#D9D4CA"/>
+  <circle cx="23.8" cy="44.95" r="0.85" fill="#D9D4CA"/>
+  <circle cx="17.8" cy="38.95" r="0.85" fill="#D9D4CA"/>
+  <circle cx="15.6" cy="30.75" r="1.5" fill="#D9D4CA"/>
+  <circle cx="17.8" cy="22.55" r="0.85" fill="#D9D4CA"/>
+  <circle cx="23.8" cy="16.55" r="0.85" fill="#D9D4CA"/>
+  <circle cx="32" cy="14.35" r="1.5" fill="#D9D4CA"/>
+  <circle cx="40.2" cy="16.55" r="0.85" fill="#D9D4CA"/>
+  <circle cx="46.2" cy="22.55" r="0.85" fill="#D9D4CA"/>
+  <path d="M32 30.75L25 23.5" fill="none" stroke="#FBF9F5" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M32 30.75L41.5 24" fill="none" stroke="#FBF9F5" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M32 30.75v13" fill="none" stroke="#FFB938" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="32" cy="30.75" r="2.7" fill="#FFB938"/>
+</svg>
