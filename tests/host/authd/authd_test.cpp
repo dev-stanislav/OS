@@ -40,7 +40,6 @@ struct FakePlatform : Platform {
     std::string output;
     int status = 0;
     const char* format = "fat";
-    std::function<void()> during;
 
     uint64_t now() override { return clock; }
     bool setTime(int64_t t) override { return time = t, true; }
@@ -72,7 +71,6 @@ struct FakePlatform : Platform {
         std::string command = argv[0].substr(testRoot.size());
         for (size_t i = 1; i < argv.size(); i++) command += " " + argv[i];
         calls.push_back(command);
-        if (during) during();
         // In small pieces, as a pipe may deliver them.
         for (size_t i = 0; options.onOutput && i < output.size(); i += 7) options.onOutput(output.substr(i, 7));
         base::CommandResult result;
