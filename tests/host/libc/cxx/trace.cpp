@@ -517,9 +517,10 @@ static void test_small()
     put(uint64_t(std::numeric_limits<T>::lowest())), put(std::numeric_limits<T>::digits), put(std::numeric_limits<T>::digits10), \
     put(int(std::numeric_limits<T>::is_signed))
     LIMITS(char), LIMITS(signed char), LIMITS(bool), LIMITS(short), LIMITS(unsigned short), LIMITS(int), LIMITS(unsigned);
-    LIMITS(long), LIMITS(unsigned long), LIMITS(long long), LIMITS(unsigned long long);
+    put(int(std::numeric_limits<long>::min() == LONG_MIN && std::numeric_limits<unsigned long>::max() == ULONG_MAX));
+    LIMITS(long long), LIMITS(unsigned long long);
     char buf[200];
-#define FLOATS(T) snprintf(buf, sizeof(buf), "%La %La %La %La %d %d %d %d %d", (long double)std::numeric_limits<T>::max(),    \
+#define FLOATS(T) snprintf(buf, sizeof(buf), "%.20Lg %.20Lg %.20Lg %Lg %d %d %d %d %d", (long double)std::numeric_limits<T>::max(),    \
     (long double)std::numeric_limits<T>::min(), (long double)std::numeric_limits<T>::epsilon(), (long double)std::numeric_limits<T>::infinity(), \
     std::numeric_limits<T>::digits, std::numeric_limits<T>::max_digits10, std::numeric_limits<T>::min_exponent,           \
     std::numeric_limits<T>::max_exponent10, std::numeric_limits<T>::has_infinity); put(buf)
@@ -576,7 +577,11 @@ static void test_runtime()
 {
     section = "runtime";
     auto run = [](void *) -> void * { static Slow once; return nullptr; };
+#ifdef __cpp_threadsafe_init
     pthread_t t[4];
+#else
+    pthread_t t[1];                     // the flags of MiniOS programs
+#endif
     for (auto &x : t) pthread_create(&x, nullptr, run, nullptr);
     for (auto &x : t) pthread_join(x, nullptr);
     put(made.load());

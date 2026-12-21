@@ -30,7 +30,7 @@ template <class O> struct ordering {     // O::v: -1, 0, 1 or 2 = unordered
 
 class partial_ordering : public __cxx::ordering<partial_ordering> {
     friend __cxx::ordering<partial_ordering>;
-    signed char v;
+    [[maybe_unused]] signed char v;
 
 public:
     constexpr explicit partial_ordering(int x) noexcept : v((signed char)x) {}
@@ -38,7 +38,7 @@ public:
 };
 class weak_ordering : public __cxx::ordering<weak_ordering> {
     friend __cxx::ordering<weak_ordering>;
-    signed char v;
+    [[maybe_unused]] signed char v;
 
 public:
     constexpr explicit weak_ordering(int x) noexcept : v((signed char)x) {}
@@ -47,7 +47,7 @@ public:
 };
 class strong_ordering : public __cxx::ordering<strong_ordering> {
     friend __cxx::ordering<strong_ordering>;
-    signed char v;
+    [[maybe_unused]] signed char v;
 
 public:
     constexpr explicit strong_ordering(int x) noexcept : v((signed char)x) {}
