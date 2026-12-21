@@ -447,14 +447,14 @@ bool cred_in_group(const struct cred *c, u32 gid)
         if (c->groups[i] == gid) return true;
     return false;
 }
-struct process *process_find(int pid) { return pid == current_proc->pid ? current_proc : NULL; }
+__weak struct process *process_find(int pid) { return pid == current_proc->pid ? current_proc : NULL; }
 int signal_send_thread(struct thread *t, int sig)
 {
     t->sig_pending |= 1ull << (sig - 1);
     if (t->state == THREAD_SLEEPING) thread_wake(t);
     return 0;
 }
-int signal_send_process(struct process *p, int sig)
+__weak int signal_send_process(struct process *p, int sig)
 {
     if (p != current_proc) return -ESRCH;
     return signal_send_thread(current, sig);

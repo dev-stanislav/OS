@@ -5,7 +5,8 @@ Inputs, later ones override earlier ones:
     rootfs/base.manifest   directories, symlinks, ownership and modes
     rootfs/files/**        static files, installed at the same path
     assets/dist/**         fonts, icons, wallpapers -> /System/Library/**
-    apps/<n>/app.json, apps/<n>/resources/**  -> /Applications/<n>.miniapp/**
+    apps/<n>/app.json, apps/<n>/*.lang, apps/<n>/resources/**
+                           -> /Applications/<n>.miniapp/**
     <stage>/**             compiled programs (mode 0755)
 
 Manifest lines (tab separated; paths may contain spaces):
@@ -102,6 +103,9 @@ def main():
         if os.path.exists(info):
             bundle = "/Applications/%s.miniapp/" % app
             manifest.add_file(bundle + "app.json", info)
+            for name in sorted(os.listdir("apps/%s" % app)):
+                if name.endswith(".lang"):
+                    manifest.add_file(bundle + name, "apps/%s/%s" % (app, name))
             for path, source in walk("apps/%s/resources" % app):
                 manifest.add_file(bundle + path, source)
     if os.path.isdir(args.stage):

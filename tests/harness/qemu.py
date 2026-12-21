@@ -29,27 +29,44 @@ QCODES = {
 SHIFTED = dict(zip('!@#$%^&*()_+{}:"~|<>?', "1234567890-=[];'`\\,./"))
 
 
+# UEFI firmware (code, variables) as installed by common packages.
+FIRMWARE = [
+    ("/usr/share/OVMF/OVMF_CODE_4M.fd", "/usr/share/OVMF/OVMF_VARS_4M.fd"),
+    ("/usr/share/OVMF/OVMF_CODE.fd", "/usr/share/OVMF/OVMF_VARS.fd"),
+    ("/usr/share/edk2/x64/OVMF_CODE.4m.fd", "/usr/share/edk2/x64/OVMF_VARS.4m.fd"),
+    ("/usr/share/edk2/ovmf/OVMF_CODE.fd", "/usr/share/edk2/ovmf/OVMF_VARS.fd"),
+]
+
+
 class VMError(Exception):
     pass
+
+
+def uefi_firmware():
+    """Paths of the 64-bit UEFI firmware, or None when it is not installed."""
+    return next((pair for pair in FIRMWARE if all(map(os.path.exists, pair))), None)
 
 
 class VM:
     def __init__(self, arch="i686", kernel=None, initrd=None, cmdline="", disks=(),
                  cdrom=None, memory=512, extra=(), snapshot=True, name="vm",
-                 out_dir="tests/out", pointer="ps2", net="user", binary=None, bios=None):
+                 out_dir="tests/out", pointer="ps2", net="user", binary=None, uefi=False):
         os.makedirs(out_dir, exist_ok=True)
         self.name, self.out_dir = name, out_dir
         self.binary = binary or ("qemu-system-x86_64" if arch == "x86_64" else "qemu-system-i386")
         self.tmp = tempfile.mkdtemp(prefix="minios-")
-        self.qmp_path = os.path.join(self.tmp, "qmp.sock")
-        self.serial_path = os.path.join(self.tmp, "serial.sock")
+        self.qmp_address = self._channel("qmp")
+        self.serial_address = self._channel("serial")
         self.pointer = pointer
         self.serial = ""
+        self.serial_ended = False       # QEMU closed the line: nothing more will come
         self.serial_lock = threading.Condition()
         self.process = self.qmp = self.serial_socket = None
         args = [self.binary, "-m", str(memory), "-display", "none", "-vga", "std",
-                "-no-reboot", "-qmp", "unix:%s,server=on,wait=off" % self.qmp_path,
-                "-chardev", "socket,id=ser0,path=%s,server=on,wait=on" % self.serial_path,
+                "-no-reboot",
+                "-chardev", "socket,id=qmp0,%s,server=on,wait=off" % self._option(self.qmp_address),
+                "-mon", "chardev=qmp0,mode=control",
+                "-chardev", "socket,id=ser0,%s,server=on,wait=on" % self._option(self.serial_address),
                 "-serial", "chardev:ser0",
                 "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
                 "-audiodev", "none,id=snd0", "-device", "ac97,audiodev=snd0",
@@ -70,12 +87,30 @@ class VM:
                 args += ["-initrd", initrd]
         if cdrom:
             args += ["-cdrom", cdrom, "-boot", "d"]
-        if bios:
-            args += ["-bios", bios]
+        if uefi:
+            firmware = uefi_firmware()
+            if not firmware:
+                raise VMError("UEFI firmware (package ovmf) is not installed")
+            variables = os.path.join(self.tmp, "vars.fd")
+            shutil.copyfile(firmware[1], variables)
+            args += ["-drive", "if=pflash,format=raw,readonly=on,file=" + firmware[0],
+                     "-drive", "if=pflash,format=raw,file=" + variables]
         for index, disk in enumerate(disks):
             spec = "file=%s,format=raw,if=ide,index=%d" % (disk, index)
             args += ["-drive", spec + (",snapshot=on" if snapshot else "")]
         self.args = args + list(extra)
+
+    # Unix sockets where Python has them, local TCP ports on Windows.
+    def _channel(self, name):
+        if hasattr(socket, "AF_UNIX"):
+            return os.path.join(self.tmp, name + ".sock")
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            return probe.getsockname()
+
+    @staticmethod
+    def _option(address):
+        return "path=" + address if isinstance(address, str) else "host=%s,port=%d" % address
 
     # -- life cycle --------------------------------------------------------
     def __enter__(self):
@@ -91,25 +126,26 @@ class VM:
 
     def start(self):
         self.process = subprocess.Popen(self.args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        self.serial_socket = self._connect(self.serial_path)
+        self.serial_socket = self._connect(self.serial_address)
         threading.Thread(target=self._read_serial, daemon=True).start()
-        self.qmp_socket = self._connect(self.qmp_path)
+        self.qmp_socket = self._connect(self.qmp_address)
         self.qmp = self.qmp_socket.makefile("rw")
         self.qmp.readline()
         self.command("qmp_capabilities")
         return self
 
-    def _connect(self, path):
+    def _connect(self, address):
         for _ in range(200):
             if self.process.poll() is not None:
                 raise VMError("QEMU exited: " + self.process.stdout.read().decode(errors="replace"))
             try:
-                sock = socket.socket(socket.AF_UNIX)
-                sock.connect(path)
+                family = socket.AF_UNIX if isinstance(address, str) else socket.AF_INET
+                sock = socket.socket(family)
+                sock.connect(address)
                 return sock
             except OSError:
                 time.sleep(0.05)
-        raise VMError("cannot connect to " + path)
+        raise VMError("cannot connect to %s" % (address,))
 
     def alive(self):
         return self.process is not None and self.process.poll() is None
@@ -139,9 +175,14 @@ class VM:
         self.qmp.write(json.dumps({"execute": name, "arguments": arguments}) + "\n")
         self.qmp.flush()
         while True:
-            line = self.qmp.readline()
+            try:
+                line = self.qmp.readline()
+            except OSError:
+                line = ""
             if not line:
-                raise VMError("QEMU closed the monitor during " + name)
+                output = b"" if self.alive() else self.process.stdout.read()
+                raise VMError("QEMU closed the monitor during %s %s"
+                              % (name, output.decode(errors="replace")))
             reply = json.loads(line)
             if "return" in reply:
                 return reply["return"]
@@ -162,6 +203,7 @@ class VM:
                 data = b""
             with self.serial_lock:
                 self.serial += data.decode("utf-8", "replace").replace("\r\n", "\n")
+                self.serial_ended = not data
                 self.serial_lock.notify_all()
             if not data:
                 return
@@ -181,8 +223,8 @@ class VM:
                     self.serial_lock.wait(1.0)
                     raise VMError("guest failed:\n" + self.serial[-3000:])
                 remaining = deadline - time.monotonic()
-                if remaining <= 0 or not self.alive():
-                    state = "timeout" if self.alive() else "guest stopped"
+                if remaining <= 0 or self.serial_ended:
+                    state = "guest stopped" if self.serial_ended else "timeout"
                     raise VMError("%s waiting for %r; serial tail:\n%s"
                                   % (state, pattern, self.serial[-3000:]))
                 self.serial_lock.wait(min(remaining, 0.5))
