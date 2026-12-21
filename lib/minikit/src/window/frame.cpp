@@ -274,6 +274,10 @@ bool WindowFrame::mouseDown(const MouseEvent& e)
         return true;
     }
     float bar = d_->barHeight();
+    if (d_->kind == LUMA_KIND_DIALOG && d_->options.style == WindowStyle::Borderless) {
+        d_->startMove(0);                       // alerts have no title bar
+        return true;
+    }
     if (d_->popup() || !d_->drawsBackground || e.pos.y >= bar) return false;
     // Nobody wanted the click in the title bar: move the window.
     if (e.clicks == 2 && (d_->flags & LUMA_WF_ZOOMABLE)) d_->window->toggleZoom();
