@@ -902,7 +902,7 @@ ST_FUNC void put_extern_sym2(Sym *sym, int sh_num,
         } else if ((t & VT_BTYPE) == VT_VOID) {
             sym_type = STT_NOTYPE;
         } else {
-            sym_type = STT_OBJECT;
+            sym_type = sym->a.thread ? STT_TLS : STT_OBJECT;
         }
         if (t & (VT_STATIC | VT_INLINE))
             sym_bind = STB_LOCAL;
@@ -1481,6 +1481,7 @@ static void merge_symattr(struct SymAttr *sa, struct SymAttr *sa1)
 	  vis = sa1->visibility;
 	sa->visibility = vis;
     }
+    sa->thread |= sa1->thread;
     sa->dllexport |= sa1->dllexport;
     sa->nodecorate |= sa1->nodecorate;
     sa->dllimport |= sa1->dllimport;
@@ -1587,6 +1588,11 @@ static void patch_storage(Sym *sym, AttributeDef *ad, CType *type)
 {
     if (type)
         patch_type(sym, type);
+#ifdef TCC_TARGET_MINIOS
+    if (type && sym->a.thread != ad->a.thread)
+        tcc_error("'%s' is thread-local in only one of its declarations",
+            get_tok_str(sym->v, NULL));
+#endif
 
 #ifdef TCC_TARGET_PE
     if (sym->a.dllimport != ad->a.dllimport)
@@ -4684,7 +4690,7 @@ do_decl:
 			        tcc_error("field '%s' has incomplete type",
                                       get_tok_str(v, NULL));
                         }
-                        if ((type1.t & VT_BTYPE) == VT_FUNC ||
+                        if ((type1.t & VT_BTYPE) == VT_FUNC || ad1.a.thread ||
 			    (type1.t & VT_BTYPE) == VT_VOID ||
                             (type1.t & VT_STORAGE))
                             tcc_error("invalid type for '%s'", 
@@ -4963,6 +4969,16 @@ static int parse_btype(CType *type, AttributeDef *ad)
             next();
             ad->f.func_noreturn = 1;
             break;
+#ifdef TCC_TARGET_MINIOS
+        case TOK_THREAD_LOCAL1:
+        case TOK_THREAD_LOCAL2:
+            next();
+            ad->a.thread = 1;
+            break;
+        case TOK_ATOMIC:
+        case TOK_COMPLEX:
+            tcc_error("'%s' is not supported", get_tok_str(tok, NULL));
+#endif
             /* GNUC attribute */
         case TOK_ATTRIBUTE1:
         case TOK_ATTRIBUTE2:
@@ -5097,6 +5113,8 @@ static int post_type(CType *type, AttributeDef *ad, int storage, int td)
                     if ((pt.t & VT_BTYPE) == VT_VOID && tok == ')')
                         break;
                     type_decl(&pt, &ad1, &n, TYPE_DIRECT | TYPE_ABSTRACT);
+                    if (ad1.a.thread)
+                        tcc_error("a parameter cannot be thread-local");
                     if ((pt.t & VT_BTYPE) == VT_VOID)
                         tcc_error("parameter declared as void");
                 } else {
@@ -6051,6 +6069,18 @@ special_math_val:
 
         if (r & VT_SYM) {
             vtop->c.i = 0;
+#ifdef TCC_TARGET_MINIOS
+            if (s->a.thread) {
+                /* the address is computed, like that of *pointer */
+                int reg;
+                type.t = vtop->type.t;
+                type.ref = vtop->type.ref;
+                vpop();
+                reg = get_reg(RC_INT);
+                gen_thread_address(reg, s);
+                vset(&type, reg | (r & VT_LVAL), 0);
+            }
+#endif
         } else if (r == VT_CONST && IS_ENUM_VAL(s->type.t)) {
             vtop->c.i = s->enum_val;
         }
@@ -7901,6 +7931,20 @@ static void decl_initializer(CType *type, Section *sec, unsigned long c,
     }
 }
 
+#ifdef TCC_TARGET_MINIOS
+/* .tdata has the initial values of thread-local variables, .tbss those that
+   start with zero */
+static Section *thread_section(int has_init)
+{
+    TCCState *s1 = tcc_state;
+    Section **sec = has_init ? &s1->tdata_section : &s1->tbss_section;
+    if (!*sec)
+        *sec = new_section(s1, has_init ? ".tdata" : ".tbss", has_init ? SHT_PROGBITS : SHT_NOBITS,
+                           SHF_ALLOC | SHF_WRITE | SHF_TLS);
+    return *sec;
+}
+#endif
+
 /* parse an initializer for type 't' if 'has_init' is non zero, and
    allocate space in local or global data space ('r' is either
    VT_LOCAL or VT_CONST). If 'v' is non zero, then an associated
@@ -8047,6 +8091,10 @@ static void decl_initializer_alloc(CType *type, AttributeDef *ad, int r,
 
         /* allocate symbol in corresponding section */
         sec = ad->section;
+#ifdef TCC_TARGET_MINIOS
+        if (ad->a.thread)
+            sec = thread_section(has_init);
+#endif
         if (!sec) {
             CType *tp = type;
             while (tp->t & VT_ARRAY)
@@ -8402,6 +8450,12 @@ static int decl0(int l, int is_for_loop_init, Sym *func_sym)
                         type.t |= VT_EXTERN;
                 }
             }
+#endif
+#ifdef TCC_TARGET_MINIOS
+            if (ad.a.thread && ((type.t & VT_BTYPE) == VT_FUNC || type.t & (VT_TYPEDEF | VT_VLA)
+                                || (l != VT_CONST && !(type.t & (VT_STATIC | VT_EXTERN)))))
+                tcc_error("'%s' cannot be thread-local, only variables with static storage can",
+                    get_tok_str(v, NULL));
 #endif
             if (tok == '{') {
                 if (l != VT_CONST)

@@ -214,6 +214,22 @@ static void orex(int ll, int r, int r2, int b)
     o(b);
 }
 
+#ifdef TCC_TARGET_MINIOS
+/* register r = address of a thread-local variable */
+ST_FUNC void gen_thread_address(int r, Sym *sym)
+{
+    g(0x64); /* mov %fs:0, r */
+    orex(1, 0, r, 0x8b);
+    g(0x04 | REG_VALUE(r) << 3);
+    g(0x25);
+    gen_le32(0);
+    orex(1, r, r, 0x8d); /* lea sym@tpoff(r), r */
+    g(0x80 | REG_VALUE(r) << 3 | REG_VALUE(r));
+    greloca(cur_text_section, sym, ind, R_X86_64_TPOFF32, 0);
+    gen_le32(0);
+}
+#endif
+
 /* output a symbol and patch all calls to it */
 ST_FUNC void gsym_addr(int t, int a)
 {
