@@ -75,6 +75,7 @@ static struct vnode *iget(struct mnfs *fs, u32 ino, bool orphan)
         return ERR_PTR(-EUCLEAN);
     }
     struct vnode *vn = vnode_get_or_new(fs->mnt, ino, &is_new);
+    if (!vn) return ERR_PTR(-ENOMEM);
     if (IS_ERR(vn) || !is_new) return vn;
     struct mnode *mi = kzalloc(sizeof(*mi));
     int error = mi ? 0 : -ENOMEM;
@@ -107,6 +108,20 @@ static struct vnode *iget(struct mnfs *fs, u32 ino, bool orphan)
     return vn;
 }
 struct vnode *mnfs_iget(struct mnfs *fs, u32 ino) { return iget(fs, ino, false); }
+
+/* Is a number that the bitmap calls free really free? */
+int inode_check_free(struct mnfs *fs, u32 ino)
+{
+    u32 index;
+    struct buf *b = meta_read(fs, ino_block(fs, ino, &index), META_INODES, 0);
+    if (IS_ERR(b)) return PTR_ERR(b);
+    const struct mnfs_inode *di = (const struct mnfs_inode *)b->data + index;
+    bool used = di->mode && inode_crc(fs, ino, di) == di->crc;
+    brelse(b);
+    if (!used) return 0;
+    mnfs_complain(fs, "inode %u is in use but marked free", ino);
+    return -EUCLEAN;
+}
 
 int inode_store(struct mnfs *fs, struct vnode *vn)
 {

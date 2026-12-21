@@ -1196,7 +1196,7 @@ class Checker:
         self.problems = list(volume.notes)
         self.nodes, self.entries = {}, {}
         self.orphans, self.fix_links = {}, {}
-        self.bad_dirs, self.shared = set(), []
+        self.bad_dirs, self.shared, self.erase = set(), [], []
 
     def bad(self, text, *args):
         self.problems.append(text % args if args else text)
@@ -1267,24 +1267,28 @@ class Checker:
         v = self.v
         per_group = v.sb.inodes_per_group
         for g in range(v.sb.group_count):
-            bitmap = v.bitmap(g, True)
+            bitmap, empty = v.bitmap(g, True), False
             damaged = g in v.bad_groups or crc32c(v.seed, bitmap) != v.groups[g][4]
             if damaged:
                 self.bad("inode bitmap of group %d", g)
             for index in range(per_group):
-                if not index % 8 and not bitmap[index // 8] and not damaged:
-                    continue
                 ino = g * per_group + index + 1
                 marked = bitmap[index // 8] >> index % 8 & 1
-                if not marked and not damaged:
-                    continue
+                if not marked:
+                    if not index % 16:
+                        empty = v.block(v.inode_place(ino)[0]) == bytes(BLOCK)
+                    if empty:
+                        continue
                 node = v.parse_inode(ino)
-                if not marked and node.problems:
+                if not marked and "checksum" in node.problems:
                     continue            # free, as far as anyone can tell
+                if not marked and not damaged:
+                    self.bad("inode %d is in use but marked free", ino)
                 hopeless = [p for p in node.problems if p in ("checksum", "type or flags")]
                 if node.problems:
                     self.bad("inode %d: %s", ino, "; ".join(node.problems[:3]))
                 if hopeless:
+                    self.erase.append(ino)
                     continue
                 self.nodes[ino] = node
         for ino in list(self.nodes):
@@ -1413,8 +1417,11 @@ class Checker:
                     node.extents, node.nodes = [], []
             end = -(-node.size // BLOCK)
             node.extents = [(l, min(c, end - l), s) for l, c, s in node.extents if l < end]
-        for ino in [i for i, node in self.nodes.items() if not node.nlink]:
-            del self.nodes[ino]
+        self.erase += [i for i, node in self.nodes.items() if not node.nlink]
+        for ino in self.erase:
+            self.nodes.pop(ino, None)
+            block, at = v.inode_place(ino)
+            v.modify(block)[at:at + 256] = bytes(256)
         if ROOT not in self.nodes or not self.nodes[ROOT].is_dir:
             root = Inode(ROOT, stat.S_IFDIR | 0o755)
             self.nodes[ROOT] = root

@@ -47,10 +47,11 @@ static int create_op(struct mnfs *fs, struct vnode *dir, const char *name, size_
     if (error != -ENOENT) return error ? error : -EEXIST;
     if (type == S_IFDIR && dir->nlink >= LINK_MAX) return -EMLINK;
     error = inode_alloc(fs, (u32)dir->ino, type == S_IFDIR, &ino);
+    if (!error) error = inode_check_free(fs, ino);
     if (error) return error;
 
     struct vnode *vn = vnode_get_or_new(fs->mnt, ino, &is_new);
-    if (IS_ERR(vn)) return PTR_ERR(vn);
+    if (!vn || IS_ERR(vn)) return vn ? PTR_ERR(vn) : -ENOMEM;
     /* The caller cleans up after errors, when fs->lock is free. */
     *(is_new ? out : foreign) = vn;
     if (!is_new) {
