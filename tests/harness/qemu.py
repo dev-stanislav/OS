@@ -8,6 +8,7 @@
 Only temporary disk images may be attached: use `snapshot=True` (default) to
 leave the image untouched, or pass a copy.
 """
+import codecs
 import json
 import os
 import re
@@ -196,13 +197,16 @@ class VM:
 
     # -- serial -----------------------------------------------------------------
     def _read_serial(self):
+        decoder = codecs.getincrementaldecoder("utf-8")("replace")      # characters may arrive in pieces
         while True:
             try:
                 data = self.serial_socket.recv(4096)
             except OSError:
                 data = b""
             with self.serial_lock:
-                self.serial += data.decode("utf-8", "replace").replace("\r\n", "\n")
+                # A "\r\n" may be split as well.
+                self.serial = self.serial.removesuffix("\r") + (("\r" if self.serial.endswith("\r") else "") +
+                                                                 decoder.decode(data)).replace("\r\n", "\n")
                 self.serial_ended = not data
                 self.serial_lock.notify_all()
             if not data:
