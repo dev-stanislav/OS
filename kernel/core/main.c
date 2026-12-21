@@ -25,6 +25,12 @@ __typeof__(vfs_umount) vfs_umount __weak;
 __typeof__(initrd_unpack) initrd_unpack __weak;
 __typeof__(process_start_init) process_start_init __weak;
 __typeof__(blk_next) blk_next __weak;
+/* The VFS asks for block devices by name; without a block layer there are none. */
+__weak struct block_device *blk_find(const char *name)
+{
+    (void)name;
+    return NULL;
+}
 
 /* --- Command line ----------------------------------------------------------- */
 const char *cmdline_get(void) { return boot_cmdline; }

@@ -67,6 +67,10 @@ int vm_protect(struct vmspace *vm, vaddr_t addr, size_t len, u32 prot);
 #define VM_ACCESS_EXEC 4
 /* Resolve a fault: 0, -EFAULT (no such access) or -ENOMEM. */
 int vm_fault(struct vmspace *vm, vaddr_t addr, u32 access);
+/* Copy into an address space that need not be the active one (exec fills
+ * the new image before it commits), faulting pages in like a write from
+ * user mode would.  0, -EFAULT or -ENOMEM. */
+int vm_write(struct vmspace *vm, vaddr_t addr, const void *src, size_t n);
 
 /* --- User memory ----------------------------------------------------------
  * Work on the current process.  They validate the range, may fault pages in
