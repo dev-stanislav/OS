@@ -331,7 +331,7 @@ redo:
         }
 
         if (s->nb_files == 0)
-            tcc_error("no input files\n");
+            tcc_error("no input files");
 
         if (s->output_type == TCC_OUTPUT_PREPROCESS) {
             if (s->outfile && 0!=strcmp("-",s->outfile)) {
