@@ -7,8 +7,8 @@
 
 namespace mk {
 
-// Overlay scroll bars: 6 units wide while scrolling, 10 under the pointer.
-static constexpr float barWidth = 6, barWide = 10, barMargin = 2, trackWidth = 14, minThumb = 28;
+// Overlay scroll bars: 6 units wide while scrolling, 10 in a track under the pointer.
+static constexpr float barWidth = 6, barWide = 10, barMargin = 3, trackWidth = 16, minThumb = 28;
 static constexpr int barDelay = 900, barFade = 250;
 
 ScrollView::ScrollView(std::unique_ptr<View> content)
@@ -152,7 +152,7 @@ void ScrollView::flashBars()
         uint64_t now = EventLoop::get().now();
         if (now < shownUntil_ || hot_ || dragging_) {
             int wait = now < shownUntil_ ? static_cast<int>(shownUntil_ - now) : barDelay;
-            if (auto again = weak.lock()) startTimer(wait, false, [again] { (*again)(); });
+            if (auto again = weak.lock()) EventLoop::get().startTimer(wait, false, [again] { (*again)(); });
             return;
         }
         fading_ = false;
@@ -162,7 +162,7 @@ void ScrollView::flashBars()
             invalidate(bar(Axis::Vertical, true));
         }, {}, "bars");
     };
-    startTimer(barDelay, false, [check] { (*check)(); });
+    EventLoop::get().startTimer(barDelay, false, [check] { (*check)(); });
 }
 
 void ScrollView::paintOver(Painter& p)
@@ -174,8 +174,10 @@ void ScrollView::paintOver(Painter& p)
         if (r.empty()) continue;
         int id = a == Axis::Horizontal ? 1 : 2;
         bool strong = hot_ == id || dragging_ == id;
-        if (strong) p.fill(bar(a, true), gfx_with_alpha(t.track, 0.5f * barAlpha_));
-        Color c = gfx_with_alpha(t.text, (dragging_ == id ? 0.6f : strong ? 0.5f : 0.36f) * barAlpha_);
+        if (strong) p.fill(bar(a, true).inset(1), 7, gfx_with_alpha(t.hover, barAlpha_));
+        Color c = dragging_ == id ? t.textSecondary : gfx_with_alpha(strong ? t.textSecondary : t.textTertiary,
+                                                                     strong ? 0.8f : 0.55f);
+        c = gfx_with_alpha(c, barAlpha_);
         p.fill(r, std::min(r.w, r.h) / 2, c);
     }
 }

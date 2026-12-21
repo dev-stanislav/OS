@@ -1,5 +1,5 @@
-// The colour tokens of docs/DESIGN.md.  The table of the design system is
-// tools/assets/tokens.py; tests/host/minikit checks that both agree.
+// The colour tokens of docs/DESIGN.md.  Their source is tools/assets/tokens.py;
+// tests/host/minikit checks that both agree.
 #pragma once
 
 #include <cstdint>
@@ -21,6 +21,7 @@ inline constexpr Role roles[] = {
     {"control", 0xFFFFFFFF, 0xFF43403C},
     {"control-hover", 0xFFF6F4F0, 0xFF4D4A45},
     {"control-pressed", 0xFFE6E3DD, 0xFF383532},
+    {"segment", 0xFFFFFFFF, 0xFF5C5852},
     {"control-disabled", 0xFFF1EFEB, 0xFF302E2B},
     {"control-border", 0x3326231F, 0x1AFFFFFF},
     {"field", 0xFFFFFFFF, 0xFF1C1B1A},
@@ -32,7 +33,7 @@ inline constexpr Role roles[] = {
     {"separator-strong", 0x3326231F, 0x73000000},
     {"text", 0xFF26231F, 0xFFF2F0EC},
     {"text-secondary", 0xFF5F5A52, 0xFFB8B3A9},
-    {"text-tertiary", 0xFF6E685F, 0xFF9C968B},
+    {"text-tertiary", 0xFF6E685F, 0xFFA19B90},
     {"text-disabled", 0xFFA8A298, 0xFF69655E},
     {"selection-inactive", 0xFFDCD9D3, 0xFF45423E},
     {"danger", 0xFFBE2F2A, 0xFFFF9387},
@@ -48,41 +49,12 @@ inline constexpr Role roles[] = {
     {"wallpaper-text", 0xFFFFFFFF, 0xFFFFFFFF},
 };
 enum RoleIndex {
-    kWindow,
-    kContent,
-    kContentAlt,
-    kSidebar,
-    kToolbar,
-    kToolbarInactive,
-    kCard,
-    kControl,
-    kControlHover,
-    kControlPressed,
-    kControlDisabled,
-    kControlBorder,
-    kField,
-    kFieldBorder,
-    kTrack,
-    kHover,
-    kPressed,
-    kSeparator,
-    kSeparatorStrong,
-    kText,
-    kTextSecondary,
-    kTextTertiary,
-    kTextDisabled,
-    kSelectionInactive,
-    kDanger,
-    kDangerFill,
-    kWarning,
-    kSuccess,
-    kMenu,
-    kTooltip,
-    kOnTooltip,
-    kOnAccent,
-    kLumen,
-    kOnLumen,
-    kWallpaperText,
+    kWindow, kContent, kContentAlt, kSidebar, kToolbar, kToolbarInactive, kCard, kControl,
+    kControlHover, kControlPressed, kSegment, kControlDisabled, kControlBorder, kField,
+    kFieldBorder, kTrack, kHover, kPressed, kSeparator, kSeparatorStrong, kText,
+    kTextSecondary, kTextTertiary, kTextDisabled, kSelectionInactive, kDanger,
+    kDangerFill, kWarning, kSuccess, kMenu, kTooltip, kOnTooltip, kOnAccent, kLumen,
+    kOnLumen, kWallpaperText,
 };
 
 struct AccentTone {

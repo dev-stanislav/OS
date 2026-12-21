@@ -46,15 +46,16 @@ struct Theme {
     Color toolbarInactive;              // title bar and toolbar of inactive windows
     Color separatorStrong;              // between title bar, sidebar and content
     Color hover, pressed;               // toolbar buttons: overlay on any surface
+    Color segment;                      // selected segment or tab on `track`
     Color onTooltip;
     Color lumen, onLumen;               // the light: running marks, window buttons
 
     Font body, bodyStrong, caption, headline, title, largeTitle, mono;
 
     // Metrics
-    float controlHeight = 28, smallControlHeight = 22, rowHeight = 26;
-    float radius = 7, cardRadius = 10, menuRadius = 9, windowRadius = 12;
-    float titleBarHeight = 40, toolbarHeight = 52, menuBarHeight = 28;
+    float controlHeight = 28, smallControlHeight = 22, rowHeight = 28;
+    float radius = 7, cardRadius = 10, menuRadius = 10, windowRadius = 12;
+    float titleBarHeight = 38, toolbarHeight = 48, menuBarHeight = 28;
     float spacing = 8, padding = 16;
 };
 const Theme& theme();
