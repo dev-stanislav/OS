@@ -75,6 +75,8 @@ static void area_release_pages(struct area *area, size_t mapped)
 
 static void *area_alloc_pages(size_t size, unsigned kind, bool zero)
 {
+    /* A request that cannot succeed should not first eat all memory. */
+    if (size / PAGE_SIZE >= page_free_count()) return NULL;
     struct area *area = area_reserve(size, kind);
     if (!area) return NULL;
     for (size_t off = 0; off < area->size; off += PAGE_SIZE) {

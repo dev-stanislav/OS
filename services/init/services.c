@@ -96,6 +96,8 @@ pid_t run_program(const struct service *s, int out)
 }
 
 /* Runs the service now, or lets it wait for the path in `wait=`. */
+static int expected;                    /* services that run in this mode */
+
 static void launch(struct service *s)
 {
     int fds[2] = {-1, -1};
@@ -127,6 +129,9 @@ static void launch(struct service *s)
     s->state = RUNNING;
     s->ran = true;
     log_init("%s started, process %d", s->name, (int)s->pid);
+    int running = 0;
+    for (int i = 0; i < service_count; i++) running += services[i].state == RUNNING;
+    if (expected) boot_screen(60 + 35 * running / (expected > running ? expected : running));
 }
 
 void start_service(struct service *s)
@@ -156,6 +161,9 @@ void stop_service(struct service *s)
 
 void apply_conditions(void)
 {
+    expected = 0;
+    for (int i = 0; i < service_count; i++)
+        expected += !services[i].removed && !services[i].manual && conditions_hold(services[i].conditions);
     for (int i = 0; i < service_count; i++) {
         struct service *s = &services[i];
         if (s->removed) {
@@ -239,6 +247,7 @@ void service_exited(pid_t pid, int status)
             log_alert("no graphics: continuing with a text console");
             graphical = false;
             apply_conditions();
+            boot_screen(100);
         }
         return;
     }

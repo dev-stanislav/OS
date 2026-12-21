@@ -295,6 +295,8 @@ static void log_sink(enum log_level level, const char *line, size_t n)
         if (tty_used && level > LOG_WARN && !verbose) return;
     }
     if (vt.cursor.x) emulate("\r\n", 2);
+    /* A panic report is long: only its headings stand out. */
+    if (panicking && n && line[0] != '*') level = LOG_INFO;
     const char *color = colors[MIN((unsigned)level, 4u)];
     if (n > 15 && line[0] == '[') {                     /* dim time stamp */
         emulate("\033[90m", 5);
@@ -323,7 +325,7 @@ bool console_is_suspended(void) { return suspended; }
 
 void console_panic_mode(void)
 {
-    static const char reset[] = "\030\033[?1049l\033[r\033[?6l\033[?5l\033[4l\033[0m\033[?7h\033(B\017";
+    static const char reset[] = "\030\033[?1049l\033[r\033[?6l\033[?5l\033[4l\033[0m\033[?7h\033(B\017\033[H\033[2J";
     if (panicking) return;
     panicking = true;
     vt_lock.locked = 0;                 /* its holder will never run again */
@@ -432,8 +434,14 @@ void console_attach(struct fb_device *device)
     bool first = fb == NULL;
     int cols = CLAMP((int)device->info.width / FONT_WIDTH, 20, VT_MAX_COLS);
     int rows = CLAMP((int)device->info.height / FONT_HEIGHT, 5, VT_MAX_ROWS);
-    if ((cols != vt.cols || rows != vt.rows) && !allocate_grid(cols, rows))
-        kwarn("no memory for %dx%d characters", cols, rows);
+    if (cols != vt.cols || rows != vt.rows) {
+        if (!allocate_grid(cols, rows)) kwarn("no memory for %dx%d characters", cols, rows);
+        /* So far only messages were shown, broken for the narrow text screen. */
+        if (first && !tty_used && !panicking) {
+            emulate("\033[H\033[2J\033[3J", 11);
+            log_replay(log_sink, 500);
+        }
+    }
     fb = device;
     margin_x = MAX(((s32)fb->info.width - vt.cols * FONT_WIDTH) / 2, 0);
     margin_y = MAX(((s32)fb->info.height - vt.rows * FONT_HEIGHT) / 2, 0);
@@ -451,13 +459,7 @@ static int console_init(void)
     /* The firmware leaves text mode behind unless a boot loader changed it. */
     if (!boot_fb.valid) vga = ioremap(0xb8000, 80 * 25 * 2, IOMAP_UC);
     log_register_sink(log_sink);
-    if (verbose) {
-        /* Show what was logged before the console existed. */
-        size_t size = log_size();
-        char *text = kmalloc(size ? size : 1);
-        if (text) console_write(text, log_read(text, size));
-        kfree(text);
-    }
+    if (verbose) log_replay(log_sink, 500);     /* from before the console existed */
     return 0;
 }
 INITCALL_CORE(console_init);

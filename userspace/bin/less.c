@@ -239,7 +239,8 @@ static void draw(const char *prompt)
         char status[200];
         const char *name = !strcmp(files[file_index], "-") ? "" : files[file_index];
         int n = snprintf(status, sizeof(status), "%s", name);
-        if (file_count > 1 && n < (int)sizeof(status)) n += snprintf(status + n, sizeof(status) - n, " (%d of %d)", file_index + 1, file_count);
+        if (file_count > 1 && n < (int)sizeof(status))
+            n += snprintf(status + n, sizeof(status) - n, " (%d of %d)", file_index + 1, file_count);
         if (!more && complete && n < (int)sizeof(status)) snprintf(status + n, sizeof(status) - n, "%s(end)", n ? " " : "");
         else if (complete && text.n && n < (int)sizeof(status))
             snprintf(status + n, sizeof(status) - n, "%s%d%%", n ? " " : "", (int)(100ull * (starts[line] + at) / text.n));

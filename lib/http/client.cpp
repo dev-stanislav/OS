@@ -165,6 +165,11 @@ bool Exchange::talk(Stream* stream, const std::string& text, Response* out, bool
     const std::string options = connection ? lowerCase(*connection) : "";
     bool persistent = head.minor >= 1 ? options.find("close") == std::string::npos
                                       : options.find("keep-alive") != std::string::npos;
+    // A 204 has no body.  A server that announces one all the same may send it,
+    // and it would be taken for the beginning of the next answer.
+    const std::string* length = findHeader(out->headers, "Content-Length");
+    if (head.status == 204 && ((length && *length != "0") || findHeader(out->headers, "Transfer-Encoding")))
+        persistent = false;
     if (const std::string* limits = findHeader(out->headers, "Keep-Alive")) {
         std::string_view rest = *limits;
         while (rest.data()) {

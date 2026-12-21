@@ -90,7 +90,8 @@ int main(int argc, char **argv)
     size_t n = 0;
     struct si_memory memory = {0};
     struct si_proc *list = minios_sysinfo_list(SYSINFO_PROCS, sizeof(*list), 0, &n);
-    if (!list || minios_sysinfo(SYSINFO_SYSTEM, &sys, sizeof(sys), 0) < (ssize_t)sizeof(sys)) cmd_die(1, "no process information");
+    if (!list || minios_sysinfo(SYSINFO_SYSTEM, &sys, sizeof(sys), 0) < (ssize_t)sizeof(sys))
+        cmd_die(1, "no process information");
     minios_sysinfo(SYSINFO_MEMORY, &memory, sizeof(memory), 0);
     pid_t session = getsid(0);
     if (use) puts("USER       PID  %CPU %MEM    VSZ    RSS STAT START    TIME COMMAND");

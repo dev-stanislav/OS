@@ -10,7 +10,6 @@
 #include <kernel/time.h>
 #include <kernel/vm.h>
 
-#define SYSINFO_KINDS 16
 #define SYSINFO_MAX_BYTES (1024 * 1024)
 
 static sysinfo_fn providers[SYSINFO_KINDS];
@@ -28,6 +27,11 @@ int sysinfo_register(int what, sysinfo_fn fn)
     if (providers[what]) return -EBUSY;
     providers[what] = fn;
     return 0;
+}
+
+void sysinfo_unregister(int what)
+{
+    if (what > 0 && what < SYSINFO_KINDS) providers[what] = NULL;
 }
 
 SYSCALL4(sysinfo, int, what, void __user *, buf, size_t, size, uintptr_t, arg)

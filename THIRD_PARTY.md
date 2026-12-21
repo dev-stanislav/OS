@@ -1,5 +1,24 @@
 # Third-party components
 
+MiniOS is written from scratch, except for the parts below. Each directory keeps
+the licence text of its component; `make lint` checks that nothing is missing here.
+
 | Component | Where | Licence |
 |---|---|---|
-| BearSSL 0.6 | `kernel/third_party/bearssl` | MIT |
+| BearSSL 0.6 | `lib/tls/bearssl` | MIT |
+| musl 1.2.4: mathematics (partly from FreeBSD msun), number conversion | `lib/c/math`, parts of `lib/c/stdio/printf.c` and `lib/c/stdlib/floatscan.c` | MIT, BSD-2-Clause and the notices in the files |
+| minimp3 (commit 8e80fbd) | `lib/audio/third_party/minimp3` | CC0 1.0 |
+| dr_flac 0.13.5 (commit dfbebc3) | `lib/audio/third_party/dr_flac` | public domain or MIT-0 |
+| stb_vorbis 1.25 (commit 2186693) | `lib/audio/third_party/stb_vorbis` | public domain or MIT |
+| Inter 4.000, subset | `assets/dist/Fonts`, glyphs rendered into the kernel's boot screen | SIL Open Font License 1.1 |
+| JetBrains Mono 2.304, subset | `assets/dist/Fonts`, glyphs rendered into the kernel's console font | SIL Open Font License 1.1 |
+| Mozilla's root certificates 2.94 | `assets/dist/Certificates` | MPL 2.0 |
+| BearSSL 0.6 in the frozen 0.1 kernel | `kernel/third_party/bearssl` | MIT |
+
+Bootable images additionally contain GRUB 2 (GPL 3 or later), built and shipped
+by the machine which runs `make iso` or `make disk`; its source is available from
+<https://www.gnu.org/software/grub/>. GRUB only loads the kernel and is not linked
+with it.
+
+Icons, wallpapers, cursors, sounds and the MiniOS logo are original works made for
+this project by the scripts in `tools/assets`.

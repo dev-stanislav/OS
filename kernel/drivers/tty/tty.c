@@ -542,6 +542,11 @@ long tty_do_ioctl(struct tty *tty, u32 cmd, uintptr_t arg, bool master)
     case TIOCGSID:
         if (!master && p->ctty != tty) return -ENOTTY;
         return tty->sid ? put_user(tty->sid, (int __user *)arg) : -ENOTTY;
+    case TIOCBOOTPROGRESS:
+        if (!capable()) return -EPERM;
+        if (arg > 100) return -EINVAL;
+        boot_progress((unsigned)arg, NULL);
+        return 0;
     }
     if (master) return -ENOTTY;
     switch (cmd) {

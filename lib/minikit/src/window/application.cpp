@@ -92,10 +92,12 @@ Application::Application(const char* id, int argc, char** argv) : d(new Private(
     EventLoop::get().beforeWait = [p = d] { return p->beforeWait(); };
     d->watchTheme();
     d->connect();
+    startInspector();
 }
 
 Application::~Application()
 {
+    stopInspector();
     menus::closeAll();
     {
         EventLoop::Scope scope;
@@ -523,7 +525,6 @@ void Application::Private::buildMenuBar()
         bar.push_back(MenuItem(tr("Help"), std::move(help)));
     }
     menuBar = std::move(bar);
-    menuDirty = false;
 }
 
 std::string serializeMenus(std::vector<MenuItem>& items, uint32_t firstId,
@@ -567,6 +568,7 @@ std::string serializeMenus(std::vector<MenuItem>& items, uint32_t firstId,
 void Application::Private::sendMenuBar(bool force)
 {
     buildMenuBar();
+    menuDirty = false;
     menus::refresh(menuBar);
     SentMenu next;
     next.firstId = sentMenu.firstId;

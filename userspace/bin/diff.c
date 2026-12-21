@@ -367,7 +367,10 @@ int main(int argc, char **argv)
         case 'i': fold = true; break;
         case 'b': blanks = true; break;
         case 'w': no_space = true; break;
-        case 'C': color = !cmd_optarg || !strcmp(cmd_optarg, "always") || (!strcmp(cmd_optarg, "auto") && cmd_want_color(stdout)); break;
+        case 'C':
+            color = !cmd_optarg || !strcmp(cmd_optarg, "always") ||
+                    (!strcmp(cmd_optarg, "auto") && cmd_want_color(stdout));
+            break;
         }
     }
     if (argc - cmd_optind != 2) cmd_usage("two files are needed");

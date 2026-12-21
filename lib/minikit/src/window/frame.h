@@ -22,6 +22,8 @@ public:
     void mouseMove(const MouseEvent& e) override;
     void mouseLeave() override;
     bool hitTest(Point p) const override;
+    const char* role() const override { return "titlebar"; }
+    std::vector<Part> accessibleParts() const override;
 private:
     void paintLamp(Painter& p, int index) const;
     Window::Private* d_;

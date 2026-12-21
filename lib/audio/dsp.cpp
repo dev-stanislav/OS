@@ -117,6 +117,12 @@ size_t Resampler::needed(size_t frames) const
     return need > data_[0].size() ? need - data_[0].size() : 0;
 }
 
+size_t Resampler::pending() const
+{
+    size_t passed = start_ + (passThrough() ? 0 : half_ - 1), size = data_[0].size();
+    return size > passed ? size - passed : 0;
+}
+
 void Resampler::push(const float* in, size_t frames)
 {
     for (int c = 0; c < channels_; c++) {

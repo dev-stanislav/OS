@@ -109,6 +109,11 @@ inline Window::Private* privateOf(const Window* w) { return w ? w->d : nullptr; 
 
 // Every living window, oldest first; also without an Application.
 std::vector<Window*>& allWindows();
+
+// inspect.cpp: describes the interface to tests and assistive programs.
+void startInspector();
+void stopInspector();
+std::string describeWindow(const Window& window);       // JSON
 Window::Private* findWindow(uint32_t id);
 
 // Opens a borderless window at an anchor (window coordinates of the parent).

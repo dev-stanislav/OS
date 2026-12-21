@@ -46,8 +46,14 @@ def tracked_files():
 
 def vendored_directories(files):
     """A directory with its own licence file holds third-party code."""
-    names = {"LICENSE", "LICENCE", "COPYING", "LICENSE.txt", "LICENCE.txt", "LICENSE.md"}
-    return tuple(os.path.dirname(f) + "/" for f in files if os.path.basename(f) in names and "/" in f)
+    found = {os.path.dirname(f) + "/" for f in files
+             if re.match(r"(LICEN[SC]E|COPYING|COPYRIGHT)([.-].*)?$", os.path.basename(f)) and "/" in f}
+    recorded = read("THIRD_PARTY.md").decode("utf-8")
+    for directory in sorted(found):
+        parts = directory.rstrip("/").split("/")
+        if not any("`%s`" % "/".join(parts[:n]) in recorded for n in range(1, len(parts) + 1)):
+            report(directory, 0, "third-party code missing from THIRD_PARTY.md")
+    return tuple(found)
 
 
 def read(path):
@@ -83,19 +89,23 @@ def check_files(files, vendored):
             continue
         if text and not text.endswith("\n"):
             report(path, 0, "no newline at the end")
+        if re.search(r"origin: |From musl |Copyright \(c\)", text):
+            continue                                    # adapted from another project
         code = path.endswith(SOURCE)
         wide = "enerated by" in text[:400] or path.startswith("tools/assets/")      # data tables
+        test = path.startswith("tests/")            # scripts and expected output are kept as they are
         for number, line in enumerate(text.split("\n"), 1):
             if re.match(r"(<{7}|>{7}) ", line):
                 report(path, number, "merge conflict mark")
             if "lint: allow" in line or not code:
                 continue
-            if "\t" in line and not path.endswith((".mk", ".asm")):
+            if "\t" in line and not test and not path.endswith((".mk", ".asm")):
                 report(path, number, "tab character")
-            if line != line.rstrip():
+            if line != line.rstrip() and not test:
                 report(path, number, "trailing blanks")
-            if len(line) > 130 and not wide:
-                report(path, number, "line longer than 130 characters")
+            limit = 180 if test else 130
+            if len(line) > limit and not wide:
+                report(path, number, "line longer than %d characters" % limit)
             found = WORDS.search(line)
             if found:
                 report(path, number, "unfinished work: " + found.group(0))

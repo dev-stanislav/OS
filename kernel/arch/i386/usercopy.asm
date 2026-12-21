@@ -51,9 +51,11 @@ arch_user_copy:
     pop esi
     ret
 .fix_words:
+    ; A word straddles the end of the mapping: finish byte by byte, so that
+    ; exactly the accessible bytes are copied.
     and edx, 3
     lea ecx, [ecx * 4 + edx]
-    jmp .done
+    jmp .bytes
 EXTABLE .words, .fix_words
 EXTABLE .bytes, .done
 

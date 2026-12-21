@@ -354,4 +354,12 @@ std::vector<std::string> Json::strings() const
     return out;
 }
 
+void Json::wipe()
+{
+    base::wipe(&string_);
+    for (Json& item : items_) item.wipe();
+    for (Member& member : members_) member.second.wipe();
+    *this = Json();
+}
+
 }  // namespace base

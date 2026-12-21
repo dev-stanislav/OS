@@ -14,6 +14,9 @@
 #include <kernel/string.h>
 #include <kernel/vm.h>
 
+/* MAP_STACK from user space is only a hint and changes nothing; the kernel
+ * marks the initial stack of a process with VMA_STACK, which makes the area
+ * grow downwards on demand (see stack_grow). */
 #define VMA_DENYWRITE 0x4000000 /* read-only view of a file: never writable */
 #define STACK_MAX (8ul << 20)   /* a VMA_STACK area grows down to this size */
 
@@ -263,7 +266,12 @@ static vaddr_t find_gap(struct vmspace *vm, vaddr_t from, size_t len)
     struct vm_area *a;
     list_for_each(a, &vm->areas, node) {
         if (a->end <= candidate) continue;
-        if (a->start >= candidate && a->start - candidate >= len) break;
+        /* Leave a stack the room it may still grow into. */
+        size_t size = a->end - a->start;
+        size_t reserve = (a->flags & VMA_STACK) && size < STACK_MAX ? STACK_MAX - size : 0;
+        if (a->start >= candidate && a->start - candidate >= len &&
+            a->start - candidate - len >= reserve)
+            break;
         candidate = a->end;
     }
     return candidate < USER_END && len <= USER_END - candidate ? candidate : 0;

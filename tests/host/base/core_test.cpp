@@ -202,7 +202,8 @@ TEST(json_values)
     v.set("n2", size_t{5});
     v.set("n", 1.0 / 3);
     EQ(v.dump(), "{\"n\":0.3333333333333333,\"n2\":5}");
-    v = Json();
+    v.wipe();
+    CHECK(v.isNull());
     v.push("a");
     v.push(1);
     EQ(v.dump(true), "[\n  \"a\",\n  1\n]\n");

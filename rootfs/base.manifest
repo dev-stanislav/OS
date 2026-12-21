@@ -10,6 +10,7 @@ dir     /System/Config           0755 0 0
 dir     /System/Library          0755 0 0
 dir     /Applications            0775 0 0
 dir     /Library                 0755 0 0
+dir     /Library/Commands        0755 0 0
 dir     /Library/Preferences     0755 0 0
 dir     /Library/Logs            0755 0 0
 dir     /Library/Packages        0755 0 0
@@ -31,3 +32,5 @@ link    /system                  0777 0 0 /System
 
 # perm applies to a file or to everything below a directory.
 perm    /System/Config/shadow    0600 0 0
+perm    /System/Config/keys      0644 0 0
+perm    /System/Library/Repository 0644 0 0

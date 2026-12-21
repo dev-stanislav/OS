@@ -95,7 +95,9 @@ int main(int argc, char **argv)
         if (c == 't') trace = true;
         if (c == 'n' && !cmd_number(cmd_optarg, 1, 5000, &most)) cmd_usage("-n needs a number from 1 to 5000");
         if (c == 'I') marker = cmd_optarg;
-        if (c == 'd') separator = !strcmp(cmd_optarg, "\\n") ? '\n' : !strcmp(cmd_optarg, "\\t") ? '\t' : (unsigned char)*cmd_optarg;
+        if (c == 'd')
+            separator = !strcmp(cmd_optarg, "\\n") ? '\n' : !strcmp(cmd_optarg, "\\t") ? '\t'
+                                                                                 : (unsigned char)*cmd_optarg;
     }
     static char *echo[] = {"echo", NULL};
     char **base = cmd_optind < argc ? argv + cmd_optind : echo;
