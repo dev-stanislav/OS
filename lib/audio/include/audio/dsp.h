@@ -22,6 +22,8 @@ public:
     size_t lookahead() const { return passThrough() ? 0 : half_; }
     // Input frames missing before `frames` output frames can be produced.
     size_t needed(size_t frames) const;
+    // Input frames pushed whose time has not come yet.
+    size_t pending() const;
     void push(const float* interleaved, size_t frames);
     void pushSilence(size_t frames);            // at the end: lookahead() frames
     size_t pull(float* interleaved, size_t frames);     // may return fewer
