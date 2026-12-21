@@ -226,6 +226,7 @@ void WindowFrame::paint(Painter& p)
     float top = d_->options.style == WindowStyle::FullContent ? 0 : d_->barHeight();
     p.fill({side, top, bounds().w - side, bounds().h - top}, t.window);
     if (side > 0 && (!d_->translucentSidebar() || d_->solid)) p.fill({0, top, side, bounds().h - top}, t.sidebar);
+    if (side > 0) p.vline(side - 1 / layoutScale, top, bounds().h - top, t.separator);
 }
 void WindowFrame::paintOver(Painter& p)
 {

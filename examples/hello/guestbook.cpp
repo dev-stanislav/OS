@@ -76,9 +76,9 @@ GuestBookWindow::GuestBookWindow()
 
 std::unique_ptr<View> GuestBookWindow::content()
 {
-    auto all = std::make_unique<VStack>(12, Insets(16));
+    auto all = std::make_unique<VStack>(0);
 
-    auto* row = all->add<HStack>(8);
+    auto* row = all->add<HStack>(8, Insets(16, 12, 16, 12));
     name_ = row->add<TextField>("", tr("Your name"));
     name_->layout.grow = 1;
     name_->maxLength = 80;
@@ -87,6 +87,7 @@ std::unique_ptr<View> GuestBookWindow::content()
     auto* sign = row->add<Button>(tr("Sign"), [this] { addGuest(); }, ButtonStyle::Primary);
     sign->name = "sign";
 
+    all->add<Separator>();
     auto* middle = all->add<ZStack>();
     middle->layout.grow = 1;
     list_ = middle->add<ListView>();
@@ -106,7 +107,9 @@ std::unique_ptr<View> GuestBookWindow::content()
     empty_->layout.align = Align::Center;
     empty_->layout.alignSet = true;
 
+    all->add<Separator>();
     status_ = all->add<Label>("", theme().caption);
+    status_->layout.margin = Insets(16, 6, 16, 6);
     status_->secondary = true;
     status_->name = "status";
     return all;
