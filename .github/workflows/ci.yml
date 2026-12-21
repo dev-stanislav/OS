@@ -1,0 +1,111 @@
+# Builds MiniOS on Linux, macOS and Windows (MSYS2), runs the unit tests natively
+# and the system tests in QEMU, and keeps images, logs and screenshots.
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  LINUX_PACKAGES: >-
+    clang lld llvm nasm make python3 libclang-rt-18-dev gcc-multilib g++-multilib
+    qemu-system-x86 ovmf grub-common grub-pc-bin grub-efi-amd64-bin grub-efi-ia32-bin
+    xorriso mtools dosfstools
+
+jobs:
+  checks:
+    name: Lint and unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $LINUX_PACKAGES
+      - name: Lint
+        run: make lint
+      - name: Unit tests (native, with sanitizers)
+        run: make -j"$(nproc)" test-host
+
+  system:
+    name: ${{ matrix.arch }} ${{ matrix.mode }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [i686, x86_64]
+        mode: [debug, release]
+    env:
+      ARCH: ${{ matrix.arch }}
+      MODE: ${{ matrix.mode }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $LINUX_PACKAGES
+      - name: Build
+        run: make -j"$(nproc)" WERROR=1 ARCH=$ARCH MODE=$MODE all disk iso
+      - name: Kernel tests
+        run: make ARCH=$ARCH MODE=$MODE test-kernel
+      - name: Boot tests
+        run: make ARCH=$ARCH MODE=$MODE test-boot
+      - name: Desktop tests
+        run: make ARCH=$ARCH MODE=$MODE test-gui
+      - name: Checksums
+        run: |
+          cp build/$ARCH-$MODE/minios.iso minios-$ARCH.iso
+          sha256sum minios-$ARCH.iso > minios-$ARCH.iso.sha256
+      - uses: actions/upload-artifact@v4
+        if: matrix.mode == 'release'
+        with:
+          name: minios-${{ matrix.arch }}
+          path: minios-${{ matrix.arch }}.iso*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-output-${{ matrix.arch }}-${{ matrix.mode }}
+          path: tests/out
+
+  macos:
+    name: Build on macOS
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: brew install llvm lld nasm qemu
+      - name: Build
+        run: |
+          export PATH="$(brew --prefix llvm)/bin:$(brew --prefix lld)/bin:$PATH"
+          gmake --version >/dev/null 2>&1 || brew install make
+          gmake -j4 all disk
+          gmake test-kernel
+
+  windows:
+    name: Build on Windows (MSYS2 UCRT64)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - run: git config --global core.autocrlf false
+        shell: bash
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            git make mingw-w64-ucrt-x86_64-clang mingw-w64-ucrt-x86_64-lld
+            mingw-w64-ucrt-x86_64-llvm mingw-w64-ucrt-x86_64-nasm
+            mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-qemu
+      - name: Build
+        run: make -j4 all disk
