@@ -456,6 +456,8 @@ static int put_integer(struct out *o, struct spec *sp, intmax_t raw)
     const char *prefix = "";
     int plen = 0;
     uintmax_t v = (uintmax_t)raw;
+    int given = sp->prec >= 0;
+    if (given) sp->flags &= ~ZERO;
     if (sp->conv == 'd' || sp->conv == 'i') {
         intmax_t i = sp->length == -2 ? (signed char)raw : sp->length == -1 ? (short)raw : raw;
         v = i < 0 ? 0 - (uintmax_t)i : (uintmax_t)i;
@@ -480,8 +482,7 @@ static int put_integer(struct out *o, struct spec *sp, intmax_t raw)
             if (v && (sp->flags & ALT)) prefix = lower ? "0x" : "0X", plen = 2;
         }
     }
-    if (sp->prec >= 0) sp->flags &= ~ZERO;
-    else sp->prec = 1;                  /* zero prints one digit */
+    if (!given) sp->prec = sp->prec > 1 ? sp->prec : 1;                  /* zero prints one digit */
     int len = (int)(end - s);
     return put_field(o, sp, prefix, plen, s, len, sp->prec > len ? sp->prec - len : 0);
 }
