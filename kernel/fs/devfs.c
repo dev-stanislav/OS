@@ -179,7 +179,8 @@ static struct vnode *node_vnode(struct mount *mnt, struct devnode *n)
 {
     bool is_new;
     struct vnode *vn = vnode_get_or_new(mnt, n->ino, &is_new);
-    if (!vn || !is_new) return vn;
+    if (IS_ERR(vn)) return NULL;
+    if (!is_new) return vn;
     vn->mode = n->mode;
     vn->nlink = S_ISDIR(n->mode) ? 2 : 1;
     vn->uid = n->uid;

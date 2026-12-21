@@ -244,6 +244,30 @@ KTEST(sys_mounts)
     KEXPECT_EQ(SYS(rmdir, "/s/mnt"), 0);
 }
 
+/* The kernel probes volumes for the right root and lets go of the others. */
+KTEST(sys_change_root)
+{
+    KEXPECT_EQ(vfs_umount("/", 0), -EBUSY);             /* /dev is mounted */
+    KEXPECT_EQ(vfs_umount("/dev", 0), 0);
+    int fd = (int)SYS(open, "/busy", O_RDWR | O_CREAT, 0600);
+    KEXPECT_EQ(vfs_umount("/", 0), -EBUSY);
+    KEXPECT_EQ(SYS(close, fd), 0);
+    KEXPECT(vfs_root.dentry && current_proc->cwd.dentry);
+    struct process other;
+    host_process(&other, 5, 5, 5, NULL);
+    KEXPECT_EQ(vfs_umount("/", 0), -EBUSY);             /* its working directory */
+    host_process_end(&other);
+    KEXPECT_EQ(vfs_umount("/", 0), 0);
+    KEXPECT(!vfs_root.dentry && !current_proc->cwd.dentry && !vfs_mount_next(NULL));
+    KEXPECT_EQ(vfs_mkdir("/x", 0755), -ENOENT);
+    KEXPECT_EQ(vfs_mkdir("x", 0755), -ENOENT);
+    KEXPECT_EQ(vfs_mount_root("sdz1", "none", 0, NULL), -ENODEV);
+    KEXPECT_EQ(vfs_mount_root("root", "tmpfs", 0, "size=64m"), 0);
+    KEXPECT_EQ(vfs_mount_root("root", "tmpfs", 0, NULL), -EBUSY);
+    KEXPECT_EQ(vfs_mkdir("/dev", 0755), 0);
+    KEXPECT_EQ(vfs_mount("dev", "/dev", "devfs", 0, NULL), 0);
+}
+
 /* --- flock, devices --- */
 static int lock_result;
 static void lock_wait(void *arg)

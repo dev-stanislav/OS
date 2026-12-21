@@ -98,6 +98,7 @@ static void detach(struct mount *mnt)
     struct path at = {mnt->parent, mnt->mountpoint};
     struct mount *m;
     list_remove(&mnt->node);
+    if (!at.dentry) return;     /* the root filesystem */
     mnt->mountpoint->mounted = NULL;
     list_for_each(m, &mounts, node)
         if (m->mountpoint == at.dentry) at.dentry->mounted = m;
@@ -240,6 +241,26 @@ static bool settle(struct mount *mnt)
     }
     return false;
 }
+/* The kernel itself may give the root filesystem up again while it is looking
+ * for the right volume (root=auto): nobody but its own working directory and
+ * vfs_root use it then. */
+static bool settle_root(struct mount *mnt)
+{
+    struct path root = {mnt, mnt->root}, *cwd = &current_proc->cwd;
+    bool had_cwd = cwd->dentry == mnt->root;
+    bool alone = mounts.next == &mnt->node && mounts.prev == &mnt->node;
+    if (current_proc != &kernel_process || !alone) return false;
+    if (had_cwd) path_put(cwd);
+    path_put(&vfs_root);        /* clears it as well */
+    if (settle(mnt)) return true;
+    path_get(&root);
+    vfs_root = root;
+    if (had_cwd) {
+        path_get(&root);
+        *cwd = root;
+    }
+    return false;
+}
 int vfs_umount(const char *target, u32 flags)
 {
     struct path at;
@@ -251,7 +272,7 @@ int vfs_umount(const char *target, u32 flags)
     bool is_root = at.dentry == mnt->root;
     path_put(&at);
     if (!is_root) err = -EINVAL;
-    else if (!mnt->parent || !settle(mnt)) err = -EBUSY;
+    else if (!(mnt->parent ? settle(mnt) : settle_root(mnt))) err = -EBUSY;
     if (err) goto out;
 
     /* No sleeping between settle() and detach(): the mount is really idle. */
