@@ -20,7 +20,7 @@ static void print(const struct si_blockdev *b, bool part, bool last)
     if (bytes) snprintf(text, sizeof(text), "%llu", (unsigned long long)b->size);
     else cmd_human(text, b->size);
     snprintf(tree, sizeof(tree), "%s%s", part ? (last ? "`-" : "|-") : "", b->name);
-    printf("%-10s %*s %-5s %-3s", tree, bytes ? 13 : 6, text, b->flags & 4 && !part ? "rem" : part ? "part" : "disk",
+    printf("%-10s %*s %-5s %s", tree, bytes ? 13 : 6, text, b->flags & 4 && !part ? "rem" : part ? "part" : "disk",
            b->flags & 1 ? "ro" : "rw");
     if (statistics) {
         printf(" %8s %8s %6llu", cmd_human(r, b->read_bytes), cmd_human(w, b->write_bytes), (unsigned long long)b->errors);
@@ -46,7 +46,7 @@ int main(int argc, char **argv)
     d = minios_sysinfo_list(SYSINFO_BLOCKDEVS, sizeof(*d), 0, &n);
     m = minios_sysinfo_list(SYSINFO_MOUNTS, sizeof(*m), 0, &mounts);
     if (!d) cmd_die(1, "no information about disks");
-    printf("%-10s %*s %-5s %-3s %s\n", "NAME", bytes ? 13 : 6, "SIZE", "TYPE", "RW",
+    printf("%-10s %*s %-5s %s %s\n", "NAME", bytes ? 13 : 6, "SIZE", "TYPE", "RW",
            statistics ? "    READ  WRITTEN ERRORS" : "MODEL OR PARTITION TYPE, MOUNTED ON");
     for (size_t i = 0; i < n; i++) {
         if (d[i].flags & 2) continue;
