@@ -3,6 +3,7 @@
 #define LIBC_TEST_H
 #include <errno.h>
 #include <limits.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>

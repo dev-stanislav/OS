@@ -210,7 +210,7 @@ TEST(scanf_random)
         memset(&y, 0, sizeof(y));
         unsigned k = below(sizeof(formats) / sizeof(*formats));
         if (k == 9 && strpbrk(text, "ex")) continue;    /* glibc accepts "1e+" as a number */
-        if (k == 1 && strchr(text, 'x')) continue;      /* and "0x" */
+        if (k == 1 && strpbrk(text, "xb")) continue;      /* and "0x" */
         if (k == 11 && n < 2) continue;                 /* and one character for %2c */
         int r = sscanf(text, formats[k], x.bytes[0], x.bytes[1], x.bytes[2]);
         int q = ml_sscanf(text, formats[k], y.bytes[0], y.bytes[1], y.bytes[2]);
