@@ -151,10 +151,12 @@ static void permute(int argc, char **argv, const char *shorts, const char *longs
 {
     char **operands = cmd_alloc((argc + 1) * sizeof(*operands));
     int out = 1, count = 0, i;
+    bool marker = false;
     for (i = 1; i < argc; i++) {
         char *arg = argv[i];
         if (!strcmp(arg, "--")) {
             i++;
+            marker = true;
             break;
         }
         if (arg[0] != '-' || !arg[1]) {
@@ -166,13 +168,14 @@ static void permute(int argc, char **argv, const char *shorts, const char *longs
         if (!is_number_option(shorts, arg) && takes_next(shorts, longs, arg) && i + 1 < argc)
             argv[out++] = argv[++i];
     }
+    opt_end = argv + out;
+    if (marker) argv[out++] = "--";              /* argc must stay right */
     cmd_optind = out;
     while (i < argc) operands[count++] = argv[i++];
     memcpy(argv + out, operands, count * sizeof(*operands));
     argv[out + count] = NULL;
     free(operands);
     opt_pos = argv + 1;
-    opt_end = argv + out;
 }
 
 int cmd_getopt(int argc, char **argv, const char *shorts, const char *longs)

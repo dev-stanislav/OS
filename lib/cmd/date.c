@@ -72,6 +72,7 @@ bool cmd_parse_date(const char *s, struct timespec *out)
     time_t now = out->tv_sec;
     struct tm tm;
     spaces(&s);
+    if (!*s) return false;
     if (*s == '@') {
         long long v;
         if (!cmd_number(s + 1, -99999999999LL, 99999999999LL, &v)) return false;
