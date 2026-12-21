@@ -13,6 +13,8 @@ static char ring[LOG_RING_SIZE];
 static u64 ring_written;                /* total bytes ever stored */
 static enum log_level console_level = LOG_INFO;
 static void (*sinks[LOG_SINKS])(enum log_level, const char *, size_t);
+static u8 line_levels[512];             /* of the newest lines, for log_replay() */
+static u32 lines_written;
 
 void log_init_early(void) { serial_init(); }
 void log_set_console_level(enum log_level max) { console_level = max; }
@@ -35,6 +37,7 @@ void log_emit(enum log_level level, const char *line, size_t n)
 {
     for (size_t i = 0; i < n; i++) ring[(ring_written + i) % LOG_RING_SIZE] = line[i];
     ring_written += n;
+    line_levels[lines_written++ % ARRAY_SIZE(line_levels)] = (u8)level;
     serial_write(line, n);
     if (level > console_level) return;
     for (unsigned i = 0; i < LOG_SINKS && sinks[i]; i++) sinks[i](level, line, n);
@@ -104,3 +107,26 @@ size_t log_tail(char *buf, size_t size, unsigned lines, u64 end)
     return n;
 }
 u64 log_position(void) { return ring_written; }
+
+void log_replay(void (*sink)(enum log_level level, const char *line, size_t n), unsigned lines)
+{
+    static char text[LOG_LINE_MAX];
+    irqflags_t flags = irq_save();
+    u64 end = ring_written, pos = end, start = ring_start();
+    u32 number = lines_written;
+    for (lines = MIN(lines, (unsigned)ARRAY_SIZE(line_levels)); pos > start && lines; number--) {
+        do pos--; while (pos > start && ring[(pos - 1) % LOG_RING_SIZE] != '\n');
+        lines--;
+    }
+    while (pos < end) {
+        size_t n = 0;
+        enum log_level level = (enum log_level)line_levels[number++ % ARRAY_SIZE(line_levels)];
+        do {
+            char c = ring[pos++ % LOG_RING_SIZE];
+            if (n < sizeof(text)) text[n++] = c;
+            if (c == '\n') break;
+        } while (pos < end);
+        if (level <= console_level) sink(level, text, n);
+    }
+    irq_restore(flags);
+}

@@ -148,6 +148,8 @@ int vm_map_object(struct vmspace *vm, vaddr_t *addr, size_t len, u32 prot, u32 f
     return 0;
 }
 
+void boot_progress(unsigned percent, const char *what) {}
+
 void host_setup(void)
 {
     for (const struct initcall *c = __start_initcall_host; c < __stop_initcall_host; c++) {

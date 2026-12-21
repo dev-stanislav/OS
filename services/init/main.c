@@ -11,8 +11,13 @@
 #include <signal.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+#ifndef TIOCBOOTPROGRESS                        /* tests run on another system */
+#define TIOCBOOTPROGRESS 0x5480
+#endif
 
 static const char *root = "";                   /* $INIT_ROOT in tests */
 static int signal_pipe[2];
@@ -58,6 +63,18 @@ static void open_console(void)
     if (fd < 0) return;
     for (int i = 0; i < 3; i++) if (fd != i) dup2(fd, i);
     if (fd > 2) close(fd);
+}
+
+/* Moves the bar of the kernel's boot screen.  At 100 the console shows text. */
+void boot_screen(int percent)
+{
+    static int shown;
+    if (percent <= shown) return;
+    shown = percent;
+    int fd = open(sys_path("/dev/console"), O_WRONLY | O_NOCTTY | O_CLOEXEC | O_NONBLOCK);
+    if (fd < 0) return;
+    ioctl(fd, TIOCBOOTPROGRESS, percent);
+    close(fd);
 }
 
 static bool is_mounted(const char *target)
@@ -107,9 +124,10 @@ static bool read_setting(const char *file, char *out, size_t size)
 static void prepare_system(void)
 {
     char text[64], zone[64];
+    /* Programs of all users have their sockets here; only the owner may remove one. */
     const char *path = sys_path("/Temporary/run");
     if (mkdir(path, 0755) && errno != EEXIST) log_alert("%s: %s", path, strerror(errno));
-    chmod(path, 0755);
+    chmod(path, 01777);
     if (!read_setting("hostname", text, sizeof(text))) strcpy(text, "minios");
     if (getpid() == 1 && sethostname(text, strlen(text))) log_alert("cannot set the host name: %s", strerror(errno));
 
@@ -241,13 +259,16 @@ int main(int argc, char **argv)
     load_command_line();
     log_open();
     mount_filesystems();
+    boot_screen(55);
     prepare_system();
     log_init("system start");
-    if (boot_option("single")) single_user();
+    if (boot_option("single")) boot_screen(100), single_user();
     graphical = has_graphics();
     control_open();
     load_services();
     apply_conditions();
+    /* The window server takes the screen when it is ready to draw. */
+    if (!graphical) boot_screen(100);
     main_loop();
     shut_down();
     return 0;

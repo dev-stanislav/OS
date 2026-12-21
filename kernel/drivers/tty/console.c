@@ -434,8 +434,14 @@ void console_attach(struct fb_device *device)
     bool first = fb == NULL;
     int cols = CLAMP((int)device->info.width / FONT_WIDTH, 20, VT_MAX_COLS);
     int rows = CLAMP((int)device->info.height / FONT_HEIGHT, 5, VT_MAX_ROWS);
-    if ((cols != vt.cols || rows != vt.rows) && !allocate_grid(cols, rows))
-        kwarn("no memory for %dx%d characters", cols, rows);
+    if (cols != vt.cols || rows != vt.rows) {
+        if (!allocate_grid(cols, rows)) kwarn("no memory for %dx%d characters", cols, rows);
+        /* So far only messages were shown, broken for the narrow text screen. */
+        if (first && !tty_used && !panicking) {
+            emulate("\033[H\033[2J\033[3J", 11);
+            log_replay(log_sink, 500);
+        }
+    }
     fb = device;
     margin_x = MAX(((s32)fb->info.width - vt.cols * FONT_WIDTH) / 2, 0);
     margin_y = MAX(((s32)fb->info.height - vt.rows * FONT_HEIGHT) / 2, 0);
@@ -453,13 +459,7 @@ static int console_init(void)
     /* The firmware leaves text mode behind unless a boot loader changed it. */
     if (!boot_fb.valid) vga = ioremap(0xb8000, 80 * 25 * 2, IOMAP_UC);
     log_register_sink(log_sink);
-    if (verbose) {
-        /* Show what was logged before the console existed. */
-        size_t size = log_size();
-        char *text = kmalloc(size ? size : 1);
-        if (text) console_write(text, log_read(text, size));
-        kfree(text);
-    }
+    if (verbose) log_replay(log_sink, 500);     /* from before the console existed */
     return 0;
 }
 INITCALL_CORE(console_init);

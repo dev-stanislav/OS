@@ -58,6 +58,7 @@ struct service {
 extern struct service services[MAX_SERVICES];
 extern int service_count;
 extern bool graphical;
+void boot_screen(int percent);                  /* main.c */
 
 void load_command_line(void);
 bool boot_option(const char *name);             /* "safe", "console=ttyS0" */

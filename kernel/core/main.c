@@ -87,7 +87,7 @@ static void run_initcalls(void)
         {__initcall4_start, __initcall5_start, "network"},
         {__initcall5_start, __initcall_end, "services"}};
     for (unsigned level = 0; level < ARRAY_SIZE(levels); level++) {
-        boot_progress(10 + level * 12, levels[level].what);
+        boot_progress(5 + level * 6, levels[level].what);
         for (const struct initcall *call = levels[level].start; call < levels[level].end; call++) {
             int error = call->fn();
             if (error < 0) kerr("initcall %s failed: error %d", call->name, error);
@@ -204,7 +204,7 @@ static void kernel_init(void *arg)
         machine_poweroff();             /* no debug-exit port: a real machine */
     }
 
-    boot_progress(85, "root filesystem");
+    boot_progress(40, "root filesystem");
     int error = mount_root();
     if (error == -ENOSYS || !process_start_init) {
         kwarn("no filesystem or process support in this kernel: nothing to start");
@@ -212,14 +212,14 @@ static void kernel_init(void *arg)
     }
     if (error) panic("no root filesystem (error %d)", error);
 
-    boot_progress(95, "init");
-    if (!cmdline_value("init", option, sizeof(option)))
-        strlcpy(option, "/System/Services/init", sizeof(option));
+    /* Process 1 moves the bar from here on (TIOCBOOTPROGRESS). */
+    bool custom = cmdline_value("init", option, sizeof(option));
+    if (!custom) strlcpy(option, "/System/Services/init", sizeof(option));
+    boot_progress(custom ? 100 : 50, "init");
     char *argv[] = {option, NULL};
     char *envp[] = {"PATH=/System/Commands", "HOME=/", NULL};
     error = process_start_init(option, argv, envp);
     if (error) panic("cannot start %s (error %d)", option, error);
-    boot_progress(100, "started");
 }
 
 void kmain(uintptr_t magic, uintptr_t info)
