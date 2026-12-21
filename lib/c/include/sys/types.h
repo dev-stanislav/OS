@@ -49,9 +49,9 @@ typedef struct { unsigned __lock, __owner, __count, __type; } pthread_mutex_t;
 typedef struct { unsigned __type; } pthread_mutexattr_t;
 typedef struct { unsigned __seq, __waiters, __clock; } pthread_cond_t;
 typedef struct { unsigned __clock; } pthread_condattr_t;
-typedef struct { unsigned __state, __wwait, __wseq; } pthread_rwlock_t;
+typedef struct { unsigned __state, __reserved; } pthread_rwlock_t;
 typedef struct { unsigned __unused; } pthread_rwlockattr_t;
-typedef struct { unsigned __in, __limit, __gen, __out; } pthread_barrier_t;
+typedef struct { unsigned __lock, __limit, __in, __gen, __inside; } pthread_barrier_t;
 typedef struct { unsigned __unused; } pthread_barrierattr_t;
 typedef struct { unsigned __lock; } pthread_spinlock_t;
 typedef struct {
