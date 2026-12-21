@@ -37,9 +37,10 @@ FLAGS += -msse2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializ
 # Programs that make sense outside MiniOS; init needs to be process 1.
 SERVICES := $(filter-out init bootsplash,$(call dirs_of,services))
 APPS := $(patsubst $(ROOT)/apps/%/app.json,%,$(wildcard $(ROOT)/apps/*/app.json))
+EXAMPLES := $(patsubst $(ROOT)/examples/%/app.json,%,$(wildcard $(ROOT)/examples/*/app.json))
 COMMANDS := $(filter minipkg play volume,$(call dirs_of,userspace/bin))
 
-.PHONY: all libs assets $(SERVICES) $(APPS) $(COMMANDS)
+.PHONY: all libs assets $(SERVICES) $(APPS) $(EXAMPLES) $(COMMANDS)
 all: assets $(SERVICES) $(APPS) $(COMMANDS)
 
 assets:
@@ -82,15 +83,17 @@ endef
 $(foreach s,$(SERVICES),$(eval $(call PROGRAM,$(s),System/Services/$(s),services/$(s))))
 $(foreach c,$(COMMANDS),$(eval $(call PROGRAM,$(c),System/Commands/$(c),userspace/bin/$(c))))
 
+# $(1) = application, $(2) = apps or examples
 define BUNDLE
-$(call PROGRAM,$(1),Applications/$(1).miniapp/$(1),apps/$(1))
+$(call PROGRAM,$(1),Applications/$(1).miniapp/$(1),$(2)/$(1))
 $(1): $(STAGE)/Applications/$(1).miniapp/app.json
-$(STAGE)/Applications/$(1).miniapp/app.json: $(wildcard $(ROOT)/apps/$(1)/app.json $(ROOT)/apps/$(1)/*.lang) \
-    | $(wildcard $(ROOT)/apps/$(1)/resources)
+$(STAGE)/Applications/$(1).miniapp/app.json: $(wildcard $(ROOT)/$(2)/$(1)/app.json $(ROOT)/$(2)/$(1)/*.lang) \
+    | $(wildcard $(ROOT)/$(2)/$(1)/resources)
 	@mkdir -p $$(@D)
 	@cp $$^ $$(@D)/
-	@if [ -d $(ROOT)/apps/$(1)/resources ]; then cp -r $(ROOT)/apps/$(1)/resources/. $$(@D)/; fi
+	@if [ -d $(ROOT)/$(2)/$(1)/resources ]; then cp -r $(ROOT)/$(2)/$(1)/resources/. $$(@D)/; fi
 endef
-$(foreach a,$(APPS),$(eval $(call BUNDLE,$(a))))
+$(foreach a,$(APPS),$(eval $(call BUNDLE,$(a),apps)))
+$(foreach a,$(EXAMPLES),$(eval $(call BUNDLE,$(a),examples)))
 
 -include $(DEPS)
