@@ -13,6 +13,8 @@
 #
 # After a change: service reload
 
+# Completes or takes back what a power failure interrupted.
+packages      never   root  !recovery          /System/Commands/minipkg recover
 networkd      always  root  !safe,!recovery    /System/Services/networkd
 authd         always  root  graphical          /System/Services/authd
 windowserver  always  root  graphical          nice=-5 /System/Services/windowserver

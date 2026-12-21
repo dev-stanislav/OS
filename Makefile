@@ -241,6 +241,8 @@ $(foreach d,$(APP_NAMES),$(eval $(call PROGRAM,Applications/$(d).miniapp/$(d),$(
 $(foreach s,$(wildcard tests/user/*.c tests/user/*.cpp),$(eval $(call PROGRAM,Developer/Tests/$(basename $(notdir $(s))),$(s))))
 $(foreach d,$(call dirs_of,tests/user),$(eval $(call PROGRAM,Developer/Tests/$(d),$(call src_of,tests/user/$(d)))))
 
+include userspace/ports/rules.mk
+
 user: $(PROGRAMS)
 
 # ---------------------------------------------------------------------------
@@ -306,3 +308,6 @@ clean:
 	rm -rf build
 
 -include $(KOBJ:.o=.d) $(UOBJ:.o=.d) $(foreach l,$(LIB_NAMES),$(LIBOBJ_$(l):.o=.d))
+
+# Sample packages and the repository of the image (docs/PACKAGES.md).
+include packages/packages.mk
