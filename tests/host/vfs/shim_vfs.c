@@ -16,7 +16,7 @@ int sysinfo_register(int what, sysinfo_fn fn)
     return 0;
 }
 ssize_t host_sysinfo(int what, void *buf, size_t size) { return providers[what](buf, size, 0); }
-struct block_device *blk_find(const char *name) { return NULL; }
+__weak struct block_device *blk_find(const char *name) { return NULL; }      /* or blk.c */
 
 /* --- Processes -------------------------------------------------------------- */
 #define MAX_PROCS 8

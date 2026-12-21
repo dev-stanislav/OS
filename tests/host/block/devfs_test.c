@@ -8,6 +8,7 @@
 #include <kernel/string.h>
 #include <kernel/sysinfo.h>
 #include <kernel/vfs.h>
+#include <minios/block.h>
 
 static struct node {
     char name[32];
@@ -98,7 +99,16 @@ KTEST(blk_devfs_nodes)
     KEXPECT_EQ(p.f.ops->write(&p.f, text, 5, &pos), -EBUSY);
     KEXPECT_EQ(dev_open(bd->name, O_RDWR, &o), 0);
     KEXPECT_EQ(o.f.ops->write(&o.f, text, 5, &pos), -EBUSY);
+    KEXPECT_EQ(o.f.ops->ioctl(&o.f, BLKRESCAN, 0), -EBUSY);
     pd->open_count--;
+    /* The same with an explicit request: the partition is back at once. */
+    KEXPECT_EQ(o.f.ops->ioctl(&o.f, BLKRESCAN, 0), 0);
+    KEXPECT(blk_find(part) == pd && pd->sectors == 100);
+    KEXPECT_EQ(p.f.ops->ioctl(&p.f, BLKRESCAN, 0), -EINVAL);    /* not a whole disk */
+    KEXPECT_EQ(p.f.ops->ioctl(&p.f, BLKFLUSH, 0), 0);
+    KEXPECT_EQ(p.f.ops->ioctl(&p.f, 0x1299, 0), -ENOTTY);
+    o.f.flags = O_RDONLY;
+    KEXPECT_EQ(o.f.ops->ioctl(&o.f, BLKRESCAN, 0), -EBADF);
     pos = 5;
     KEXPECT_EQ(p.f.ops->write(&p.f, "world", 5, &pos), 5);
     KEXPECT_EQ(p.f.ops->fsync(&p.f), 0);
