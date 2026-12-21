@@ -455,8 +455,8 @@ void SplitView::arrange()
 void SplitView::paintOver(Painter& p)
 {
     if (collapsed) return;
-    if (axis == Axis::Horizontal) p.vline(first(), 0, bounds().h, theme().separatorStrong);
-    else p.hline(0, first(), bounds().w, theme().separatorStrong);
+    if (axis == Axis::Horizontal) p.vline(first(), 0, bounds().h, theme().separator);
+    else p.hline(0, first(), bounds().w, theme().separator);
 }
 bool SplitView::interceptsAt(Point p) const
 {

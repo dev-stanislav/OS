@@ -160,15 +160,25 @@ struct Application::Private {
     void watchTheme();
     void themeMayHaveChanged();
     std::vector<Window::Private*> focusHistory;     // newest last
-    int lastWindowCheck = 0;
+    uint32_t quitWaitsFor = 0;              // window that asks its user a question
     void windowClosed();
     void hide();
     void unhide();
 
     // The menu bar
     std::vector<MenuItem> userMenus, menuBar;
-    std::vector<std::function<void()>*> menuActions;        // index = id - 1
-    std::string menuText;
+    struct MenuAction {
+        std::function<void()> run;
+        std::function<bool()> isEnabled;
+        bool enabled;
+    };
+    // Of the menu bar that was sent last and of the one before it, which the
+    // shell may still show.  Ids are never reused at once.
+    struct SentMenu {
+        uint32_t firstId = 1;
+        std::vector<MenuAction> actions;
+        std::string text;
+    } sentMenu, olderMenu;
     bool menuDirty = true;
     void buildMenuBar();
     void sendMenuBar(bool force);
@@ -190,6 +200,7 @@ Application::Private* appPrivate();                 // null without an Applicati
 Connection* connection();                           // null when headless
 
 Size screenSizeLogical();
-void applyPendingScale(float scale);
+std::string serializeMenus(std::vector<MenuItem>& items, uint32_t firstId,
+                           std::vector<Application::Private::MenuAction>* actions);
 
 }  // namespace mk

@@ -8,7 +8,7 @@
 namespace mk {
 
 static constexpr float outer = 4, sideMargin = 8, inset = 2, tabHeight = 26, addWidth = 30;
-static constexpr float closeArea = 22;
+static constexpr float closeArea = 22, maxTab = 220;
 
 int TabBar::addTab(std::string title, Icon icon)
 {
@@ -66,7 +66,7 @@ Size TabBar::measure(Size available)
 Rect TabBar::tabRect(size_t i) const
 {
     float width = bounds().w - 2 * sideMargin - 2 * inset - (showAddButton ? addWidth : 0);
-    float each = tabs_.empty() ? 0 : width / static_cast<float>(tabs_.size());
+    float each = tabs_.empty() ? 0 : std::min(maxTab, width / static_cast<float>(tabs_.size()));
     float x = sideMargin + inset + static_cast<float>(i) * each;
     return {snapToPixel(x), outer + inset, snapToPixel(x + each) - snapToPixel(x), tabHeight};
 }
