@@ -260,18 +260,33 @@ def language(system, tmp):
     compare(program_output(system, tmp, tmp / "clang.o"), program_output(system, tmp, SAMPLES / "language.c"))
 
 
-def abi(system, tmp):
-    """Code of tcc and clang call each other."""
+def combinations(system, tmp, first, second):
+    """Both files compiled by clang and tcc: the output of the four programs."""
     objects = {}
-    for part in ("caller", "callee"):
-        source = SAMPLES / f"abi_{part}.c"
+    for part in (first, second):
+        source = SAMPLES / f"{part}.c"
         objects["clang", part] = system.clang(source, tmp / f"{part}-clang.o")
         objects["tcc", part] = tmp / f"{part}-tcc.o"
         system.compile("-c", "-o", objects["tcc", part], source, check=True)
-    for caller in ("clang", "tcc"):
-        for callee in ("clang", "tcc"):
-            text = program_output(system, tmp, objects[caller, "caller"], objects[callee, "callee"])
-            compare(f"{caller} {callee}: 0 errors", f"{caller} {callee}: {text}")
+    for one in ("clang", "tcc"):
+        for two in ("clang", "tcc"):
+            yield f"{one} {two}", program_output(system, tmp, objects[one, first], objects[two, second])
+
+
+def abi(system, tmp):
+    """Code of tcc and clang call each other."""
+    for names, text in combinations(system, tmp, "abi_caller", "abi_callee"):
+        compare(f"{names}: 0 errors", f"{names}: {text}")
+
+
+def thread_local(system, tmp):
+    """Code of tcc and clang share thread-local variables."""
+    outputs = list(combinations(system, tmp, "thread_main", "thread_other"))
+    expected = outputs[0][1]
+    if expected.count("end\n") + expected.endswith("end") != 4 or "main: own 100 shared 5 wide -3 calls 1" not in expected:
+        raise Failure(expected)
+    for names, text in outputs[1:]:
+        compare(f"{names}:\n{expected}", f"{names}:\n{text}")
 
 
 def features(system, tmp, flags):
@@ -380,6 +395,16 @@ def errors(system, tmp):
         ("int f(int a) { return g(a); }\n", "test.c:1: warning: implicit declaration of function 'g'"),
         ("# 100 \"generated.y\"\nint f(void) { return 1 +; }\n", "generated.y:100: error: identifier expected"),
         ("void f(void) { __asm__(\"nop\\nwrong %eax\"); }\n", None),
+        ("_Atomic int a;\n", "test.c:1: error: '_Atomic' is not supported"),
+        ("void f(void)\n{\n    _Thread_local int a;\n}\n",
+         "test.c:3: error: 'a' cannot be thread-local, only variables with static storage can"),
+        ("_Thread_local int f(void);\n",
+         "test.c:1: error: 'f' cannot be thread-local, only variables with static storage can"),
+        ("int f(_Thread_local int a);\n", "test.c:1: error: a parameter cannot be thread-local"),
+        ("struct s { _Thread_local int a; };\n", "test.c:1: error: invalid type for 'a'"),
+        ("extern int a;\n_Thread_local int a;\n",
+         "test.c:2: error: 'a' is thread-local in only one of its declarations"),
+        ("_Thread_local int a;\nint *p = &a;\n", "test.c:2: error: initializer element is not constant"),
     ]
     for source, expected in cases:
         (tmp / "test.c").write_text(source)
@@ -470,6 +495,7 @@ def other_cases(system):
     yield "layouts", lambda tmp: layouts(system, tmp)
     yield "language", lambda tmp: language(system, tmp)
     yield "abi", lambda tmp: abi(system, tmp)
+    yield "thread-local", lambda tmp: thread_local(system, tmp)
     for flags in ([], ["-fPIE"], ["-O0", "-fcommon"]):
         yield "features" + "".join(flags), lambda tmp, flags=flags: features(system, tmp, flags)
     yield "executable", lambda tmp: executable(system, tmp)

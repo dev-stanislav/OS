@@ -2,6 +2,9 @@
 # the other PROGRAM lines and before the target "user".
 PORT_DIR := userspace/ports
 PORT_WARN := -Wno-unused-parameter -Wno-sign-compare -Wno-strict-prototypes
+# These programs use only the C library.
+ALL_LIBS := $(LIBS)
+LIBS := $(B)/lib/libc.a
 
 # ---------------------------------------------------------------------------
 # Lua: unmodified sources, configured here
@@ -31,6 +34,7 @@ $(TCC_DIR:%=$(B)/obj/%)/%.c.o: EXTRA_FLAGS := $(TCC_FLAGS) $(PORT_WARN) -Wno-poi
 $(TCC_GLUE:%=$(B)/obj/%)/%.c.o: EXTRA_FLAGS := $(TCC_FLAGS) $(PORT_WARN)
 $(TCC_GLUE:%=$(B)/obj/%)/runtime/%.c.o: EXTRA_FLAGS := -ffreestanding -fno-builtin
 $(eval $(call PROGRAM,System/Commands/tcc,$(TCC_SRC)))
+LIBS := $(ALL_LIBS)
 
 # /Developer: what tcc needs to build programs inside MiniOS, and examples.
 DEV := $(STAGE)/Developer
@@ -39,7 +43,8 @@ DEV_HEADERS := $(patsubst lib/c/include/%,%,$(filter-out lib/c/include/c++/%,$(c
   $(notdir $(wildcard $(TCC_GLUE)/include/*.h))
 DEV_LIBS := $(DEV)/lib/crt0.o $(DEV)/lib/libc.a $(DEV)/lib/libtcc1.a $(DEV)/lib/libm.a $(DEV)/lib/libpthread.a
 DEV_EXAMPLES := $(patsubst sdk/%,%,$(call rwildcard,sdk/examples/c,*))
-DEV_FILES := $(DEV_HEADERS:%=$(DEV)/include/%) $(DEV_LIBS) $(DEV_EXAMPLES:%=$(DEV)/%)
+DEV_FILES := $(DEV_HEADERS:%=$(DEV)/include/%) $(DEV_LIBS) $(DEV_EXAMPLES:%=$(DEV)/%) \
+  $(DEV)/licenses/lua.txt $(DEV)/licenses/tcc.txt
 PROGRAMS += $(DEV_FILES)
 
 define INSTALL_FILE
@@ -53,6 +58,10 @@ $(DEV)/include/%.h: include/%.h
 $(DEV)/include/%.h: $(TCC_GLUE)/include/%.h
 	$(INSTALL_FILE)
 $(DEV)/examples/%: sdk/examples/%
+	$(INSTALL_FILE)
+$(DEV)/licenses/lua.txt: $(PORT_DIR)/lua/LICENSE
+	$(INSTALL_FILE)
+$(DEV)/licenses/tcc.txt: $(TCC_DIR)/COPYING
 	$(INSTALL_FILE)
 $(DEV)/lib/crt0.o: $(CRT0)
 	$(INSTALL_FILE)

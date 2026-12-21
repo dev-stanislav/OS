@@ -56,6 +56,12 @@
      DEF(TOK_ALIGNOF2, "__alignof__")
      DEF(TOK_ALIGNOF3, "_Alignof")
      DEF(TOK_ALIGNAS, "_Alignas")
+#ifdef TCC_TARGET_MINIOS
+     DEF(TOK_THREAD_LOCAL1, "_Thread_local")
+     DEF(TOK_THREAD_LOCAL2, "__thread")
+     DEF(TOK_ATOMIC, "_Atomic")
+     DEF(TOK_COMPLEX, "_Complex")
+#endif
      DEF(TOK_TYPEOF1, "typeof")
      DEF(TOK_TYPEOF2, "__typeof")
      DEF(TOK_TYPEOF3, "__typeof__")

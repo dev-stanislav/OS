@@ -81,7 +81,7 @@ int main(int argc, char **argv)
     return 0;
 }
 """
-# Constructors, thread-local data of the C library, signals and large memory.
+# Constructors, thread-local data, signals and large memory.
 RUNTIME_C = """
 #include <errno.h>
 #include <pthread.h>
@@ -91,12 +91,13 @@ RUNTIME_C = """
 #include <string.h>
 #include <unistd.h>
 static int order;
+static _Thread_local int own = 3;
 static volatile sig_atomic_t caught;
 static char zeros[300000];
 __attribute__((constructor)) static void first(void) { order = 1; }
 static void last(void) { puts("atexit"); }
 static void handler(int number) { caught = number; }
-static void *thread(void *unused) { errno = 5; return NULL; }
+static void *thread(void *unused) { errno = own = 5; return NULL; }
 int main(void)
 {
     pthread_t id;
@@ -112,7 +113,7 @@ int main(void)
     for (size_t i = 0; i < sizeof(zeros); i++) sum += zeros[i];
     pid_t child = fork();
     if (!child) _exit(9);
-    printf("constructor %d, errno %d, signal %d, sum %d\\n", order, errno, caught == SIGUSR1, sum);
+    printf("constructor %d, errno %d %d, signal %d, sum %d\\n", order, errno, own, caught == SIGUSR1, sum);
     return 0;
 }
 """
@@ -145,6 +146,8 @@ COMPILER = [
     ("tcc -run %s/hello.c MiniOS" % EXAMPLES, r"Hello, MiniOS!"),
     ("tcc -run main.c greeting.c; echo $?", r"(?s).*error.*greet.*\n1"),
     ("echo '#include <stdio.h>\nint main(void) { return !puts(\"from the pipe\"); }' | tcc -run -", r"from the pipe"),
+    ("(echo '#!/System/Commands/tcc -run'; cat %s/hello.c) > script; chmod +x script; ./script script" % EXAMPLES,
+     r"Hello, script!"),
     ("ls /Temporary | grep -c tcc", r"0"),
 ]
 
@@ -239,7 +242,7 @@ def test_compiler(context):
             write(vm, name, text)
         check(vm, COMPILER)
         assert run(vm, "cc -o runtime runtime.c && ./runtime") == \
-            "constructor 1, errno 7, signal 1, sum 1\natexit"
+            "constructor 1, errno 7 3, signal 1, sum 1\natexit"
         # An ordinary user has all that is needed as well.
         assert run(vm, "su user -c 'cd /Users/Shared; cc -o hello %s/hello.c && ./hello && rm hello'"
                    % EXAMPLES) == "Hello, world!"

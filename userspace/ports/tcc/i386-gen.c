@@ -137,6 +137,21 @@ ST_FUNC void gen_le32(int c)
     g(c >> 24);
 }
 
+#ifdef TCC_TARGET_MINIOS
+/* register r = address of a thread-local variable */
+ST_FUNC void gen_thread_address(int r, Sym *sym)
+{
+    g(0x65); /* mov %gs:0, r */
+    g(0x8b);
+    g(0x05 | r << 3);
+    gen_le32(0);
+    g(0x8d); /* lea sym@ntpoff(r), r */
+    g(0x80 | r << 3 | r);
+    greloc(cur_text_section, sym, ind, R_386_TLS_LE);
+    gen_le32(0);
+}
+#endif
+
 /* output a symbol and patch all calls to it */
 ST_FUNC void gsym_addr(int t, int a)
 {

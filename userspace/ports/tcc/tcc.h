@@ -499,7 +499,8 @@ struct SymAttr {
     nodecorate  : 1,
     dllimport   : 1,
     addrtaken   : 1,
-    xxxx        : 3; /* not used */
+    thread      : 1, /* MiniOS: _Thread_local */
+    xxxx        : 2; /* not used */
 };
 
 /* function attributes or temporary attributes for parsing */
@@ -860,6 +861,7 @@ struct TCCState {
     /* predefined sections */
     Section *text_section, *data_section, *bss_section;
     Section *rodata_section; /* MiniOS: strings and constants */
+    Section *tdata_section, *tbss_section; /* MiniOS: thread-local variables */
     Section *common_section;
     Section *cur_text_section; /* current section where function code is generated */
 #ifdef CONFIG_TCC_BCHECK
@@ -1759,6 +1761,7 @@ ST_FUNC int macho_load_dll(TCCState *s1, int fd, const char *filename, int lev);
 #ifdef TCC_TARGET_MINIOS
 ST_FUNC int minios_output_file(TCCState *s1, const char *filename);
 ST_FUNC void minios_unlink(const char *name);
+ST_FUNC void gen_thread_address(int r, Sym *sym);
 #ifdef TCC_TARGET_X86_64
 ST_FUNC void arch_transfer_ret_regs(int);
 #endif
