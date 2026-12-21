@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="g1" gradientUnits="userSpaceOnUse" x1="0" y1="4" x2="0" y2="57.5"><stop offset="0" stop-color="#FDFCFA"/><stop offset="1" stop-color="#E9E6E0"/></linearGradient>
+    <linearGradient id="g2" gradientUnits="userSpaceOnUse" x1="0" y1="4" x2="0" y2="30"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.9"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>
+  </defs>
+  <rect x="5" y="6.5" width="54" height="53.5" rx="15" fill="#BDB8AE"/>
+  <rect x="5" y="4" width="54" height="53.5" rx="15" fill="url(#g1)"/>
+  <rect x="5.5" y="4.5" width="53" height="52.5" rx="14.5" fill="none" stroke="url(#g2)" stroke-width="1"/>
+  <g transform="translate(0 1)" opacity="0.14"><circle cx="18.5" cy="17.25" r="5.2" fill="#000000"/></g>
+  <circle cx="18.5" cy="17.25" r="5.2" fill="#2C93A8"/>
+  <g transform="translate(0 1)" opacity="0.14"><circle cx="32" cy="17.25" r="5.2" fill="#000000"/></g>
+  <circle cx="32" cy="17.25" r="5.2" fill="#E46A33"/>
+  <g transform="translate(0 1)" opacity="0.14"><circle cx="45.5" cy="17.25" r="5.2" fill="#000000"/></g>
+  <circle cx="45.5" cy="17.25" r="5.2" fill="#C9446A"/>
+  <g transform="translate(0 1)" opacity="0.14"><circle cx="18.5" cy="30.75" r="5.2" fill="#000000"/></g>
+  <circle cx="18.5" cy="30.75" r="5.2" fill="#5E9A4F"/>
+  <g transform="translate(0 1)" opacity="0.14"><circle cx="32" cy="30.75" r="5.8" fill="#000000"/></g>
+  <circle cx="32" cy="30.75" r="5.8" fill="#F2A62B"/>
+  <g transform="translate(0 1)" opacity="0.14"><circle cx="45.5" cy="30.75" r="5.2" fill="#000000"/></g>
+  <circle cx="45.5" cy="30.75" r="5.2" fill="#2C5DB0"/>
+  <g transform="translate(0 1)" opacity="0.14"><circle cx="18.5" cy="44.25" r="5.2" fill="#000000"/></g>
+  <circle cx="18.5" cy="44.25" r="5.2" fill="#7565B4"/>
+  <g transform="translate(0 1)" opacity="0.14"><circle cx="32" cy="44.25" r="5.2" fill="#000000"/></g>
+  <circle cx="32" cy="44.25" r="5.2" fill="#3F3B36"/>
+  <g transform="translate(0 1)" opacity="0.14"><circle cx="45.5" cy="44.25" r="5.2" fill="#000000"/></g>
+  <circle cx="45.5" cy="44.25" r="5.2" fill="#0C6379"/>
+</svg>
