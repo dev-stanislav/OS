@@ -1,0 +1,268 @@
+// The hash table below unordered_map and unordered_set.
+#ifndef _CXX_TABLE
+#define _CXX_TABLE
+
+#include <functional>
+#include <initializer_list>
+#include <iterator>
+#include <memory>
+#include <utility>
+
+namespace std {
+namespace __cxx {
+
+// All items form one ring around the head; those of a bucket are neighbours
+// and the bucket points to the first of them.
+struct table_node {
+    table_node *previous, *next;
+};
+template <class V> struct table_item : table_node {
+    size_t hash;
+    V v;
+    template <class... A> explicit table_item(A &&...a) : v(std::forward<A>(a)...) {}
+};
+template <class K, class M> struct table_item<pair<const K, M>> : table_node {
+    size_t hash;
+    union { pair<const K, M> v; };
+    template <class... A> explicit table_item(A &&...a) { ::new (static_cast<void *>(addressof(v))) pair<const K, M>(std::forward<A>(a)...); }
+    template <class Q, class... A> table_item(piecewise_construct_t, Q &&k, A &&...a)
+    {
+        ::new (static_cast<void *>(const_cast<remove_const_t<K> *>(addressof(v.first)))) K(std::forward<Q>(k));
+        ::new (static_cast<void *>(addressof(v.second))) M(std::forward<A>(a)...);
+    }
+    ~table_item() { v.~pair(); }
+};
+template <class V, bool constant> struct table_iterator {
+    table_node *n = nullptr;
+
+    using iterator_category = forward_iterator_tag;
+    using value_type = V;
+    using difference_type = ptrdiff_t;
+    using reference = conditional_t<constant, const V &, V &>;
+    using pointer = conditional_t<constant, const V *, V *>;
+    table_iterator() = default;
+    explicit table_iterator(table_node *x) : n(x) {}
+    template <bool c> requires(constant && !c)
+    table_iterator(const table_iterator<V, c> &i) : n(i.n) {}
+    reference operator*() const { return static_cast<table_item<V> *>(n)->v; }
+    pointer operator->() const { return addressof(static_cast<table_item<V> *>(n)->v); }
+    table_iterator &operator++() { n = n->next; return *this; }
+    table_iterator operator++(int) { auto t = *this; n = n->next; return t; }
+    template <bool c> bool operator==(const table_iterator<V, c> &i) const { return n == i.n; }
+};
+
+template <class K, class M, class H, class E> class table {
+public:
+    static constexpr bool is_set = is_void_v<M>;
+    using key_type = K;
+    using value_type = typename conditional_t<is_set, type_identity<K>, type_identity<pair<const K, M>>>::type;
+    using size_type = size_t;
+    using difference_type = ptrdiff_t;
+    using hasher = H;
+    using key_equal = E;
+    using reference = value_type &;
+    using const_reference = const value_type &;
+    using iterator = table_iterator<value_type, is_set>;
+    using const_iterator = table_iterator<value_type, true>;
+
+private:
+    using item = table_item<value_type>;
+    mutable table_node head{ &head, &head };
+    table_node **buckets = nullptr;
+    size_t nbuckets = 0, count_ = 0;    // nbuckets: a power of two, or 0
+    [[no_unique_address]] H hash;
+    [[no_unique_address]] E same;
+
+    static const K &key(const table_node *n)
+    {
+        const value_type &v = static_cast<const item *>(n)->v;
+        if constexpr (is_set) return v;
+        else return v.first;
+    }
+    static size_t &hash_of(table_node *n) { return static_cast<item *>(n)->hash; }
+    table_node *search(const auto &k, size_t h) const
+    {
+        if (!nbuckets) return &head;
+        size_t b = h & (nbuckets - 1);
+        for (table_node *n = buckets[b]; n && n != &head && (hash_of(n) & (nbuckets - 1)) == b; n = n->next)
+            if (hash_of(n) == h && same(key(n), k)) return n;
+        return &head;
+    }
+    void link(table_node *n)
+    {
+        table_node *&first = buckets[hash_of(n) & (nbuckets - 1)];
+        table_node *before = first ? first : &head;     // new buckets go to the end
+        n->next = before, n->previous = before->previous;
+        n->previous->next = before->previous = n;
+        first = n;
+    }
+    iterator add(item *n, size_t h)
+    {
+        n->hash = h;
+        if (count_ >= nbuckets) rebuild(nbuckets ? nbuckets * 2 : 8);
+        link(n);
+        count_++;
+        return iterator(n);
+    }
+    void rebuild(size_t want)
+    {
+        delete[] buckets;
+        buckets = new table_node *[want]();
+        nbuckets = want;
+        table_node *n = head.next;
+        head = { &head, &head };
+        while (n != &head) {
+            table_node *next = n->next;
+            link(n);
+            n = next;
+        }
+    }
+    pair<iterator, bool> insert_item(item *n)
+    {
+        size_t h = mix(hash(key(n)));
+        if (table_node *old = search(key(n), h); old != &head) {
+            delete n;
+            return { iterator(old), false };
+        }
+        return { add(n, h), true };
+    }
+    void adopt(table &t) noexcept
+    {
+        if (t.count_) {
+            head = t.head;
+            head.next->previous = head.previous->next = &head;
+        }
+        buckets = std::exchange(t.buckets, nullptr);
+        nbuckets = std::exchange(t.nbuckets, size_t(0));
+        count_ = std::exchange(t.count_, size_t(0));
+        t.head = { &t.head, &t.head };
+    }
+
+public:
+    table() = default;
+    explicit table(size_t, const H &h = H(), const E &e = E()) : hash(h), same(e) {}
+    template <class I> requires(input_iterator<I>)
+    table(I first, I last) { insert(first, last); }
+    table(initializer_list<value_type> l) { insert(l.begin(), l.end()); }
+    table(const table &t) : hash(t.hash), same(t.same) { insert(t.begin(), t.end()); }
+    table(table &&t) noexcept : hash(t.hash), same(t.same) { adopt(t); }
+    ~table() { clear(); delete[] buckets; }
+    table &operator=(const table &t)
+    {
+        if (this != &t) clear(), hash = t.hash, same = t.same, insert(t.begin(), t.end());
+        return *this;
+    }
+    table &operator=(table &&t) noexcept
+    {
+        if (this != &t) clear(), delete[] buckets, hash = t.hash, same = t.same, adopt(t);
+        return *this;
+    }
+    table &operator=(initializer_list<value_type> l) { clear(); insert(l.begin(), l.end()); return *this; }
+    void swap(table &t) noexcept { table x(std::move(t)); t = std::move(*this); *this = std::move(x); }
+
+    iterator begin() noexcept { return iterator(head.next); }
+    iterator end() noexcept { return iterator(&head); }
+    const_iterator begin() const noexcept { return const_iterator(head.next); }
+    const_iterator end() const noexcept { return const_iterator(&head); }
+    const_iterator cbegin() const noexcept { return begin(); }
+    const_iterator cend() const noexcept { return end(); }
+    size_t size() const noexcept { return count_; }
+    bool empty() const noexcept { return !count_; }
+    size_t bucket_count() const noexcept { return nbuckets; }
+    float load_factor() const noexcept { return nbuckets ? float(count_) / float(nbuckets) : 0; }
+    void reserve(size_t want)
+    {
+        size_t k = nbuckets ? nbuckets : 8;
+        while (k < want) k *= 2;
+        if (k != nbuckets) rebuild(k);
+    }
+    void rehash(size_t want) { reserve(want); }
+    void clear() noexcept
+    {
+        for (table_node *n = head.next; n != &head;) {
+            table_node *next = n->next;
+            delete static_cast<item *>(n);
+            n = next;
+        }
+        head = { &head, &head };
+        count_ = 0;
+        for (size_t i = 0; i < nbuckets; i++) buckets[i] = nullptr;
+    }
+
+    template <class... A> pair<iterator, bool> emplace(A &&...a) { return insert_item(new item(std::forward<A>(a)...)); }
+    pair<iterator, bool> insert(const value_type &v) { return emplace(v); }
+    pair<iterator, bool> insert(value_type &&v) { return emplace(std::move(v)); }
+    template <class P> requires(!is_set && is_constructible_v<value_type, P>)
+    pair<iterator, bool> insert(P &&v) { return emplace(std::forward<P>(v)); }
+    iterator insert(const_iterator, const value_type &v) { return emplace(v).first; }
+    template <class I> requires(input_iterator<I>)
+    void insert(I first, I last) { for (; first != last; ++first) emplace(*first); }
+    void insert(initializer_list<value_type> l) { insert(l.begin(), l.end()); }
+    iterator erase(const_iterator i)
+    {
+        table_node *n = i.n, *next = n->next;
+        size_t b = hash_of(n) & (nbuckets - 1);
+        if (buckets[b] == n) buckets[b] = next != &head && (hash_of(next) & (nbuckets - 1)) == b ? next : nullptr;
+        n->previous->next = next, next->previous = n->previous;
+        count_--;
+        delete static_cast<item *>(n);
+        return iterator(next);
+    }
+    iterator erase(iterator i) requires(!is_set) { return erase(const_iterator(i)); }
+    iterator erase(const_iterator first, const_iterator last)
+    {
+        while (first != last) first = erase(first);
+        return iterator(last.n);
+    }
+    size_t erase(const K &k)
+    {
+        const_iterator i = find(k);
+        if (i == end()) return 0;
+        erase(i);
+        return 1;
+    }
+
+    iterator find(const K &k) { return iterator(search(k, mix(hash(k)))); }
+    const_iterator find(const K &k) const { return const_iterator(search(k, mix(hash(k)))); }
+    bool contains(const K &k) const { return find(k) != end(); }
+    size_t count(const K &k) const { return contains(k); }
+    template <class Q> static constexpr bool transparent = !is_same_v<Q, K>
+        && requires { typename H::is_transparent; typename E::is_transparent; };
+    template <class Q> requires(transparent<Q>) iterator find(const Q &k) { return iterator(search(k, mix(hash(k)))); }
+    template <class Q> requires(transparent<Q>) const_iterator find(const Q &k) const { return const_iterator(search(k, mix(hash(k)))); }
+    template <class Q> requires(transparent<Q>) bool contains(const Q &k) const { return find(k) != end(); }
+    template <class Q> requires(transparent<Q>) size_t count(const Q &k) const { return contains(k); }
+
+    friend bool operator==(const table &a, const table &b)
+    {
+        if (a.count_ != b.count_) return false;
+        for (const value_type &v : a) {
+            const_iterator i;
+            if constexpr (is_set) i = b.find(v);
+            else i = b.find(v.first);
+            if (i == b.end() || !(*i == v)) return false;
+        }
+        return true;
+    }
+
+protected:
+    template <class Q, class... A> pair<iterator, bool> obtain(Q &&k, A &&...a)
+    {
+        size_t h = mix(hash(k));
+        if (table_node *old = search(k, h); old != &head) return { iterator(old), false };
+        return { add(new item(piecewise_construct, std::forward<Q>(k), std::forward<A>(a)...), h), true };
+    }
+};
+template <class T, class F> size_t erase_items(T &t, F &f)
+{
+    size_t old = t.size();
+    for (auto i = t.begin(); i != t.end();) {
+        if (f(*i)) i = t.erase(i);
+        else ++i;
+    }
+    return old - t.size();
+}
+
+} // namespace __cxx
+} // namespace std
+#endif

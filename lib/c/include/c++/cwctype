@@ -1,0 +1,29 @@
+#ifndef _CXX_CWCTYPE
+#define _CXX_CWCTYPE
+
+#include <wctype.h>
+
+namespace std {
+
+using ::wctrans_t;
+using ::wctype_t;
+using ::iswalnum;
+using ::iswalpha;
+using ::iswcntrl;
+using ::iswctype;
+using ::iswdigit;
+using ::iswgraph;
+using ::iswlower;
+using ::iswprint;
+using ::iswpunct;
+using ::iswspace;
+using ::iswupper;
+using ::iswxdigit;
+using ::towctrans;
+using ::towlower;
+using ::towupper;
+using ::wctrans;
+using ::wctype;
+
+} // namespace std
+#endif

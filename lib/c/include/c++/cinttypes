@@ -1,0 +1,16 @@
+#ifndef _CXX_CINTTYPES
+#define _CXX_CINTTYPES
+
+#include <inttypes.h>
+#include <cstdint>
+
+namespace std {
+
+using ::imaxdiv_t;
+using ::imaxabs;
+using ::imaxdiv;
+using ::strtoimax;
+using ::strtoumax;
+
+} // namespace std
+#endif

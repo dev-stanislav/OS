@@ -1,0 +1,260 @@
+#ifndef _CXX_STRING
+#define _CXX_STRING
+
+#include <initializer_list>
+#include <iterator>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+
+namespace std {
+
+class string {
+    static constexpr size_t small = 15;
+    char *p = local;                    // always ends with a 0 byte
+    size_t n = 0;
+    union {
+        size_t room;                    // allocated, without the 0
+        char local[small + 1];
+    };
+
+    bool is_local() const noexcept { return p == local; }
+    void grow(size_t want);             // capacity() >= want; keeps the text
+    char *open(size_t pos, size_t remove, size_t add);  // a gap of `add` characters
+    void take(string &s) noexcept
+    {
+        n = s.n;
+        if (s.is_local()) p = local, __builtin_memcpy(local, s.local, small + 1);
+        else p = s.p, room = s.room, s.p = s.local;
+        s.n = 0, s.p[0] = 0;
+    }
+    void check(size_t pos) const { if (pos > n) __cxx_fatal("string: position out of range"); }
+    template <class I> static constexpr bool own_iterator = is_same_v<I, char *> || is_same_v<I, const char *>;
+
+public:
+    using value_type = char;
+    using size_type = size_t;
+    using difference_type = ptrdiff_t;
+    using reference = char &;
+    using const_reference = const char &;
+    using pointer = char *;
+    using const_pointer = const char *;
+    using iterator = char *;
+    using const_iterator = const char *;
+    using reverse_iterator = std::reverse_iterator<char *>;
+    using const_reverse_iterator = std::reverse_iterator<const char *>;
+    static constexpr size_t npos = size_t(-1);
+
+    string() noexcept { local[0] = 0; }
+    string(const char *s) : string(s, __builtin_strlen(s)) {}
+    string(const char *s, size_t count) : string() { append(s, count); }
+    string(size_t count, char c) : string() { append(count, c); }
+    string(const string &s) : string(s.p, s.n) {}
+    string(string &&s) noexcept { take(s); }
+    string(const string &s, size_t pos, size_t count = npos) : string(s.view().substr(pos, count)) {}
+    string(initializer_list<char> l) : string(l.begin(), l.size()) {}
+    template <class I> requires(__cxx::input_iterator<I>)
+    string(I first, I last) : string() { append(first, last); }
+    template <class V> requires(is_convertible_v<const V &, string_view> && !is_convertible_v<const V &, const char *>)
+    explicit string(const V &v) : string() { string_view s = v; append(s.data(), s.size()); }
+    string(nullptr_t) = delete;
+    ~string() { if (!is_local()) ::operator delete(p); }
+
+    string &operator=(const string &s) { return assign(s.p, s.n); }
+    string &operator=(string &&s) noexcept
+    {
+        if (this != &s) {
+            if (!is_local()) ::operator delete(p);
+            take(s);
+        }
+        return *this;
+    }
+    string &operator=(string_view s) { return assign(s.data(), s.size()); }
+    string &operator=(const char *s) { return assign(s, __builtin_strlen(s)); }
+    string &operator=(char c) { return assign(&c, 1); }
+    string &assign(const char *s, size_t count) { return replace(0, n, s, count); }
+    string &assign(string_view s) { return assign(s.data(), s.size()); }
+    string &assign(string &&s) noexcept { return *this = std::move(s); }
+    string &assign(size_t count, char c) { clear(); return append(count, c); }
+    template <class I> requires(__cxx::input_iterator<I>)
+    string &assign(I first, I last) { return *this = string(first, last); }
+
+    string_view view() const noexcept { return string_view(p, n); }
+    operator string_view() const noexcept { return view(); }
+    iterator begin() noexcept { return p; }
+    iterator end() noexcept { return p + n; }
+    const_iterator begin() const noexcept { return p; }
+    const_iterator end() const noexcept { return p + n; }
+    const_iterator cbegin() const noexcept { return p; }
+    const_iterator cend() const noexcept { return p + n; }
+    reverse_iterator rbegin() noexcept { return reverse_iterator(end()); }
+    reverse_iterator rend() noexcept { return reverse_iterator(begin()); }
+    const_reverse_iterator rbegin() const noexcept { return const_reverse_iterator(end()); }
+    const_reverse_iterator rend() const noexcept { return const_reverse_iterator(begin()); }
+    size_t size() const noexcept { return n; }
+    size_t length() const noexcept { return n; }
+    size_t max_size() const noexcept { return npos / 2 - 1; }
+    size_t capacity() const noexcept { return is_local() ? small : room; }
+    bool empty() const noexcept { return !n; }
+    char *data() noexcept { return p; }
+    const char *data() const noexcept { return p; }
+    const char *c_str() const noexcept { return p; }
+    char &operator[](size_t i) noexcept { _CXX_CHECK(i <= n); return p[i]; }
+    const char &operator[](size_t i) const noexcept { _CXX_CHECK(i <= n); return p[i]; }
+    char &at(size_t i) { if (i >= n) __cxx_fatal("string::at"); return p[i]; }
+    const char &at(size_t i) const { if (i >= n) __cxx_fatal("string::at"); return p[i]; }
+    char &front() noexcept { _CXX_CHECK(n); return p[0]; }
+    const char &front() const noexcept { _CXX_CHECK(n); return p[0]; }
+    char &back() noexcept { _CXX_CHECK(n); return p[n - 1]; }
+    const char &back() const noexcept { _CXX_CHECK(n); return p[n - 1]; }
+
+    void clear() noexcept { n = 0, p[0] = 0; }
+    void reserve(size_t want = 0) { if (want > capacity()) grow(want); }
+    void shrink_to_fit() { if (!is_local() && n < room) string(p, n).swap(*this); }
+    void resize(size_t want, char c = 0)
+    {
+        if (want > n) append(want - n, c);
+        else n = want, p[n] = 0;
+    }
+    void push_back(char c)
+    {
+        if (n == capacity()) grow(n + 1);
+        p[n++] = c, p[n] = 0;
+    }
+    void pop_back() noexcept { _CXX_CHECK(n); p[--n] = 0; }
+    void swap(string &s) noexcept { string t(std::move(s)); s = std::move(*this); *this = std::move(t); }
+
+    string &append(const char *s, size_t count) { return replace(n, 0, s, count); }
+    string &append(string_view s) { return append(s.data(), s.size()); }
+    string &append(string_view s, size_t pos, size_t count = npos) { return append(s.substr(pos, count)); }
+    string &append(size_t count, char c) { return replace(n, 0, count, c); }
+    template <class I> requires(__cxx::input_iterator<I>)
+    string &append(I first, I last)
+    {
+        if constexpr (own_iterator<I>) {
+            return append(first, size_t(last - first));
+        } else {
+            for (; first != last; ++first) push_back(char(*first));
+            return *this;
+        }
+    }
+    string &append(initializer_list<char> l) { return append(l.begin(), l.size()); }
+    string &operator+=(string_view s) { return append(s); }
+    string &operator+=(char c) { push_back(c); return *this; }
+    string &operator+=(initializer_list<char> l) { return append(l); }
+
+    string &replace(size_t pos, size_t count, const char *s, size_t len);       // s may be inside
+    string &replace(size_t pos, size_t count, size_t times, char c)
+    {
+        char *gap = open(pos, count, times);
+        if (times) __builtin_memset(gap, c, times);
+        return *this;
+    }
+    string &replace(size_t pos, size_t count, string_view s) { return replace(pos, count, s.data(), s.size()); }
+    template <class I> requires(own_iterator<I>)
+    string &replace(I first, I last, string_view s) { return replace(size_t(first - p), size_t(last - first), s); }
+    string &insert(size_t pos, string_view s) { return replace(pos, 0, s.data(), s.size()); }
+    string &insert(size_t pos, const char *s, size_t len) { return replace(pos, 0, s, len); }
+    string &insert(size_t pos, size_t times, char c) { return replace(pos, 0, times, c); }
+    template <class I> requires(own_iterator<I>)
+    iterator insert(I at, char c) { size_t pos = size_t(at - p); replace(pos, 0, &c, 1); return p + pos; }
+    template <class I> requires(own_iterator<I>)
+    iterator insert(I at, size_t times, char c) { size_t pos = size_t(at - p); replace(pos, 0, times, c); return p + pos; }
+    template <class I, class J> requires(own_iterator<I> && __cxx::input_iterator<J>)
+    iterator insert(I at, J first, J last) { size_t pos = size_t(at - p); insert(pos, string(first, last)); return p + pos; }
+    string &erase(size_t pos = 0, size_t count = npos) { open(pos, count, 0); return *this; }
+    template <class I> requires(own_iterator<I>)
+    iterator erase(I at) { size_t pos = size_t(at - p); open(pos, 1, 0); return p + pos; }
+    template <class I, class J> requires(own_iterator<I> && own_iterator<J>)
+    iterator erase(I first, J last) { size_t pos = size_t(first - p); open(pos, size_t(last - first), 0); return p + pos; }
+
+    string substr(size_t pos = 0, size_t count = npos) const { return string(view().substr(pos, count)); }
+    size_t copy(char *to, size_t count, size_t pos = 0) const { return view().copy(to, count, pos); }
+    int compare(string_view s) const noexcept { return view().compare(s); }
+    int compare(size_t pos, size_t count, string_view s) const { return view().compare(pos, count, s); }
+    bool starts_with(string_view s) const noexcept { return view().starts_with(s); }
+    bool starts_with(char c) const noexcept { return view().starts_with(c); }
+    bool ends_with(string_view s) const noexcept { return view().ends_with(s); }
+    bool ends_with(char c) const noexcept { return view().ends_with(c); }
+    bool contains(string_view s) const noexcept { return view().contains(s); }
+    bool contains(char c) const noexcept { return view().contains(c); }
+    size_t find(const char *s, size_t pos, size_t count) const { return view().find(s, pos, count); }
+#define _CXX_FIND(name, start)                                                 \
+    size_t name(string_view s, size_t pos = start) const noexcept { return view().name(s, pos); } \
+    size_t name(char c, size_t pos = start) const noexcept { return view().name(c, pos); }
+    _CXX_FIND(find, 0)
+    _CXX_FIND(rfind, npos)
+    _CXX_FIND(find_first_of, 0)
+    _CXX_FIND(find_last_of, npos)
+    _CXX_FIND(find_first_not_of, 0)
+    _CXX_FIND(find_last_not_of, npos)
+#undef _CXX_FIND
+};
+
+namespace __cxx { string join(string_view a, string_view b); }
+inline string operator+(const string &a, const string &b) { return __cxx::join(a, b); }
+inline string operator+(const string &a, string_view b) { return __cxx::join(a, b); }
+inline string operator+(string_view a, const string &b) { return __cxx::join(a, b); }
+inline string operator+(const string &a, const char *b) { return __cxx::join(a, b); }
+inline string operator+(const char *a, const string &b) { return __cxx::join(a, b); }
+inline string operator+(const string &a, char b) { return __cxx::join(a, string_view(&b, 1)); }
+inline string operator+(char a, const string &b) { return __cxx::join(string_view(&a, 1), b); }
+inline string operator+(string &&a, const string &b) { return std::move(a += b); }
+inline string operator+(string &&a, string_view b) { return std::move(a += b); }
+inline string operator+(string &&a, const char *b) { return std::move(a += b); }
+inline string operator+(const char *a, string &&b) { return std::move(b.insert(0, a)); }
+inline string operator+(string &&a, char b) { return std::move(a += b); }
+inline string operator+(const string &a, string &&b) { return std::move(b.insert(0, a)); }
+inline string operator+(string_view a, string &&b) { return std::move(b.insert(0, a)); }
+inline string operator+(char a, string &&b) { return std::move(b.insert(0, 1, a)); }
+inline string operator+(string &&a, string &&b) { return std::move(a += b); }
+inline void swap(string &a, string &b) noexcept { a.swap(b); }
+
+string to_string(int v);
+string to_string(unsigned v);
+string to_string(long v);
+string to_string(unsigned long v);
+string to_string(long long v);
+string to_string(unsigned long long v);
+string to_string(double v);             // "%f"
+inline string to_string(float v) { return to_string(double(v)); }
+string to_string(long double v);
+// Text that is not a number, or does not fit, ends the program: use strtol()
+// and strtod() for input.
+int stoi(const string &s, size_t *pos = nullptr, int base = 10);
+long stol(const string &s, size_t *pos = nullptr, int base = 10);
+unsigned long stoul(const string &s, size_t *pos = nullptr, int base = 10);
+long long stoll(const string &s, size_t *pos = nullptr, int base = 10);
+unsigned long long stoull(const string &s, size_t *pos = nullptr, int base = 10);
+float stof(const string &s, size_t *pos = nullptr);
+double stod(const string &s, size_t *pos = nullptr);
+
+template <class T> size_t erase(string &s, const T &c)
+{
+    size_t old = s.size(), k = 0;
+    for (size_t i = 0; i < old; i++) if (!(s[i] == c)) s[k++] = s[i];
+    s.resize(k);
+    return old - k;
+}
+template <class F> size_t erase_if(string &s, F f)
+{
+    size_t old = s.size(), k = 0;
+    for (size_t i = 0; i < old; i++) if (!f(s[i])) s[k++] = s[i];
+    s.resize(k);
+    return old - k;
+}
+template <> struct hash<string> {
+    size_t operator()(const string &s) const noexcept { return __cxx::hash_bytes(s.data(), s.size()); }
+};
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wuser-defined-literals"
+inline namespace literals {
+inline namespace string_literals {
+inline string operator""s(const char *s, size_t n) { return string(s, n); }
+}
+}
+#pragma clang diagnostic pop
+
+} // namespace std
+#endif
