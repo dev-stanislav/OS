@@ -236,7 +236,7 @@ static bool wait_done(struct spinner *s)
 KTEST(sched_fairness_follows_nice)
 {
     static struct spinner a, b, c;
-    a = b = c = (struct spinner){.run_ns = 400 * NSEC_PER_MSEC};
+    a = b = c = (struct spinner){.run_ns = 5 * NSEC_PER_SEC};      /* stopped earlier */
     struct thread *ta = kthread_create("ktest-nice0", spin, &a);
     struct thread *tb = kthread_create("ktest-nice0b", spin, &b);
     struct thread *tc = kthread_create("ktest-nice5", spin, &c);
@@ -244,13 +244,15 @@ KTEST(sched_fairness_follows_nice)
     thread_set_priority(tc, SCHED_CLASS_NORMAL, 5);
     KEXPECT_EQ(tc->nice, 5);
     msleep(300);                                /* sample while all three compete */
-    u64 la = a.loops, lb = b.loops, lc = c.loops;
+    /* CPU time as the scheduler saw it; the number of loops would depend on what
+     * else a virtual machine's host is doing. */
+    u64 ra = ta->system_ns, rb = tb->system_ns, rc = tc->system_ns;
     a.stop = b.stop = c.stop = true;
     KEXPECT(wait_done(&a) && wait_done(&b) && wait_done(&c));
-    KEXPECT(la > 1000 && lb > 1000 && lc > 100);
+    KEXPECT(a.loops > 0 && b.loops > 0 && c.loops > 0);
     /* Equal weights: equal shares.  Nice 5 has weight 335 against 1024. */
-    KEXPECT(la * 10 > lb * 7 && lb * 10 > la * 7);
-    KEXPECT(la > lc * 2 && la < lc * 5);
+    KEXPECT(ra * 10 > rb * 7 && rb * 10 > ra * 7);
+    KEXPECT(ra > rc * 2 && ra < rc * 5);
 }
 
 /* Runs in the RT class: watches whether a NORMAL thread gets any CPU while
