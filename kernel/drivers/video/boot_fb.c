@@ -14,7 +14,8 @@ static struct fb_device device = {.ops = &boot_fb_ops, .priority = FB_PRIORITY_B
 static int boot_fb_init(void)
 {
     const struct boot_framebuffer *b = &boot_fb;
-    if (!b->valid) return 0;
+    /* A native driver, once found, drives the same screen. */
+    if (!b->valid || fb_primary()) return 0;
     if ((b->bpp != 32 && b->bpp != 24 && b->bpp != 16) || b->width < 320 || b->height < 200 ||
         b->width > 16384 || b->height > 16384 || b->pitch < b->width * (b->bpp / 8) ||
         b->pitch > 1u << 20 || b->red_shift > 24 || b->green_shift > 24 || b->blue_shift > 24) {
