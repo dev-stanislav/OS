@@ -60,7 +60,10 @@ struct usb_hcd {
     struct usb_hub *root;
     struct list_node node;
 };
-/* The structure must stay allocated: controllers are never removed. */
+/* First thing: interrupts may arrive afterwards. */
+void usb_hcd_init(struct usb_hcd *hc, const char *name, const struct usb_hcd_ops *ops, void *priv);
+/* The controller is running.  The structure must stay allocated: controllers
+ * are never removed. */
 int usb_hcd_register(struct usb_hcd *hc);
 void usb_root_changed(struct usb_hcd *hc);              /* any context */
 /* The controller stopped working: its devices are removed.  Any context. */

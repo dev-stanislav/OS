@@ -9,7 +9,7 @@
 
 #define SECONDS(n) ((n) * NSEC_PER_SEC)
 
-/* --- A driver for the widget --------------------------------------------------------- */
+/* --- A driver for the widget ----------------------------------------------------- */
 static struct usb_interface *widget;    /* bound right now */
 static unsigned probes, disconnects, events;
 static int probe_error;
@@ -162,7 +162,7 @@ KTEST(usb_transfers)
     }
 }
 
-/* --- Asynchronous transfers and cancelling ------------------------------------------------ */
+/* --- Asynchronous transfers and cancelling --------------------------------------- */
 struct counter {
     unsigned done;
     int last;
@@ -268,7 +268,7 @@ KTEST(usb_unplug_wakes_threads)
     }
 }
 
-/* --- Hubs ---------------------------------------------------------------------------------- */
+/* --- Hubs ------------------------------------------------------------------------ */
 KTEST(usb_hubs)
 {
     KEXPECT(setup());
@@ -360,7 +360,7 @@ KTEST(usb_hub_depth)
     KEXPECT(list_devices(NULL, 0) == 0 && host_live_allocations() == memory && sim_ok(sim));
 }
 
-/* --- Trouble --------------------------------------------------------------------------------- */
+/* --- Trouble --------------------------------------------------------------------- */
 KTEST(usb_bouncing_plug)
 {
     KEXPECT(setup());
@@ -514,7 +514,7 @@ KTEST(usb_controller_dies)
     log_set_console_level(LOG_WARN);
 }
 
-/* --- Hostile devices --------------------------------------------------------------- */
+/* --- Hostile devices ------------------------------------------------------------- */
 static u8 fuzz_desc[18], fuzz_config[600];
 static u32 seed = 0x12345;
 static void fuzz(u8 *p, u32 size, u32 changes)
