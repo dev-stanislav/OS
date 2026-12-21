@@ -12,10 +12,14 @@
 
 namespace base {
 
+// "You do not have permission": an errno value for people, translated.
+std::string errorText(int error);
+
 // --- Child processes ---------------------------------------------------------
 struct CommandResult {
     int status = -1;            // exit code, 128 + signal, -1 = could not start
-    std::string output;         // stdout (and stderr unless split)
+    std::string output;         // stdout (and stderr unless split; also the
+                                // reason when the program could not start)
     std::string errors;
 };
 struct CommandOptions {
@@ -25,6 +29,8 @@ struct CommandOptions {
     size_t outputLimit = 4 << 20;
     std::function<void(const std::string& chunk)> onOutput;     // as it arrives
 };
+// argv[0] without a slash is searched in $PATH.  The program gets a process
+// group of its own; the environment is inherited.
 CommandResult runCommand(const std::vector<std::string>& argv, const CommandOptions& options = {});
 
 // --- Authorisation service (services/authd) ------------------------------------
@@ -76,12 +82,17 @@ UserInfo currentUser();
 const char* tr(const char* text);
 // Plural forms, separated by '|': "%d file|%d files" -> "%d файл|%d файли|%d файлів".
 std::string trn(const char* forms, int64_t n);
+// Adds an application's catalogue.  A file named after another language than the
+// current one ("uk.lang") is remembered, but has no effect.
 void loadTranslations(const std::string& file);
 std::string language();                                 // "en", "uk"
+// Overrides the setting of the "locale" domain for this process.
+void setLanguage(const std::string& code);
 
 std::string formatTime(int64_t unixSeconds, bool seconds = false);      // locale settings
 std::string formatDate(int64_t unixSeconds, bool withYear = true);      // "21 December 2026"
 std::string formatDateShort(int64_t unixSeconds);       // "Today 14:05", "21 Dec 2026"
+// Standalone names are capitalised ("Грудень"), others fit after a day ("грудня").
 std::string monthName(int month /* 0..11 */, bool standalone = true);
 std::string weekdayName(int day /* 0 = Sunday */, bool shortForm = false);
 

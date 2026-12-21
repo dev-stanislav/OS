@@ -26,9 +26,10 @@ bool utf8Valid(std::string_view text);
 bool parseInt(std::string_view text, int64_t* out);
 bool parseDouble(std::string_view text, double* out);
 
-std::string humanSize(uint64_t bytes);                          // "1.4 MB"
+std::string humanSize(uint64_t bytes);          // "1.4 MB", units of 1024, translated
 std::string percentEncode(std::string_view text, std::string_view keep = "/");
 std::string percentDecode(std::string_view text);
 std::string hex(const void* data, size_t size);
+void wipe(std::string* text);                   // overwrites secrets, then clears
 
 }  // namespace base
