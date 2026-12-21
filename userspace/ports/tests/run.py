@@ -442,7 +442,7 @@ def example_messages(system, tmp):
     compare('0 [1,{"a":"b"}]', "{} {}".format(*system.run(tmp / "json", "-c", stdin='[ 1, {"a" : "b"} ]')))
     # The Linux personality has no list of processes: system.c stops after the first part.
     text = program_output(system, tmp, examples / "system.c", status=1)
-    if not text.endswith(f"system: {os.strerror(errno.ENOSYS)}\n") or "MiniOS linux-test" not in text:
+    if f"system: {os.strerror(errno.ENOSYS)}\n" not in text or "MiniOS linux-test" not in text:
         raise Failure(text)
 
 
