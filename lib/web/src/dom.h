@@ -103,7 +103,7 @@ struct Attr {
 // Dynamic state used by selectors.
 enum ElementState : uint16_t {
     ES_HOVER = 1, ES_ACTIVE = 2, ES_FOCUS = 4, ES_VISITED = 8, ES_CHECKED = 16,
-    ES_FOCUS_VISIBLE = 32, ES_OPEN = 64, ES_TARGET = 128,
+    ES_FOCUS_VISIBLE = 32, ES_PLACEHOLDER = 64, ES_FOCUS_WITHIN = 128,
 };
 
 // Whatever the style, layout and form code attach to an element.
