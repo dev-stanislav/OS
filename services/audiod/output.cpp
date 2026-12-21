@@ -47,6 +47,9 @@ public:
         buffer = int(std::min(info.buffer_bytes, 1u << 26)) / bytes;
         if (!buffer) buffer = rate / 5;
         period = std::clamp(int(std::min(info.period_bytes, 1u << 26)) / bytes, 1, buffer);
+        // kernel/drivers/audio copies four periods ahead into the memory that the
+        // hardware reads.  Sound that is not queued beyond them comes too late.
+        lead = 4 * period;
         name.assign(info.driver, strnlen(info.driver, sizeof(info.driver)));
         // The volume is applied in the mix, where it can change smoothly.
         ioctl(fd_, AUDIO_SETVOLUME, 100);

@@ -17,6 +17,7 @@ public:
     int rate = 48000, channels = 2;
     int period = 480;           // frames the hardware plays at a time
     int buffer = 48000;         // frames it can hold
+    int lead = 0;               // frames the driver takes out of it in advance
     bool real = false;          // sound can be heard
     std::string name;
 };
