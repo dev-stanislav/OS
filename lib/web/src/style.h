@@ -147,6 +147,10 @@ struct InheritedStyle {
     uint16_t fontWeight = 400;
     bool italic = false;
     FontFamily fontFamily = FontFamily::Sans;
+    // Keyword font sizes (index + 1, 0 = a length) shrink in a font-family
+    // that is exactly "monospace", as in other browsers.
+    uint8_t fontSizeKeyword = 4;
+    bool monospaceGeneric = false;
     Length lineHeight{0, Length::Normal};   // Normal, Number (kind None: v = factor) or Px
     float letterSpacing = 0, wordSpacing = 0;
     TextAlign textAlign = TextAlign::Start;

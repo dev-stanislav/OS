@@ -19,7 +19,7 @@ address { font-style: italic }
 blockquote, figure { margin: 1em 40px }
 center { text-align: -webkit-center }
 p, dl { margin: 1em 0 }
-pre, listing, plaintext, xmp { margin: 1em 0; white-space: pre; font-family: monospace; font-size: 13px }
+pre, listing, plaintext, xmp { margin: 1em 0; white-space: pre; font-family: monospace }
 dd { margin-left: 40px }
 dir, menu, ol, ul { margin: 1em 0; padding-left: 40px; list-style-type: disc }
 ol { list-style-type: decimal }
@@ -38,8 +38,7 @@ h6 { font-size: 0.67em; margin: 2.33em 0; font-weight: bold }
 hr { border: 1px inset #9a9a9a; margin: 0.5em auto; overflow: hidden; color: #9a9a9a }
 b, strong, th { font-weight: bold }
 i, cite, em, var, dfn { font-style: italic }
-code, kbd, samp, tt { font-family: monospace; font-size: 13px }
-:is(pre, h1, h2, h3, h4, h5, h6, code, kbd, samp, tt) :is(code, kbd, samp, tt) { font-size: 1em }
+code, kbd, samp, tt { font-family: monospace }
 big { font-size: larger }
 small { font-size: smaller }
 sub { vertical-align: sub; font-size: smaller }
