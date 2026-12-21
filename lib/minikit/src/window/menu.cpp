@@ -161,7 +161,15 @@ public:
         if (arrowUp()) arrow({0, 0, bounds().w, arrowZone}, "symbols/chevron-up");
         if (arrowDown()) arrow({0, bounds().h - arrowZone, bounds().w, arrowZone}, "symbols/chevron-down");
     }
-    std::string accessibleText() const override { return "menu"; }
+    const char* role() const override { return "menu"; }
+    std::vector<Part> accessibleParts() const override
+    {
+        std::vector<Part> parts;
+        for (size_t i = 0; i < items.size(); i++)
+            if (!items[i].separator)
+                parts.push_back({"menuitem", items[i].title, rowRect(static_cast<int>(i)), items[i].checked, items[i].enabled});
+        return parts;
+    }
 };
 
 struct Level {

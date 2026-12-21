@@ -188,6 +188,8 @@ public:
     void mouseUp(const MouseEvent& e) override;
     void mouseMove(const MouseEvent& e) override;
     void mouseLeave() override;
+    const char* role() const override { return "tabbar"; }
+    std::vector<Part> accessibleParts() const override;
 private:
     Rect tabRect(size_t index) const;
     Rect addRect() const;

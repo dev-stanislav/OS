@@ -217,6 +217,24 @@ void TableView::reload()
     invalidate();
 }
 int TableView::itemCount() const { return impl_->rows; }
+std::string TableView::itemText(int index) const
+{
+    std::string line;
+    for (size_t c = 0; text && c < impl_->columns.size(); c++)
+        line += (c ? "\t" : "") + text(index, static_cast<int>(c));
+    return line;
+}
+std::vector<View::Part> TableView::accessibleParts() const
+{
+    std::vector<Part> parts;
+    for (size_t c = 0; showHeader && c < impl_->widths.size() && c < impl_->columns.size(); c++) {
+        int column = static_cast<int>(c);
+        parts.push_back({"column", impl_->columns[c].title, {impl_->columnX(column), 0, impl_->widths[c], impl_->headerHeight()},
+                         column == impl_->sort, impl_->sortable(column)});
+    }
+    for (Part& row : Collection::accessibleParts()) parts.push_back(std::move(row));
+    return parts;
+}
 Rect TableView::itemRect(int index) const
 {
     float h = impl_->rowHeight();

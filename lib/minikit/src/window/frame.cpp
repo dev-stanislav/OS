@@ -180,11 +180,17 @@ void TitleBar::mouseUp(const MouseEvent& e)
     else if (d_->state & LUMA_STATE_FULLSCREEN) d_->window->toggleFullscreen();
     else d_->window->toggleZoom();
 }
+static const char* const lampNames[] = {"Close", "Minimise", "Maximise"};
+std::vector<View::Part> TitleBar::accessibleParts() const
+{
+    std::vector<Part> parts;
+    for (int i = 0; i < lampCount(); i++) parts.push_back({"button", tr(lampNames[i]), lampRect(i), false, lampAvailable(i)});
+    return parts;
+}
 void TitleBar::mouseMove(const MouseEvent& e)
 {
     int hot = lampAt(e.pos);
-    static const char* const names[] = {"Close", "Minimise", "Maximise"};
-    if (hot != hot_) tooltip = hot >= 0 && lampAvailable(hot) ? tr(names[hot]) : "";
+    if (hot != hot_) tooltip = hot >= 0 && lampAvailable(hot) ? tr(lampNames[hot]) : "";
     // The strip between the buttons belongs to them.
     Rect first = lampRect(0), last = lampRect(std::max(0, lampCount() - 1));
     bool group = lampCount() && Rect{first.x, first.y, last.right() - first.x, first.h}.contains(e.pos);

@@ -153,6 +153,7 @@ void GridView::reload()
     invalidate();
 }
 int GridView::itemCount() const { return impl_->count; }
+std::string GridView::itemText(int index) const { return item ? item(index).title : std::string(); }
 Rect GridView::itemRect(int index) const
 {
     return impl_->cellInContent(index).offset(0, -static_cast<float>(impl_->input.bar.offset()));
