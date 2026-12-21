@@ -5,18 +5,29 @@
 #   make -C tests/native luma editor      only these programs
 #   make -C tests/native SAN=0            optimised, without sanitizers
 #
-# Result: $(OUT)/root, a system root for MINIOS_ROOT:
+# Result: build/native/root (build/native-fast/root with SAN=0), a system root
+# for MINIOS_ROOT:
 #   /System/Library (assets), /System/Services/<name>, /System/Commands/<name>,
 #   /Applications/<id>.miniapp/<id>, /System/Config
 # The system interface below <minios.h> comes from tests/host/platform.
-ROOT := $(abspath ../..)
+ROOT := $(patsubst %/tests/native/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
+
+ifneq ($(CURDIR),$(ROOT))
+# Every path below is relative to the root, like in the main Makefile.
+GOALS := $(or $(MAKECMDGOALS),all)
+.PHONY: $(GOALS)
+$(firstword $(GOALS)):
+	@+$(MAKE) --no-print-directory -C $(ROOT) -f tests/native/Makefile $(GOALS)
+$(wordlist 2,99,$(GOALS)): $(firstword $(GOALS)) ;
+
+else
 SAN ?= 1
 ifeq ($(SAN),1)
-  OUT := $(ROOT)/build/native
+  OUT := build/native
   FLAGS := -g -O1 -fno-omit-frame-pointer -fsanitize=address,undefined \
     -fno-sanitize-recover=undefined -fno-sanitize=alignment
 else
-  OUT := $(ROOT)/build/native-fast
+  OUT := build/native-fast
   FLAGS := -g -O2
 endif
 STAGE := $(OUT)/root
@@ -25,19 +36,18 @@ CXX := clang++
 Q := $(if $(V),,@)
 
 rwildcard = $(foreach d,$(wildcard $(1:=/*)),$(call rwildcard,$d,$2) $(filter $(subst *,%,$2),$d))
-rel = $(patsubst $(ROOT)/%,%,$(1))
-dirs_of = $(patsubst $(ROOT)/$(1)/%/,%,$(filter %/,$(wildcard $(ROOT)/$(1)/*/)))
+dirs_of = $(patsubst $(1)/%/,%,$(filter %/,$(wildcard $(1)/*/)))
 
 LIB_NAMES := $(filter-out c,$(call dirs_of,lib))
 FLAGS += -msse2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -DMINIOS_NATIVE=1 \
   -DMINIOS_VERSION='"0.2.0"' -DMINIOS_REVISION='"native"' \
-  -I$(ROOT)/tests/host/platform/include $(foreach l,$(LIB_NAMES),-I$(ROOT)/lib/$(l)/include) -I$(ROOT)/include
--include $(wildcard $(ROOT)/lib/*/flags.mk)
+  -Itests/host/platform/include $(foreach l,$(LIB_NAMES),-Ilib/$(l)/include) -Iinclude
+-include $(wildcard lib/*/flags.mk)
 
 # Programs that make sense outside MiniOS; init needs to be process 1.
-SERVICES := $(filter-out init bootsplash,$(call dirs_of,services))
-APPS := $(patsubst $(ROOT)/apps/%/app.json,%,$(wildcard $(ROOT)/apps/*/app.json))
-EXAMPLES := $(patsubst $(ROOT)/examples/%/app.json,%,$(wildcard $(ROOT)/examples/*/app.json))
+SERVICES := $(filter-out init,$(call dirs_of,services))
+APPS := $(patsubst apps/%/app.json,%,$(wildcard apps/*/app.json))
+EXAMPLES := $(patsubst examples/%/app.json,%,$(wildcard examples/*/app.json))
 COMMANDS := $(filter minipkg play volume,$(call dirs_of,userspace/bin))
 
 .PHONY: all libs assets $(SERVICES) $(APPS) $(EXAMPLES) $(COMMANDS)
@@ -48,15 +58,15 @@ assets:
 	@ln -sfn $(ROOT)/assets/dist $(STAGE)/System/Library
 	@ln -sfn $(ROOT)/rootfs/files/System/Config $(STAGE)/System/Config
 
-$(OUT)/obj/%.c.o: $(ROOT)/%.c
+$(OUT)/obj/%.c.o: %.c
 	@mkdir -p $(@D)
 	$(Q)$(CC) $(FLAGS) -std=gnu11 $(EXTRA) -MMD -MP -c $< -o $@
-$(OUT)/obj/%.cpp.o: $(ROOT)/%.cpp
+$(OUT)/obj/%.cpp.o: %.cpp
 	@mkdir -p $(@D)
 	$(Q)$(CXX) $(FLAGS) -std=c++20 -fno-exceptions $(EXTRA) -MMD -MP -c $< -o $@
 
-lib_src = $(sort $(call rel,$(call rwildcard,$(filter-out %/include %/arch %/tests,$(patsubst %/,%,$(filter %/,$(wildcard $(ROOT)/lib/$(1)/*/)))),*.c *.cpp) \
-  $(wildcard $(ROOT)/lib/$(1)/*.c $(ROOT)/lib/$(1)/*.cpp)))
+lib_src = $(sort $(call rwildcard,$(filter-out %/include %/arch %/tests,$(patsubst %/,%,$(filter %/,$(wildcard lib/$(1)/*/)))),*.c *.cpp) \
+  $(wildcard lib/$(1)/*.c lib/$(1)/*.cpp))
 # The archive is built under another name so that members of deleted sources
 # do not stay in it.
 define LIBRARY
@@ -69,11 +79,12 @@ DEPS += $$(OBJ_$(1):.o=.d)
 endef
 $(foreach l,$(LIB_NAMES),$(eval $(call LIBRARY,$(l))))
 PLATFORM := $(OUT)/obj/tests/host/platform/platform.c.o
+DEPS += $(PLATFORM:.o=.d)
 libs: $(LIBS) $(PLATFORM)
 
 # $(1) = target name, $(2) = path below the root, $(3) = source directory
 define PROGRAM
-OBJ_P_$(1) := $$(patsubst %,$(OUT)/obj/%.o,$$(sort $$(call rel,$$(call rwildcard,$(ROOT)/$(3),*.c *.cpp))))
+OBJ_P_$(1) := $$(patsubst %,$(OUT)/obj/%.o,$$(sort $$(call rwildcard,$(3),*.c *.cpp)))
 $(STAGE)/$(2): $$(OBJ_P_$(1)) $(PLATFORM) $(LIBS)
 	@mkdir -p $$(@D)
 	$(Q)$(CXX) $(FLAGS) -o $$@ $$(OBJ_P_$(1)) $(PLATFORM) -Wl,--start-group $(LIBS) -Wl,--end-group -lm -lpthread -lcrypt
@@ -87,13 +98,14 @@ $(foreach c,$(COMMANDS),$(eval $(call PROGRAM,$(c),System/Commands/$(c),userspac
 define BUNDLE
 $(call PROGRAM,$(1),Applications/$(1).miniapp/$(1),$(2)/$(1))
 $(1): $(STAGE)/Applications/$(1).miniapp/app.json
-$(STAGE)/Applications/$(1).miniapp/app.json: $(wildcard $(ROOT)/$(2)/$(1)/app.json $(ROOT)/$(2)/$(1)/*.lang) \
-    | $(wildcard $(ROOT)/$(2)/$(1)/resources)
+$(STAGE)/Applications/$(1).miniapp/app.json: $(wildcard $(2)/$(1)/app.json $(2)/$(1)/*.lang) \
+    | $(wildcard $(2)/$(1)/resources)
 	@mkdir -p $$(@D)
 	@cp $$^ $$(@D)/
-	@if [ -d $(ROOT)/$(2)/$(1)/resources ]; then cp -r $(ROOT)/$(2)/$(1)/resources/. $$(@D)/; fi
+	@if [ -d $(2)/$(1)/resources ]; then cp -r $(2)/$(1)/resources/. $$(@D)/; fi
 endef
 $(foreach a,$(APPS),$(eval $(call BUNDLE,$(a),apps)))
 $(foreach a,$(EXAMPLES),$(eval $(call BUNDLE,$(a),examples)))
 
 -include $(DEPS)
+endif
