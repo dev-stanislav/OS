@@ -26,7 +26,7 @@ struct TestRegistration {
     static TestRegistration register_##name(#name, test_##name);                         \
     static void test_##name()
 
-inline std::string show(const std::string& v) { return "\"" + v + "\""; }
+inline std::string show(const std::string& v) { return "\"" + v.substr(0, 2000) + "\""; }
 inline std::string show(const char* v) { return show(std::string(v)); }
 inline std::string show(bool v) { return v ? "true" : "false"; }
 template <class T> std::string show(const T& v) { return std::to_string(v); }
