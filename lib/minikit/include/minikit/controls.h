@@ -69,14 +69,15 @@ public:
     bool mouseDown(const MouseEvent& e) override;
     void mouseDrag(const MouseEvent& e) override;
     void mouseUp(const MouseEvent& e) override;
-    void mouseEnter() override { invalidate(); }
-    void mouseLeave() override { invalidate(); }
+    void mouseEnter() override;
+    void mouseLeave() override;
     bool keyDown(const KeyEvent& e) override;
     std::string accessibleText() const override { return title_.empty() ? tooltip : title_; }
 protected:
     std::string title_;
     Icon icon_;
     bool pressed_ = false, inside_ = false;     // held down; pointer still over it
+    float hover_ = 0;                           // fades in and out
 };
 
 class Checkbox : public View {
@@ -90,14 +91,15 @@ public:
     void paint(Painter& p) override;
     bool mouseDown(const MouseEvent& e) override;
     void mouseUp(const MouseEvent& e) override;
-    void mouseEnter() override { invalidate(); }
-    void mouseLeave() override { invalidate(); }
+    void mouseEnter() override;
+    void mouseLeave() override;
     bool keyDown(const KeyEvent& e) override;
     std::string accessibleText() const override { return title_.empty() ? name : title_; }
 private:
     void toggle();
     std::string title_;
     bool checked_, pressed_ = false;
+    float hover_ = 0;
 };
 class RadioGroup : public View {                // vertical list of choices
 public:
@@ -127,13 +129,13 @@ public:
     void paint(Painter& p) override;
     bool mouseDown(const MouseEvent& e) override;
     void mouseUp(const MouseEvent& e) override;
-    void mouseEnter() override { invalidate(); }
-    void mouseLeave() override { invalidate(); }
+    void mouseEnter() override;
+    void mouseLeave() override;
     bool keyDown(const KeyEvent& e) override;
 private:
     void toggle();
     bool on_, pressed_ = false;
-    float position_ = 0;
+    float position_ = 0, hover_ = 0;
 };
 class Slider : public View {
 public:
@@ -195,8 +197,8 @@ public:
     Size measure(Size available) override;
     void paint(Painter& p) override;
     bool mouseDown(const MouseEvent& e) override;
-    void mouseEnter() override { invalidate(); }
-    void mouseLeave() override { invalidate(); }
+    void mouseEnter() override;
+    void mouseLeave() override;
     bool keyDown(const KeyEvent& e) override;
     std::string accessibleText() const override;
 private:
@@ -205,6 +207,7 @@ private:
     std::vector<std::string> options_;
     int selected_;
     bool open_ = false;
+    float hover_ = 0;
 };
 class SegmentedControl : public View {
 public:

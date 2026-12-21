@@ -51,13 +51,14 @@ void Button::paint(Painter& p)
     const Theme& t = theme();
     Rect r = bounds();
     bool on = enabled(), down = on && pressed_ && inside_, hot = on && hovered() && !pressed_;
+    float hover = on ? hover_ : 0;
     float radius = std::min(t.radius, r.h / 2);
     Color ink = t.text, symbol = t.text;
     switch (style) {
     case ButtonStyle::Plain:
         if (down) p.fill(r, radius, t.pressed);
         else if (toggled) p.fill(r, radius, t.track);
-        else if (hot) p.fill(r, radius, t.hover);
+        else if (hover > 0) p.fill(r, radius, gfx_with_alpha(t.hover, hover));
         ink = toggled ? t.accentText : t.text;
         symbol = toggled ? t.accentText : t.textSecondary;
         break;
@@ -67,15 +68,15 @@ void Button::paint(Painter& p)
     case ButtonStyle::Primary:
     case ButtonStyle::Danger: {
         bool primary = style == ButtonStyle::Primary;
-        Color fill = primary ? (down ? t.accentPressed : hot ? t.accentHover : t.accent)
-                             : (down ? t.dangerFillPressed : hot ? t.dangerFillHover : t.dangerFill);
+        Color fill = primary ? (down ? t.accentPressed : gfx_mix(t.accent, t.accentHover, hover))
+                             : (down ? t.dangerFillPressed : gfx_mix(t.dangerFill, t.dangerFillHover, hover));
         if (on) drawBezel(p, r, radius, fill, 0, !down);
         ink = symbol = t.onAccent;
         break;
     }
     case ButtonStyle::Normal:
         if (on)
-            drawBezel(p, r, radius, down || toggled ? t.controlPressed : hot ? t.controlHover : t.control,
+            drawBezel(p, r, radius, down || toggled ? t.controlPressed : gfx_mix(t.control, t.controlHover, hover),
                       t.controlBorder, !down);
         if (toggled) ink = symbol = t.accentText;
         break;
@@ -98,6 +99,8 @@ void Button::paint(Painter& p)
     if (focusRingVisible()) p.focusRing(r, radius);
 }
 
+void Button::mouseEnter() { fadeHover(this, &hover_, true); }
+void Button::mouseLeave() { fadeHover(this, &hover_, false); }
 bool Button::mouseDown(const MouseEvent& e)
 {
     if (e.button != 1) return false;

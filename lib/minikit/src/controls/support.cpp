@@ -23,6 +23,15 @@ void drawField(Painter& p, const View& v, Rect r, bool error)
     else p.stroke(r, t.radius, 1, t.fieldBorder);
 }
 
+void fadeHover(View* v, float* level, bool in)
+{
+    float from = *level, to = in ? 1 : 0;
+    animate(v, in ? 80 : 120, Easing::Linear, [v, level, from, to](float t) {
+        *level = from + (to - from) * t;
+        v->invalidate();
+    }, {}, "hover");
+}
+
 static bool shown(const View* v)
 {
     for (; v; v = v->parent())

@@ -48,7 +48,7 @@ void ComboBox::paint(Painter& p)
     bool on = enabled();
     Rect r = bounds();
     if (on)
-        drawBezel(p, r, t.radius, open_ ? t.controlPressed : hovered() ? t.controlHover : t.control, t.controlBorder, !open_);
+        drawBezel(p, r, t.radius, open_ ? t.controlPressed : gfx_mix(t.control, t.controlHover, hover_), t.controlBorder, !open_);
     else
         drawBezel(p, r, t.radius, t.controlDisabled, t.separator, false);
     if (selected_ >= 0 && selected_ < static_cast<int>(options_.size()))
@@ -74,6 +74,8 @@ void ComboBox::open()
         invalidate();
     });
 }
+void ComboBox::mouseEnter() { fadeHover(this, &hover_, true); }
+void ComboBox::mouseLeave() { fadeHover(this, &hover_, false); }
 bool ComboBox::mouseDown(const MouseEvent& e)
 {
     if (e.button != 1) return false;
