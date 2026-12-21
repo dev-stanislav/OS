@@ -153,6 +153,9 @@ TEST(combobox_menu)
     ui::advance(300);
     EQUAL(ui::popups().size(), 0u);
     EQUAL(value, 2);
+    auto* b = box->add<Button>("Next", [&] { value = 99; });
+    ui::click(b);                           // the first click after a menu counts
+    EQUAL(value, 99);
     c->focus();
     ui::type("a");                          // by its first letter
     EQUAL(c->selected(), 0);
