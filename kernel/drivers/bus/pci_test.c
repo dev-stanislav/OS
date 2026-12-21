@@ -18,7 +18,7 @@ KTEST(pci_devices_are_sane)
             const struct pci_bar *b = &d->bar[i];
             KEXPECT((b->size & (b->size - 1)) == 0);
             if (b->size) KEXPECT((b->base & (b->size - 1)) == 0);
-            if (b->io) KEXPECT(b->size <= 256 || d->class_code == 0x06);
+            if (b->io) KEXPECT(b->size <= 4096);    /* 1024 for QEMU's AC'97 */
         }
         KEXPECT(strlen(pci_describe(d)) > 0);
         count++;

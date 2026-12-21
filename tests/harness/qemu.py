@@ -59,6 +59,7 @@ class VM:
         self.serial_address = self._channel("serial")
         self.pointer = pointer
         self.serial = ""
+        self.serial_ended = False       # QEMU closed the line: nothing more will come
         self.serial_lock = threading.Condition()
         self.process = self.qmp = self.serial_socket = None
         args = [self.binary, "-m", str(memory), "-display", "none", "-vga", "std",
@@ -202,6 +203,7 @@ class VM:
                 data = b""
             with self.serial_lock:
                 self.serial += data.decode("utf-8", "replace").replace("\r\n", "\n")
+                self.serial_ended = not data
                 self.serial_lock.notify_all()
             if not data:
                 return
@@ -221,8 +223,8 @@ class VM:
                     self.serial_lock.wait(1.0)
                     raise VMError("guest failed:\n" + self.serial[-3000:])
                 remaining = deadline - time.monotonic()
-                if remaining <= 0 or not self.alive():
-                    state = "timeout" if self.alive() else "guest stopped"
+                if remaining <= 0 or self.serial_ended:
+                    state = "guest stopped" if self.serial_ended else "timeout"
                     raise VMError("%s waiting for %r; serial tail:\n%s"
                                   % (state, pattern, self.serial[-3000:]))
                 self.serial_lock.wait(min(remaining, 0.5))

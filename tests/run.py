@@ -59,7 +59,7 @@ def kernel_tests(context, prefix):
     cmdline = "panic=exit ktest" + ("=" + prefix if prefix else "")
     with context.vm("ktest", cmdline=cmdline, memory=256) as vm:
         try:
-            done = vm.wait_serial(r"\[KTEST\] DONE passed=(\d+) failed=(\d+)", 180, allow_panic=True)
+            done = vm.wait_serial(r"\[KTEST\] DONE passed=(\d+) failed=(\d+)\s", 180, allow_panic=True)
         except VMError as error:
             print(error)
             return 0, 1
