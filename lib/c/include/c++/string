@@ -1,6 +1,11 @@
 #ifndef _CXX_STRING
 #define _CXX_STRING
 
+#include <cctype>                       // much code gets these C headers from here
+#include <cerrno>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <initializer_list>
 #include <iterator>
 #include <string_view>
@@ -74,6 +79,7 @@ public:
     string &operator=(char c) { return assign(&c, 1); }
     string &assign(const char *s, size_t count) { return replace(0, n, s, count); }
     string &assign(string_view s) { return assign(s.data(), s.size()); }
+    string &assign(string_view s, size_t pos, size_t count = npos) { return assign(s.substr(pos, count)); }
     string &assign(string &&s) noexcept { return *this = std::move(s); }
     string &assign(size_t count, char c) { clear(); return append(count, c); }
     template <class I> requires(__cxx::input_iterator<I>)
@@ -154,6 +160,7 @@ public:
     template <class I> requires(own_iterator<I>)
     string &replace(I first, I last, string_view s) { return replace(size_t(first - p), size_t(last - first), s); }
     string &insert(size_t pos, string_view s) { return replace(pos, 0, s.data(), s.size()); }
+    string &insert(size_t pos, string_view s, size_t from, size_t len = npos) { return insert(pos, s.substr(from, len)); }
     string &insert(size_t pos, const char *s, size_t len) { return replace(pos, 0, s, len); }
     string &insert(size_t pos, size_t times, char c) { return replace(pos, 0, times, c); }
     template <class I> requires(own_iterator<I>)
@@ -172,6 +179,9 @@ public:
     size_t copy(char *to, size_t count, size_t pos = 0) const { return view().copy(to, count, pos); }
     int compare(string_view s) const noexcept { return view().compare(s); }
     int compare(size_t pos, size_t count, string_view s) const { return view().compare(pos, count, s); }
+    int compare(size_t pos, size_t count, const char *s, size_t len) const { return view().compare(pos, count, string_view(s, len)); }
+    int compare(size_t pos, size_t count, string_view s, size_t from, size_t len = npos) const
+    { return view().compare(pos, count, s.substr(from, len)); }
     bool starts_with(string_view s) const noexcept { return view().starts_with(s); }
     bool starts_with(char c) const noexcept { return view().starts_with(c); }
     bool ends_with(string_view s) const noexcept { return view().ends_with(s); }

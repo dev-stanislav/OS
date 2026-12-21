@@ -70,6 +70,9 @@ public:
         return r ? r : n < v.n ? -1 : n > v.n;
     }
     constexpr int compare(size_t pos, size_t count, string_view v) const { return substr(pos, count).compare(v); }
+    constexpr int compare(size_t pos, size_t count, const char *s, size_t len) const { return substr(pos, count).compare(string_view(s, len)); }
+    constexpr int compare(size_t pos, size_t count, string_view v, size_t from, size_t len = npos) const
+    { return substr(pos, count).compare(v.substr(from, len)); }
     constexpr bool starts_with(string_view v) const noexcept { return n >= v.n && string_view(p, v.n).compare(v) == 0; }
     constexpr bool starts_with(char c) const noexcept { return n && *p == c; }
     constexpr bool ends_with(string_view v) const noexcept { return n >= v.n && string_view(p + n - v.n, v.n).compare(v) == 0; }

@@ -136,6 +136,8 @@ static void test_string()
         case 27: a = std::to_string(double(int(rnd())) / 1000.0); break;
         case 28: std::sort(a.begin(), a.end()); break;
         case 29: a = std::move(a) + b; break;
+        case 31: a.assign(b, below(b.size() + 1), n); break;
+        case 32: a.insert(i, b, below(b.size() + 1), n); break;
         case 30: a = { 'x', 'y', char('a' + n) }; break;
         default: break;
         }
@@ -150,6 +152,7 @@ static void test_string()
         put(pos(a.find("ab"))), put(pos(a.rfind("ab"))), put(pos(a.find(""sv, i))), put(pos(v.find_last_not_of('a')));
         put(pos(v.find(w))), put(pos(v.rfind(w))), put(pos(v.find_first_of(w))), put(pos(v.find_last_of(w)));
         put(sign(a.compare(b))), put(sign(a.compare(i, n, b))), put(sign(v.compare(w)));
+        put(sign(a.compare(i, n, b, 0, 2))), put(sign(a.compare(i, 2, literal, 2)));
         put(int(a < b)), put(int(a == b)), put(int(a != "abc")), put(int("abc" < a)), put(int(v >= a)), put(int(w == v));
         put(int(a.starts_with(w))), put(int(a.ends_with(w))), put(int(a.starts_with('a'))), put(int(a.ends_with('a')));
         if (step % 5000 == 0) line(step);
@@ -589,7 +592,7 @@ static void test_runtime()
     auto wide = std::make_unique<Wide>();
     std::vector<Wide> many(3);
     put(int(uintptr_t(wide.get()) % 64)), put(int(uintptr_t(many.data()) % 64));
-    volatile size_t huge = size_t(-1) / 4;      // must fail without ending the program
+    volatile size_t huge = size_t(-1) / 8 * 7;     // must fail without ending the program
     char *p = new (std::nothrow) char[100];
     put(int(p != nullptr)), delete[] p;
     put(int(::operator new(huge, std::nothrow) == nullptr));
