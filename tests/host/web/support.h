@@ -4,6 +4,7 @@
 #include <memory>
 
 #include "html.h"
+#include "layout.h"
 #include "style.h"
 #include "test.h"
 
@@ -37,6 +38,30 @@ struct StyledDoc {
         }
         return *web::styleOf(e);
     }
+};
+
+// A styled document with its box tree laid out for a viewport.
+struct LaidOutDoc : StyledDoc {
+    web::LayoutHost host;
+    std::unique_ptr<web::LayoutTree> tree;
+
+    explicit LaidOutDoc(std::string_view html, float width = 800, float height = 600)
+        : StyledDoc(html, width, height) {
+        web::FontCache::setDirectory("assets/dist/Fonts");
+        tree = std::make_unique<web::LayoutTree>(engine.get(), &host);
+        tree->build();
+        tree->layout(width, height);
+    }
+    // "x y w h" of an element, rounded to two decimals.
+    std::string rect(std::string_view id) {
+        float x, y, w, h;
+        web::Element* e = byId(id);
+        if (!e || !tree->elementRect(e, &x, &y, &w, &h)) return "none";
+        char buf[96];
+        snprintf(buf, sizeof buf, "%g %g %g %g", round2(x), round2(y), round2(w), round2(h));
+        return buf;
+    }
+    static double round2(float v) { return double(long(v * 100 + (v < 0 ? -0.5 : 0.5))) / 100; }
 };
 
 // A minimal JSON reader for the stored reference data (objects, arrays,

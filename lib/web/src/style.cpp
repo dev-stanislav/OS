@@ -67,6 +67,8 @@ void copyProperty(PropId prop, ComputedStyle& to, const ComputedStyle& from) {
     case P_grid_row_start: grid(&GridStyle::rowStart); return;
     case P_grid_row_end: grid(&GridStyle::rowEnd); return;
     case P_z_index: to.zIndex = from.zIndex; to.zAuto = from.zAuto; return;
+    case P_font_size: to.fontSize = from.fontSize; to.fontSizeKeyword = from.fontSizeKeyword; return;
+    case P_font_family: to.fontFamily = from.fontFamily; to.monospaceGeneric = from.monospaceGeneric; return;
     case P_vertical_align:
         to.verticalAlign = from.verticalAlign;
         to.verticalAlignLength = from.verticalAlignLength;
@@ -551,16 +553,24 @@ void StyleEngine::applyDeclaration(ComputedStyle& s, const ComputedStyle* parent
     case P_color: s.color = d.color.current ? (parent ? parent->color : initial_.color) : d.color; break;
     case P_font_size:
         if (d.kind == Declaration::Keyword) {
+            s.fontSizeKeyword = 0;
             if (d.keyword == 20) s.fontSize = parentFont * 1.2f;
             else if (d.keyword == 21) s.fontSize = parentFont / 1.2f;
-            else s.fontSize = kFontSizes[std::min(7, std::max(0, d.keyword))];
+            else {
+                s.fontSizeKeyword = uint8_t(std::min(7, std::max(0, d.keyword)) + 1);
+                s.fontSize = kFontSizes[s.fontSizeKeyword - 1];
+            }
         } else {
+            s.fontSizeKeyword = 0;
             Length l = computeLength(d, s, parentFont);
             s.fontSize = std::max(0.f, resolve(l, parentFont));
         }
         s.fontSize = std::min(s.fontSize, 10000.f);
         break;
-    case P_font_family: s.fontFamily = FontFamily(d.keyword); break;
+    case P_font_family:
+        s.fontFamily = FontFamily(d.keyword & 1);
+        s.monospaceGeneric = (d.keyword & 2) != 0;
+        break;
     case P_font_weight:
         if (d.kind == Declaration::Number) s.fontWeight = uint16_t(d.number);
         else {
@@ -759,6 +769,8 @@ void StyleEngine::cascade(ComputedStyle& s, const ComputedStyle* parent,
             if (flags & PF_LAYOUT) s.layoutHash = mix(s.layoutHash, id);
             else s.paintHash = mix(s.paintHash, id);
         }
+        if (pass == 1 && s.fontSizeKeyword)
+            s.fontSize = kFontSizes[s.fontSizeKeyword - 1] * (s.monospaceGeneric ? 13.f / 16 : 1.f);
     }
 }
 

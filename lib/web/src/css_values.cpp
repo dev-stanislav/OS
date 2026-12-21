@@ -1640,7 +1640,8 @@ struct ValueParser {
             "montserrat", "poppins", "raleway", "pt sans", "pt serif", "fira sans", "cantarell",
             "oxygen", "droid sans", "arial black", "century gothic", "optima", "charter",
         };
-        for (const auto& v : splitCommas(all)) {
+        auto families = splitCommas(all);
+        for (const auto& v : families) {
             if (v.empty()) return false;
             std::string name;
             if (v.size() == 1 && v[0].type() == CssToken::String) {
@@ -1653,8 +1654,9 @@ struct ValueParser {
                 }
             }
             name = lowerAscii(collapseSpace(name));
+            bool generic = families.size() == 1 && name == "monospace" && v[0].type() == CssToken::Ident;
             for (const char* m : kMono)
-                if (name == m) { keyword(P_font_family, int(FontFamily::Mono)); return true; }
+                if (name == m) { keyword(P_font_family, int(FontFamily::Mono) | (generic ? 2 : 0)); return true; }
             for (const char* s : kSans)
                 if (name == s) { keyword(P_font_family, int(FontFamily::Sans)); return true; }
             // An unknown family is not installed: the next one is tried.
