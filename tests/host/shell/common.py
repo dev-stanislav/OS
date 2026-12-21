@@ -42,7 +42,7 @@ class Terminal:
     """A program on a pseudo terminal, used like a person would."""
 
     def __init__(self, suite, argv, cwd=None, env=None, size=(24, 80)):
-        environment = dict(suite.env, TERM="xterm", **(env or {}))
+        environment = dict(suite.env, **dict({"TERM": "xterm"}, **(env or {})))
         self.output = self.seen = b""
         self.status = None
         self.pid, self.fd = pty.fork()
