@@ -158,7 +158,7 @@ static int fb_mmap(struct file *f, struct vmspace *vm, vaddr_t *addr, size_t len
     return vm_map_phys(vm, addr, len, prot, flags, fb->phys + offset, cache);
 }
 
-static const struct file_ops fb_fops = {
+const struct file_ops fb_file_ops = {
     .open = fb_open,
     .release = fb_release,
     .ioctl = fb_ioctl,
@@ -176,7 +176,7 @@ int fb_register(struct fb_device *fb)
           fb->info.bpp, (unsigned long long)fb->info.map_size / 1024);
     int error = 0;
     mutex_lock(&lock);
-    if (!primary) error = devfs_register("fb0", 0660, &fb_fops, NULL);
+    if (!primary) error = devfs_register("fb0", 0660, &fb_file_ops, NULL);
     /* Never pull the display away from a running client. */
     if (!error && !owner && (!primary || fb->priority > primary->priority)) {
         primary = fb;
