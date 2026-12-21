@@ -436,3 +436,38 @@ TEST(sample_window_scales)
         picture(w, i ? "contrast-dark" : "contrast-light");
     }
 }
+TEST(toolbar_window)
+{
+    for (bool dark : {false, true}) {
+        ui::begin({.dark = dark});
+        auto* w = window({760, 460}, WindowStyle::Unified);
+        w->setTitle("Projects");
+        w->setSidebarWidth(184);
+        auto* back = w->toolbarLeft()->add<Button>("symbols/chevron-left", "Back", nullptr);
+        w->toolbarLeft()->add<Button>("symbols/chevron-right", "Forward", nullptr)->setEnabled(false);
+        w->toolbarRight()->add<SegmentedControl>(std::vector<SegmentedControl::Segment>{{"", "symbols/view-icons", "Icons"}, {"", "symbols/view-list", "List"}}, 1);
+        auto* search = w->toolbarRight()->add<TextField>("", "Search");
+        search->toolbar = true;
+        search->icon = "symbols/search";
+        search->layout.width = 180;
+        w->setContentView(sampleContent());
+        w->show();
+        ui::advance(0);
+        CHECK(back->frameInWindow().x > 80);
+        ui::moveTo(w, back->frameInWindow().center());
+        ui::advance(200);
+        picture(w, dark ? "toolbar-dark" : "toolbar-light");
+        auto box = std::make_unique<VStack>(10.0f, Insets(16));
+        box->add<Label>("Popover", theme().bodyStrong);
+        box->add<Checkbox>("Show hidden files", true);
+        Window* p = Popover::show(back, std::move(box));
+        picture(p, dark ? "popover-dark" : "popover-light");
+        // The bar moves the window; its controls do not.
+        ui::key("Escape");
+        // Too narrow for everything: nothing overlaps the window buttons.
+        w->d->setSize({420, 300});
+        ui::advance(0);
+        picture(w, dark ? "toolbar-narrow-dark" : "toolbar-narrow-light");
+        CHECK(back->frameInWindow().x > 80);
+    }
+}
