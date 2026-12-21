@@ -97,11 +97,12 @@ static bool huff_build(struct huff *h, const uint8_t counts[16], const uint8_t *
     k = 0;
     for (int len = 1; len <= 16; len++) {
         h->delta[len] = k - (int)code;
-        for (; k < n && sizes[k] == len; k++, code++)
+        for (; k < n && sizes[k] == len; k++, code++) {
+            if (code >= 1u << len) return false;        /* more codes than fit */
             if (len <= 9)
                 for (unsigned f = code << (9 - len), e = f + (1u << (9 - len)); f < e; f++)
                     h->fast_len[f] = (uint8_t)len, h->fast_sym[f] = values[k];
-        if (code > 1u << len) return false;             /* more codes than fit */
+        }
         h->maxcode[len] = code << (16 - len);
         code <<= 1;
     }
