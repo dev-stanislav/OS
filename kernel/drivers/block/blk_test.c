@@ -319,3 +319,157 @@ KTEST(blk_ramdisk)
     KEXPECT_EQ(blk_pwrite(rd, buf, 1, 0), -EROFS);
     kfree(buf);
 }
+
+/* --- Removal ---------------------------------------------------------------- */
+#define STICK_BYTES (256 * 1024)
+static struct {
+    unsigned calls, running, released;
+    unsigned late;                      /* in the driver after blk_unregister() */
+    bool hang;                          /* requests end only with the device */
+    bool pulled, returned;
+} stick;
+static u8 *stick_data;
+static int stick_io(struct block_device *bd, u64 lba, u32 count, void *buf, bool write)
+{
+    stick.calls++;
+    if (stick.returned) stick.late++;
+    if (stick.pulled) return -EIO;
+    stick.running++;
+    while (stick.hang && !bd->gone) thread_sleep_ns(NSEC_PER_MSEC);
+    thread_sleep_ns(5 * NSEC_PER_MSEC);
+    stick.running--;
+    if (write) memcpy(stick_data + lba * 512, buf, count * 512);
+    else memcpy(buf, stick_data + lba * 512, count * 512);
+    return 0;
+}
+static int stick_read(struct block_device *bd, u64 lba, u32 count, void *buf)
+{
+    return stick_io(bd, lba, count, buf, false);
+}
+static int stick_write(struct block_device *bd, u64 lba, u32 count, const void *buf)
+{
+    return stick_io(bd, lba, count, (void *)buf, true);
+}
+static const struct block_ops stick_ops = {.read = stick_read, .write = stick_write};
+static void stick_release(struct block_device *bd)
+{
+    stick.released++;
+    kfree(bd);
+}
+static struct block_device *plug_stick(void)
+{
+    struct block_device *bd = kzalloc(sizeof(*bd));
+    if (!stick_data) stick_data = vmalloc(STICK_BYTES);
+    if (!bd || !stick_data) return NULL;
+    memset(&stick, 0, sizeof(stick));
+    memset(stick_data, 0, STICK_BYTES);
+    /* two partitions: 8 to 135, 136 to 511 */
+    static const u8 table[] = {0, 0, 0, 0, 0x0c, 0, 0, 0, 8, 0, 0, 0, 128, 0, 0, 0,
+                               0, 0, 0, 0, 0x7f, 0, 0, 0, 136, 0, 0, 0, 0x78, 1, 0, 0};
+    memcpy(stick_data + 446, table, sizeof(table));
+    stick_data[510] = 0x55, stick_data[511] = 0xaa;
+    blk_alloc_name("rm", bd->name, sizeof(bd->name));
+    bd->driver = "test";
+    bd->sector_size = 512;
+    bd->sectors = STICK_BYTES / 512;
+    bd->flags = BLK_REMOVABLE;
+    bd->ops = &stick_ops;
+    bd->release = stick_release;
+    return blk_register(bd) ? NULL : bd;
+}
+static void unplug_stick(struct block_device *bd)
+{
+    blk_unregister(bd);
+    stick.returned = true;
+    stick.late += stick.running;
+}
+static bool stick_released(void)       /* soon enough, if ever */
+{
+    for (int i = 0; i < 100 && !stick.released; i++) thread_sleep_ns(100 * NSEC_PER_MSEC);
+    return stick.released == 1 && !stick.late;
+}
+static struct { struct block_device *bd; int result[4]; unsigned started, done; } readers;
+static void stick_reader(void *arg)
+{
+    int i = (int)(uintptr_t)arg;
+    u8 *buf = kmalloc(512);
+    readers.started++;
+    readers.result[i] = blk_read(readers.bd, (u64)i, 1, buf);
+    kfree(buf);
+    readers.done++;
+}
+
+KTEST(blk_removal)
+{
+    struct block_device *bd = plug_stick();
+    KEXPECT(bd && !strcmp(bd->name, "rma") && blk_find("rma1") && blk_find("rma2"));
+    KEXPECT(blk_find("rma1")->flags & BLK_REMOVABLE);
+    /* Nobody uses it: gone after a moment, the name is free at once. */
+    unplug_stick(bd);
+    KEXPECT(!blk_find("rma") && !blk_find("rma1") && !blk_find("rma2") && !stick.released);
+    char name[16];
+    blk_alloc_name("rm", name, sizeof(name));
+    KEXPECT(!strcmp(name, "rma"));
+    KEXPECT(stick_released());
+}
+KTEST(blk_removal_during_requests)
+{
+    struct block_device *bd = plug_stick();
+    KEXPECT(bd != NULL);
+    readers.bd = blk_find("rma2");
+    readers.started = readers.done = stick.calls = 0;
+    stick.hang = true;
+    for (uintptr_t i = 0; i < 4; i++) kthread_create("reader", stick_reader, (void *)i);
+    /* One is in the driver then, three wait for it. */
+    while (readers.started < 4 || !stick.running) thread_sleep_ns(NSEC_PER_MSEC);
+    unplug_stick(bd);
+    while (readers.done < 4) thread_sleep_ns(NSEC_PER_MSEC);
+    unsigned good = 0;
+    for (int i = 0; i < 4; i++) {
+        good += !readers.result[i];
+        KEXPECT(!readers.result[i] || readers.result[i] == -EIO);
+    }
+    KEXPECT(good == 1 && stick.calls == 1);
+    KEXPECT(stick_released());
+}
+KTEST(blk_removal_in_use)
+{
+    struct block_device *bd = plug_stick();
+    KEXPECT(bd != NULL);
+    struct block_device *p1 = blk_find("rma1"), *p2 = blk_find("rma2");
+    p1->open_count++;                   /* a mount */
+    struct buf *held = bread(p2, 3), *dirty = bread(p2, 4);
+    KEXPECT(!IS_ERR(held) && !IS_ERR(dirty));
+    dirty->data[0] = 1;
+    bdirty(dirty);
+    brelse(dirty);
+    bdirty(held);
+    u64 bytes = bcache_bytes();
+    stick.pulled = true;
+    unplug_stick(bd);
+    KEXPECT_EQ(bytes - bcache_bytes(), BLOCK_SIZE);
+    char name[16];
+    blk_alloc_name("rm", name, sizeof(name));
+    KEXPECT(!strcmp(name, "rmb"));      /* rma is still mounted */
+    /* Everything fails without asking the driver. */
+    u8 *buf = kmalloc(512);
+    KEXPECT_EQ(blk_read(p1, 0, 1, buf), -EIO);
+    KEXPECT_EQ(blk_write(bd, 0, 1, buf), -EIO);
+    KEXPECT_EQ(blk_flush(p1), -EIO);
+    KEXPECT_EQ(blk_pread(p1, buf, 512, 0), -EIO);
+    KEXPECT_EQ(blk_pwrite(p1, buf, 512, 0), -EIO);
+    KEXPECT_EQ(PTR_ERR(bread(p2, 3)), -EIO);
+    KEXPECT_EQ(PTR_ERR(bget(p2, 9)), -EIO);
+    KEXPECT_EQ(bsync(p1), -EIO);
+    KEXPECT_EQ(bwrite(held), -EIO);
+    KEXPECT(blk_next(p1) == NULL);
+    kfree(buf);
+    thread_sleep_ns(5 * NSEC_PER_SEC);
+    KEXPECT_EQ(stick.released, 0);
+    p1->open_count--;                   /* unmounted */
+    thread_sleep_ns(1500 * NSEC_PER_MSEC);
+    KEXPECT_EQ(stick.released, 0);      /* there is still a buffer */
+    brelse(held);
+    KEXPECT(stick_released());
+    KEXPECT_EQ(bytes - bcache_bytes(), 2 * BLOCK_SIZE);
+}

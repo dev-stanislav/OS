@@ -5,6 +5,7 @@
 #include <kernel/ktest.h>
 #include <kernel/log.h>
 #include <kernel/mm.h>
+#include <kernel/sched.h>
 #include <kernel/string.h>
 #include <kernel/sysinfo.h>
 #include <kernel/vfs.h>
@@ -104,6 +105,51 @@ KTEST(blk_devfs_nodes)
     KEXPECT_EQ(p.f.ops->fsync(&p.f), 0);
     KEXPECT(!memcmp(image + 64 * 512 + 5, "world", 5));
     p.f.ops->release(&p.f);
+}
+
+static unsigned released;
+static void on_release(struct block_device *bd) { released++; }
+static int no_io(struct block_device *bd, u64 lba, u32 count, void *buf)
+{
+    memset(buf, 0, count * 512);
+    return 0;
+}
+static int no_write(struct block_device *bd, u64 lba, u32 count, const void *buf) { return 0; }
+KTEST(blk_devfs_removal)
+{
+    static const struct block_ops ops = {.read = no_io, .write = no_write};
+    static struct block_device bd = {.name = "rmd", .driver = "test", .sector_size = 512,
+                                     .sectors = 1000, .ops = &ops, .release = on_release};
+    KEXPECT_EQ(blk_register(&bd), 0);
+    struct node stale = *find("rmd");
+    struct opened r, w;
+    char text[8];
+    u64 pos = 0;
+    KEXPECT_EQ(dev_open("rmd", O_RDONLY, &r), 0);
+    KEXPECT_EQ(dev_open("rmd", O_RDWR, &w), 0);
+    KEXPECT_EQ(w.f.ops->write(&w.f, "hello", 5, &pos), 5);
+    blk_unregister(&bd);
+    KEXPECT_EQ(dev_open("rmd", O_RDONLY, &(struct opened){}), -ENOENT);
+    pos = 0;
+    KEXPECT_EQ(r.f.ops->read(&r.f, text, 5, &pos), -EIO);
+    KEXPECT_EQ(w.f.ops->write(&w.f, text, 5, &pos), -EIO);
+    KEXPECT_EQ(w.f.ops->fsync(&w.f), -EIO);
+    KEXPECT_EQ(pos, 0);
+    char name[16];
+    blk_alloc_name("rm", name, sizeof(name));
+    KEXPECT(!strcmp(name, "rma"));
+    thread_sleep_ns(10 * NSEC_PER_SEC);
+    KEXPECT_EQ(released, 0);
+    r.f.ops->release(&r.f);
+    thread_sleep_ns(2 * NSEC_PER_SEC);
+    KEXPECT_EQ(released, 0);
+    w.f.ops->release(&w.f);
+    thread_sleep_ns(2 * NSEC_PER_SEC);
+    KEXPECT_EQ(released, 1);
+    /* Somebody kept the node itself, for example in a bind mount. */
+    memset(&r, 0, sizeof(r));
+    r.vn.dev_priv = stale.priv;
+    KEXPECT_EQ(stale.fops->open(&r.vn, &r.f), -ENXIO);
 }
 
 KTEST(blk_sysinfo)

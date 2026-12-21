@@ -38,14 +38,27 @@ struct block_device {
     struct mutex lock;          /* serialises requests */
     struct mutex wb_lock;       /* one write-back batch at a time */
     struct list_node node;
+    /* For devices that can go away; see blk_unregister(). */
+    void (*release)(struct block_device *bd);           /* may be NULL */
+    bool gone;                  /* every request fails */
+    u64 removed_ns;             /* when it left the list of devices; 0 = it is there */
+    u32 users;                  /* disks: open files and requests, partitions' too */
 };
 
 /* Registers the device, creates /dev/<name>, scans MBR/GPT partitions.
  * The structure must stay allocated. */
 int blk_register(struct block_device *bd);
+/* A registered disk is gone, perhaps in the middle of being used.  All requests
+ * for it and its partitions fail from now on, the names disappear and what the
+ * cache could not write any more is lost.  Afterwards the driver is not called
+ * again, except once for bd->release(bd): from a kernel thread, when no mount,
+ * open file or cached block refers to the disk.  Then its memory may be freed. */
+void blk_unregister(struct block_device *bd);
 /* "hd" -> "hda", "hdb", ... */
 void blk_alloc_name(const char *prefix, char *out, size_t size);
 int blk_rescan(struct block_device *bd);        /* re-read partition table */
+/* What these return stays valid for some seconds even if the device is removed
+ * at once.  Whoever keeps it longer has to be counted in open_count. */
 struct block_device *blk_find(const char *name);        /* "hda1", "/dev/hda1" */
 struct block_device *blk_next(struct block_device *prev);       /* NULL = first*/
 

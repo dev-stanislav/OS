@@ -7,14 +7,24 @@
 #include <kernel/mm.h>
 #include <kernel/string.h>
 #include <kernel/sysinfo.h>
+#include <kernel/time.h>
 #include <kernel/vfs.h>
 
 static list_t devices = LIST_INIT(devices);
 /* Partitions that disappeared in a rescan.  Open descriptors may still point
  * to them, so they are kept (with zero sectors) and recycled by name. */
 static list_t retired = LIST_INIT(retired);
+/* Unregistered disks and their partitions, until nobody uses them. */
+static list_t removed = LIST_INIT(removed);
+#define REMOVAL_GRACE (3 * NSEC_PER_SEC)        /* for users of blk_find() */
 /* Held while the list changes and while somebody walks it across I/O. */
 struct mutex blk_list_lock = MUTEX_INIT(blk_list_lock);
+
+static struct block_device *disk_of(struct block_device *bd)
+{
+    while (bd->parent) bd = bd->parent;
+    return bd;
+}
 
 /* --- Requests ------------------------------------------------------------- */
 static int submit(struct block_device *bd, u64 lba, u32 count, void *buf, bool write)
@@ -34,8 +44,13 @@ static int submit(struct block_device *bd, u64 lba, u32 count, void *buf, bool w
     u8 *p = buf;
     u32 left = count, limit = dev->max_sectors ? dev->max_sectors : count;
     int error = 0;
+    dev->users++;
     mutex_lock(&dev->lock);
     while (left && !error) {
+        if (dev->gone) {                /* while waiting for the lock, for example */
+            error = -EIO;
+            break;
+        }
         u32 n = MIN(left, limit);
         error = write ? dev->ops->write(dev, lba, n, p) : dev->ops->read(dev, lba, n, p);
         lba += n;
@@ -49,6 +64,7 @@ static int submit(struct block_device *bd, u64 lba, u32 count, void *buf, bool w
         else if (write) d->write_ops++, d->write_sectors += count;
         else d->read_ops++, d->read_sectors += count;
     }
+    dev->users--;
     return error;
 }
 int blk_read(struct block_device *bd, u64 lba, u32 count, void *buf)
@@ -61,18 +77,22 @@ int blk_write(struct block_device *bd, u64 lba, u32 count, const void *buf)
 }
 int blk_flush(struct block_device *bd)
 {
-    while (bd->parent) bd = bd->parent;
+    bd = disk_of(bd);
+    if (bd->gone) return -EIO;
     if (!bd->ops->flush || (bd->flags & BLK_READONLY)) return 0;
+    bd->users++;
     mutex_lock(&bd->lock);
-    int error = bd->ops->flush(bd);
+    int error = bd->gone ? -EIO : bd->ops->flush(bd);
     mutex_unlock(&bd->lock);
     if (error) bd->errors++;
+    bd->users--;
     return error;
 }
 
 /* --- Names ---------------------------------------------------------------- */
 struct block_device *blk_next(struct block_device *prev)
 {
+    if (prev && prev->removed_ns) return NULL;  /* nobody knows what came next */
     struct list_node *next = prev ? prev->node.next : devices.next;
     return next == &devices ? NULL : list_entry(next, struct block_device, node);
 }
@@ -84,12 +104,30 @@ struct block_device *blk_find(const char *name)
         if (!strcmp(bd->name, name)) return bd;
     return NULL;
 }
+static bool disk_in_use(const struct block_device *disk)       /* a removed one */
+{
+    struct block_device *part;
+    if (disk->users || disk->open_count) return true;
+    list_for_each(part, &removed, node)
+        if (part->parent == disk && part->open_count) return true;
+    return false;
+}
+static bool name_taken(const char *name)
+{
+    struct block_device *bd;
+    if (blk_find(name)) return true;
+    /* Pulled out while it is mounted: another disk of that name would only
+     * cause confusion. */
+    list_for_each(bd, &removed, node)
+        if (!bd->parent && !strcmp(bd->name, name) && disk_in_use(bd)) return true;
+    return false;
+}
 void blk_alloc_name(const char *prefix, char *out, size_t size)
 {
     for (u32 i = 0; i < 26 * 27; i++) {
         if (i < 26) snprintf(out, size, "%s%c", prefix, 'a' + i);
         else snprintf(out, size, "%s%c%c", prefix, 'a' + i / 26 - 1, 'a' + i % 26);
-        if (!blk_find(out)) return;
+        if (!name_taken(out)) return;
     }
 }
 
@@ -124,11 +162,14 @@ static int sync_views(struct block_device *bd)
 }
 static int blkdev_open(struct vnode *vn, struct file *f)
 {
-    struct block_device *bd = vn->dev_priv;
+    struct block_device *bd = vn->dev_priv, *d = NULL;
     bool write = (f->flags & O_ACCMODE) != O_RDONLY;
-    if (!bd->sectors) return -ENXIO;
+    /* Something may have kept the node of a disk that is long gone. */
+    while ((d = blk_next(d)) && d != bd) {}
+    if (!d || !bd->sectors) return -ENXIO;
     if (write && (bd->flags & BLK_READONLY)) return -EROFS;
     f->priv = bd;
+    disk_of(bd)->users++;
     vn->size = bd->sectors << SECTOR_SHIFT;
     mutex_lock(&blk_list_lock);
     sync_views(bd);
@@ -153,12 +194,14 @@ static int blkdev_fsync(struct file *f) { return bsync(f->priv); }
 static void blkdev_release(struct file *f)
 {
     struct block_device *bd = f->priv;
-    if (!bd || (f->flags & O_ACCMODE) == O_RDONLY) return;
-    mutex_lock(&blk_list_lock);
-    if (sync_views(bd)) kwarn("%s: writing back failed", bd->name);
-    /* An installer may just have written a new partition table. */
-    if (!bd->parent && bd->sectors) rescan(bd);
-    mutex_unlock(&blk_list_lock);
+    if ((f->flags & O_ACCMODE) != O_RDONLY) {
+        mutex_lock(&blk_list_lock);
+        if (sync_views(bd)) kwarn("%s: writing back failed", bd->name);
+        /* An installer may just have written a new partition table. */
+        if (!bd->parent && bd->sectors) rescan(bd);
+        mutex_unlock(&blk_list_lock);
+    }
+    disk_of(bd)->users--;
 }
 static const struct file_ops blkdev_ops = {
     .open = blkdev_open,
@@ -266,6 +309,70 @@ int blk_rescan(struct block_device *bd)
     int error = rescan(bd);
     mutex_unlock(&blk_list_lock);
     return error;
+}
+
+/* --- Removal ---------------------------------------------------------------- */
+static void retire_partitions(struct block_device *disk, list_t *list)
+{
+    struct block_device *d, *tmp;
+    list_for_each_safe(d, tmp, list, node) {
+        if (d != disk && d->parent != disk) continue;
+        if (list == &devices) devfs_unregister(d->name);
+        list_remove(&d->node);
+        list_push_back(&removed, &d->node);
+        d->gone = true;
+        d->sectors = 0;
+        d->removed_ns = ktime_ns();
+    }
+}
+void blk_unregister(struct block_device *bd)
+{
+    /* First, so that whoever holds the lock and works on this disk gives up. */
+    bd->gone = true;
+    bd->sectors = 0;
+    mutex_lock(&blk_list_lock);
+    retire_partitions(bd, &devices);
+    retire_partitions(bd, &retired);
+    mutex_lock(&bd->lock);              /* the driver finishes its last request */
+    mutex_unlock(&bd->lock);
+    struct block_device *d;
+    u32 lost = 0;
+    list_for_each(d, &removed, node)
+        if (d == bd || d->parent == bd) bcache_forget(d, &lost);
+    mutex_unlock(&blk_list_lock);
+    if (lost) kwarn("%s: removed before %u KiB were written", bd->name, lost * (BLOCK_SIZE / 1024));
+}
+/* Takes a disk that nobody uses off the list, or returns NULL. */
+static struct block_device *take_unused(void)
+{
+    struct block_device *disk, *d, *tmp;
+    list_for_each(disk, &removed, node) {
+        if (disk->parent || ktime_ns() - disk->removed_ns < REMOVAL_GRACE) continue;
+        if (disk_in_use(disk)) continue;
+        u32 used = 0, lost = 0;
+        list_for_each(d, &removed, node)
+            if (d == disk || d->parent == disk) used += bcache_forget(d, &lost);
+        if (used) continue;
+        list_for_each_safe(d, tmp, &removed, node) {
+            if (d->parent != disk) continue;
+            list_remove(&d->node);
+            kfree(d);
+        }
+        list_remove(&disk->node);
+        return disk;
+    }
+    return NULL;
+}
+void blk_reap(void)
+{
+    struct block_device *disk;
+    while (!list_empty(&removed)) {
+        mutex_lock(&blk_list_lock);
+        disk = take_unused();
+        mutex_unlock(&blk_list_lock);
+        if (!disk) break;
+        if (disk->release) disk->release(disk);
+    }
 }
 
 /* --- sysinfo(SYSINFO_BLOCKDEVS) ------------------------------------------------ */

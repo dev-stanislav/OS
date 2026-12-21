@@ -12,6 +12,11 @@ int blk_init(void);
 void bcache_start(void);        /* idempotent; called by blk_register() */
 /* -EIO when the device refuses writes and dirty data piles up. */
 int bcache_throttle(struct block_device *bd);
+/* Drops all buffers that nobody holds.  Returns how many are left and adds the
+ * number of those that were never written to *lost. */
+u32 bcache_forget(struct block_device *bd, u32 *lost);
+/* Gives removed devices back that nobody uses any more; called now and then. */
+void blk_reap(void);
 
 /* One entry of a partition table. */
 struct part_entry {
