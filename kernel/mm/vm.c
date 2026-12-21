@@ -610,3 +610,25 @@ int vm_fault(struct vmspace *vm, vaddr_t addr, u32 access)
     mutex_unlock(&vm->lock);
     return error;
 }
+
+int vm_write(struct vmspace *vm, vaddr_t addr, const void *src, size_t n)
+{
+    int error = 0;
+    if (addr < USER_START || addr >= USER_END || n > USER_END - addr) return -EFAULT;
+    mutex_lock(&vm->lock);
+    while (n && !error) {
+        vaddr_t va = ALIGN_DOWN(addr, PAGE_SIZE);
+        size_t part = MIN(n, PAGE_SIZE - (addr - va));
+        struct vm_area *area = area_find(vm, addr);
+        if (area && (area->flags & VMA_PHYS)) error = -EFAULT;  /* no struct page */
+        else error = fault_locked(vm, addr, VM_ACCESS_WRITE);
+        if (error) break;
+        pte_t *pte = pt_walk(&vm->arch, va, false);
+        memcpy((char *)phys_to_virt(*pte & PTE_ADDR) + (addr - va), src, part);
+        src = (const char *)src + part;
+        addr += part;
+        n -= part;
+    }
+    mutex_unlock(&vm->lock);
+    return error;
+}

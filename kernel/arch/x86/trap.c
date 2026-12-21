@@ -162,6 +162,9 @@ static void syscall(struct trapframe *tf)
     current->in_syscall = true;
     irq_enable();
     if (nr < MINIOS_SYSCALL_MAX && syscall_table[nr]) {
+        /* The vector/error slots are free in a system call frame: remember
+         * the number, signal_deliver() needs it to restart the call. */
+        tf->error = nr + 1;
 #ifdef __x86_64__
         result = syscall_table[nr](tf->rdi, tf->rsi, tf->rdx, tf->r10, tf->r8, tf->r9);
 #else
