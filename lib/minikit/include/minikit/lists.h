@@ -13,15 +13,21 @@ namespace mk {
 
 enum class Selection { None, Single, Multiple };
 
+struct CollectionInput;                                 // shared behaviour, private
+
 class Collection : public View {
 public:
+    Collection();
     Selection selectionMode = Selection::Single;
     const std::set<int>& selected() const { return selected_; }
     int current() const { return current_; }            // focused item or -1
+    // These call onSelect when the selection changes, like the mouse does.
     void select(int index, bool extend = false, bool toggle = false);
     void setSelection(std::set<int> items);
     void clearSelection();
-    virtual void reload() = 0;                          // data changed
+    // Data changed: call it after every change of the number of items.  Items
+    // that no longer exist leave the selection without a call of onSelect.
+    virtual void reload() = 0;
     virtual void scrollToItem(int index) = 0;
     virtual int itemAt(Point p) const = 0;              // -1 = background
     virtual Rect itemRect(int index) const = 0;         // in the view
@@ -41,10 +47,17 @@ public:
     // Replace the item's text by a field; done(false, ...) when cancelled.
     void editItem(int index, const std::string& text, bool selectStem,
                   std::function<void(bool ok, const std::string&)> done);
+    bool editing() const { return editor_ != nullptr; }
 protected:
+    friend struct CollectionInput;
     virtual Rect editRect(int index) const { return itemRect(index); }
+    void placeEditor();                                 // call from arrange() and after scrolling
     std::set<int> selected_;
     int current_ = -1, anchor_ = -1, dropTarget_ = -2, hot_ = -1;
+private:
+    void apply(std::set<int> items);
+    TextField* editor_ = nullptr;
+    int editIndex_ = -1;
 };
 
 struct ListItem {
@@ -65,7 +78,7 @@ public:
     float iconSize = 18;
     bool sidebar = false;                               // sidebar look (no background)
     bool separators = false, alternate = false;
-    // Custom rows: set both.
+    // Custom rows: set both.  Background, hover and selection are already drawn.
     std::function<int()> count;
     std::function<void(Painter&, int index, Rect r, bool selected, bool focused)> drawRow;
     void reload() override;
@@ -76,6 +89,8 @@ public:
     Size measure(Size available) override;
     void arrange() override;
     void paint(Painter& p) override;
+    void paintOver(Painter& p) override;
+    bool interceptsAt(Point p) const override;
     bool mouseDown(const MouseEvent& e) override;
     void mouseDrag(const MouseEvent& e) override;
     void mouseUp(const MouseEvent& e) override;
@@ -87,6 +102,8 @@ public:
     int dragOver(const DragEvent& e) override;
     void dragLeave() override;
     int dropped(const DragEvent& e) override;
+protected:
+    Rect editRect(int index) const override;
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
@@ -128,6 +145,8 @@ public:
     Size measure(Size available) override;
     void arrange() override;
     void paint(Painter& p) override;
+    void paintOver(Painter& p) override;
+    bool interceptsAt(Point p) const override;
     bool mouseDown(const MouseEvent& e) override;
     void mouseDrag(const MouseEvent& e) override;
     void mouseUp(const MouseEvent& e) override;
@@ -160,8 +179,9 @@ public:
     };
     std::function<int()> count;
     std::function<Item(int index)> item;
-    float iconSize = 64;
-    Size cell{104, 104};
+    float iconSize = 64;                                // the picture has a margin of 1/16 in it
+    Size cell{104, 104};                                // smallest; columns share the width
+    std::function<std::string(int index)> info;         // optional caption below the name
     bool lightText = false;                             // on dark backdrops
     void reload() override;
     void scrollToItem(int index) override;
@@ -171,6 +191,8 @@ public:
     Size measure(Size available) override;
     void arrange() override;
     void paint(Painter& p) override;
+    void paintOver(Painter& p) override;
+    bool interceptsAt(Point p) const override;
     bool mouseDown(const MouseEvent& e) override;
     void mouseDrag(const MouseEvent& e) override;
     void mouseUp(const MouseEvent& e) override;

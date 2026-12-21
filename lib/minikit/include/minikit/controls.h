@@ -9,6 +9,7 @@ namespace mk {
 
 class Label : public View {
 public:
+    // Fonts and colours taken from theme() follow it when the theme changes.
     explicit Label(std::string text = "", Font font = theme().body, Color color = 0);
     void setText(std::string text);
     const std::string& text() const { return text_; }
@@ -17,14 +18,29 @@ public:
     TextAlign align = TextAlign::Left;
     bool wrap = false, middleEllipsis = false, secondary = false;
     int maxLines = 0;
-    bool selectable = false;                    // allows copying the text
+    bool selectable = false;                    // text can be selected with the mouse and copied
     Size measure(Size available) override;
     void paint(Painter& p) override;
     std::string accessibleText() const override { return text_; }
+    bool mouseDown(const MouseEvent& e) override;
+    void mouseDrag(const MouseEvent& e) override;
+    bool keyDown(const KeyEvent& e) override;
+    bool contextMenuAt(Point p) override;
+    void focusChanged(bool focused) override;
+    Cursor cursorAt(Point) override { return selectable ? Cursor::Text : cursor; }
+    void themeChanged() override;
 private:
+    bool boxed() const { return wrap || text_.find('\n') != std::string::npos; }
+    std::vector<gfx_text_line> lines() const;
+    float lineX(float width) const;
+    int offsetAt(Point p) const;
+    void copy() const;
     std::string text_;
     Font font_;
     Color color_;
+    Color Theme::*role_ = nullptr;              // where color_ came from
+    float fontScale_;
+    int caret_ = 0, anchor_ = 0, clicks_ = 0, wordStart_ = 0, wordEnd_ = 0;
 };
 
 enum class ButtonStyle {
@@ -46,7 +62,7 @@ public:
     ButtonStyle style;
     bool toggled = false;                       // drawn as active (toolbar toggles)
     bool small = false;
-    float iconSize = 18;
+    float iconSize = 16;
     void click();                               // as if the user pressed it
     Size measure(Size available) override;
     void paint(Painter& p) override;
@@ -60,7 +76,7 @@ public:
 protected:
     std::string title_;
     Icon icon_;
-    bool pressed_ = false;
+    bool pressed_ = false, inside_ = false;     // held down; pointer still over it
 };
 
 class Checkbox : public View {
@@ -74,8 +90,12 @@ public:
     void paint(Painter& p) override;
     bool mouseDown(const MouseEvent& e) override;
     void mouseUp(const MouseEvent& e) override;
+    void mouseEnter() override { invalidate(); }
+    void mouseLeave() override { invalidate(); }
     bool keyDown(const KeyEvent& e) override;
+    std::string accessibleText() const override { return title_.empty() ? name : title_; }
 private:
+    void toggle();
     std::string title_;
     bool checked_, pressed_ = false;
 };
@@ -83,15 +103,19 @@ class RadioGroup : public View {                // vertical list of choices
 public:
     RadioGroup(std::vector<std::string> options, int selected = 0, std::function<void(int)> changed = {});
     int selected() const { return selected_; }
-    void select(int index);
+    void select(int index);                     // does not call onChange
     std::function<void(int)> onChange;
     Size measure(Size available) override;
     void paint(Painter& p) override;
     bool mouseDown(const MouseEvent& e) override;
+    void mouseMove(const MouseEvent& e) override;
+    void mouseLeave() override;
     bool keyDown(const KeyEvent& e) override;
 private:
+    void choose(int index);
+    float rowHeight() const;
     std::vector<std::string> options_;
-    int selected_;
+    int selected_, hot_ = -1;
 };
 class Switch : public View {
 public:
@@ -103,8 +127,11 @@ public:
     void paint(Painter& p) override;
     bool mouseDown(const MouseEvent& e) override;
     void mouseUp(const MouseEvent& e) override;
+    void mouseEnter() override { invalidate(); }
+    void mouseLeave() override { invalidate(); }
     bool keyDown(const KeyEvent& e) override;
 private:
+    void toggle();
     bool on_, pressed_ = false;
     float position_ = 0;
 };
@@ -126,27 +153,34 @@ public:
     bool scroll(const ScrollEvent& e) override;
     bool keyDown(const KeyEvent& e) override;
 private:
+    Rect trackRect() const;
+    double snapped(double v) const;
+    void change(double v, bool commit);
     double value_;
+    float grab_ = 0;
     bool dragging_ = false;
 };
 class ProgressBar : public View {
 public:
-    explicit ProgressBar(double value = 0) : value_(value) {}
+    explicit ProgressBar(double value = 0);
     void setValue(double v);                    // 0..1, negative = indeterminate
+    double value() const { return value_; }
     Size measure(Size available) override;
     void paint(Painter& p) override;
     void attached() override;
 private:
+    void run();
     double value_;
     float phase_ = 0;
 };
 class Spinner : public View {
 public:
-    explicit Spinner(float size = 18) : size_(size) {}
+    explicit Spinner(float size = 20) : size_(size) {}
     Size measure(Size) override { return {size_, size_}; }
     void paint(Painter& p) override;
     void attached() override;
 private:
+    void run();
     float size_, phase_ = 0;
 };
 // A button that shows the current choice and opens a menu of options.
@@ -154,37 +188,50 @@ class ComboBox : public View {
 public:
     ComboBox(std::vector<std::string> options = {}, int selected = 0, std::function<void(int)> changed = {});
     void setOptions(std::vector<std::string> options, int selected = 0);
+    const std::vector<std::string>& options() const { return options_; }
     int selected() const { return selected_; }
-    void select(int index);
+    void select(int index);                     // does not call onChange
     std::function<void(int)> onChange;
     Size measure(Size available) override;
     void paint(Painter& p) override;
     bool mouseDown(const MouseEvent& e) override;
+    void mouseEnter() override { invalidate(); }
+    void mouseLeave() override { invalidate(); }
     bool keyDown(const KeyEvent& e) override;
+    std::string accessibleText() const override;
 private:
     void open();
+    void choose(int index);
     std::vector<std::string> options_;
     int selected_;
+    bool open_ = false;
 };
 class SegmentedControl : public View {
 public:
     struct Segment { std::string title; Icon icon; std::string tooltip; };
     SegmentedControl(std::vector<Segment> segments, int selected = 0, std::function<void(int)> changed = {});
     int selected() const { return selected_; }
-    void select(int index);
+    void select(int index);                     // does not call onChange
     std::function<void(int)> onChange;
     Size measure(Size available) override;
     void paint(Painter& p) override;
     bool mouseDown(const MouseEvent& e) override;
+    void mouseMove(const MouseEvent& e) override;
+    void mouseLeave() override;
     bool keyDown(const KeyEvent& e) override;
 private:
+    void choose(int index);
+    float naturalWidth(const Segment& s) const;
+    std::vector<Rect> rects() const;
+    int segmentAt(Point p) const;
     std::vector<Segment> segments_;
-    int selected_;
+    int selected_, hot_ = -1;
     float position_ = 0;
 };
 class Stepper : public View {                   // number field with -/+ buttons
 public:
     Stepper(int min, int max, int value, std::function<void(int)> changed = {});
+    ~Stepper() override;
     int value() const { return value_; }
     void setValue(int v);
     std::function<void(int)> onChange;
@@ -192,10 +239,18 @@ public:
     void paint(Painter& p) override;
     bool mouseDown(const MouseEvent& e) override;
     void mouseUp(const MouseEvent& e) override;
+    void mouseMove(const MouseEvent& e) override;
+    void mouseLeave() override;
     bool scroll(const ScrollEvent& e) override;
     bool keyDown(const KeyEvent& e) override;
+    void focusChanged(bool focused) override;
 private:
-    int min_, max_, value_, pressed_ = 0;
+    Rect button(int direction) const;
+    int buttonAt(Point p) const;                // -1, 0, 1
+    void change(int value);
+    void commit();
+    int min_, max_, value_, pressed_ = 0, hot_ = 0, timer_ = 0;
+    std::string typed_;                         // digits not yet accepted
 };
 class ColorWell : public View {                 // opens the colour picker
 public:
@@ -206,8 +261,11 @@ public:
     Size measure(Size) override { return {44, 24}; }
     void paint(Painter& p) override;
     bool mouseDown(const MouseEvent& e) override;
+    bool keyDown(const KeyEvent& e) override;
 private:
+    void open();
     Color color_;
+    std::shared_ptr<int> alive_ = std::make_shared<int>(0);     // for the colour picker
 };
 class ImageView : public View {
 public:
