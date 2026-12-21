@@ -39,8 +39,8 @@ inline void fail(const char* file, int line, const std::string& text)
 #define CHECK(x) do { if (!(x)) fail(__FILE__, __LINE__, "failed: " #x); } while (0)
 #define EQ(a, b)                                                                         \
     do {                                                                                 \
-        const auto& a_ = (a);                                                            \
-        const auto& b_ = (b);                                                            \
+        const auto a_ = (a);                                                             \
+        const auto b_ = (b);                                                             \
         if (!(a_ == b_))                                                                 \
             fail(__FILE__, __LINE__, std::string(#a) + " is " + show(a_) + ", not " + show(b_)); \
     } while (0)

@@ -39,6 +39,9 @@ public:
     bool set(const char* key, bool value);
     bool setList(const char* key, const std::vector<std::string>& values);
     bool remove(const char* key);               // back to the machine-wide default
+    // Several keys in one step: readers see all of the changes or none.
+    bool apply(const std::map<std::string, std::string>& changed,
+               const std::vector<std::string>& removed = {});
     // Reads, changes and writes a value while other processes wait, for lists
     // that several programs extend.  false = leave it.
     bool update(const char* key, const std::function<bool(std::string* value)>& change);
