@@ -99,12 +99,14 @@ def renegotiating_server():
         port = probe.getsockname()[1]
     process = subprocess.Popen(
         ["openssl", "s_server", "-accept", "127.0.0.1:%d" % port, "-tls1_2",
-         "-cert", os.path.join(DIRECTORY, "good-ec.pem"), "-quiet"],
+         "-cert", os.path.join(DIRECTORY, "good-ec.pem")],
         stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def trigger(conn):
-        process.stdin.write(b"R\nstill here\n")
-        process.stdin.flush()
+        for text in (b"R\n", b"still here\n"):        # a command must be alone in a read
+            process.stdin.write(text)
+            process.stdin.flush()
+            time.sleep(0.3)
     for _ in range(100):
         try:
             socket.create_connection(("127.0.0.1", port), 1).close()

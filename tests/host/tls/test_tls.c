@@ -285,6 +285,7 @@ static void test_protocol(void)
     CHECK(t && say(t, "hello\n"));
     close(tcp(port_of("reneg-now")));
     ssize_t n = t ? tls_read(t, buf, sizeof(buf)) : 99;
+    if (getenv("KEEP")) printf("renegotiation: read %zd, errno %d\n", n, errno);
     CHECK(n <= 0 || (n == 11 && !memcmp(buf, "still here\n", 11)));
     tls_close(t);
 }
@@ -374,7 +375,7 @@ static void test_tampering(void)
         r.position = rand() % (r.direction ? (round % 2 ? 2400 : 1000) : 320);
         pthread_t thread;
         pthread_create(&thread, NULL, relay_thread, &r);
-        tls *t = tls_connect(pair[0], "good.test", 2000, reason, sizeof(reason));
+        tls *t = tls_connect(pair[0], "good.test", 700, reason, sizeof(reason));
         if (t) {
             char buf[32];
             ssize_t n = say(t, "ECHO 26\nabcdefghijklmnopqrstuvwxyz") ? tls_read(t, buf, sizeof(buf)) : -1;
