@@ -312,9 +312,17 @@ static void testWriterFailures()
 }
 
 // --- Commands for cross.py ------------------------------------------------------------
+int zip_main(int argc, char** argv);
+int unzip_main(int argc, char** argv);
+extern "C" int gzip_main(int argc, char** argv);
+extern "C" int gunzip_main(int argc, char** argv);
 static int tool(int argc, char** argv)
 {
     std::string command = argv[0], error;
+    struct { const char* name; int (*run)(int, char**); } commands[] = {
+        {"zip", zip_main}, {"unzip", unzip_main}, {"gzip", gzip_main}, {"gunzip", gunzip_main}};
+    for (const auto& c : commands)
+        if (command == c.name) return c.run(argc, argv);
     if (command == "pack" && argc == 4) {           // pack FORMAT TREE OUT
         std::string f = argv[1];
         auto w = Writer::create(argv[3], f == "zip" ? Format::Zip : f == "tar" ? Format::Tar : Format::TarGz,
@@ -369,8 +377,10 @@ int main(int argc, char** argv)
     testRoundTrip(Format::Tar, ".tar");
     testRoundTrip(Format::TarGz, ".tar.gz");
     testWriterFailures();
-    std::string command = std::string("python3 tests/host/archive/cross.py ") + argv[0] + " " + work;
-    CHECK(system(command.c_str()) == 0);
+    std::string command = std::string("python3 tests/host/archive/");
+    std::string rest = std::string(" ") + argv[0] + " " + work;
+    CHECK(system((command + "cross.py" + rest).c_str()) == 0);
+    CHECK(system((command + "commands.py" + rest).c_str()) == 0);
     wipe(work);
     printf(failures ? "%d checks failed\n" : "archive: all tests passed\n", failures);
     return failures != 0;

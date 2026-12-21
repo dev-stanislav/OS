@@ -96,7 +96,7 @@ static bool tarHeader(const uint8_t* b)
 
 Format detect(const std::string& path)
 {
-    File file(open(path.c_str(), O_RDONLY | O_CLOEXEC));
+    File file(open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK));    // may be a pipe
     uint8_t b[512] = {};
     struct stat st;
     if (file.get() < 0 || fstat(file.get(), &st) < 0 || !S_ISREG(st.st_mode)) return Format::Unknown;
@@ -120,6 +120,10 @@ std::unique_ptr<Reader> Reader::open(const std::string& path, std::string* error
     struct stat st;
     if (stat(path.c_str(), &st) < 0 || access(path.c_str(), R_OK) < 0) {
         set(error, errnoText(path));
+        return nullptr;
+    }
+    if (!S_ISREG(st.st_mode)) {         // opening a pipe would wait for a writer
+        set(error, path + ": not a file");
         return nullptr;
     }
     switch (detect(path)) {
