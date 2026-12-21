@@ -141,6 +141,8 @@ KTEST(syscall_table_is_complete)
     KEXPECT_EQ(syscall_table[SYS_ping](0, 0, 0, 0, 0, 0), SYS_PING_MAGIC);
 }
 
+#define TEST_KIND (SYSINFO_KINDS - 1)
+
 static ssize_t fake_provider(void *buf, size_t size, uintptr_t arg)
 {
     /* Three 8-byte records, as many whole ones as fit. */
@@ -152,9 +154,9 @@ KTEST(sysinfo_providers)
 {
     KEXPECT_EQ(sysinfo_register(0, fake_provider), -EINVAL);
     KEXPECT_EQ(sysinfo_register(999, fake_provider), -EINVAL);
-    KEXPECT_EQ(sysinfo_register(14, NULL), -EINVAL);
+    KEXPECT_EQ(sysinfo_register(TEST_KIND, NULL), -EINVAL);
     KEXPECT_EQ(sysinfo_register(SYSINFO_SYSTEM, fake_provider), -EBUSY);
-    KEXPECT_EQ(sysinfo_register(14, fake_provider), 0);
+    KEXPECT_EQ(sysinfo_register(TEST_KIND, fake_provider), 0);
 
     struct vmspace *vm = vmspace_create();
     KEXPECT(!IS_ERR(vm));
@@ -181,17 +183,17 @@ KTEST(sysinfo_providers)
     /* A buffer for two and a half records receives two; the rest is zero. */
     memset(records, 0xEE, sizeof(records));
     (void)copy_to_user((void *)user, records, sizeof(records));
-    long r_part = sys_sysinfo(14, user, 20, 0x40, 0, 0);
+    long r_part = sys_sysinfo(TEST_KIND, user, 20, 0x40, 0, 0);
     int c_part = copy_from_user(records, (void *)user, sizeof(records));
     long r_bad = sys_sysinfo(SYSINFO_SYSTEM, 0x1000, sizeof(sys), 0, 0, 0);
     long r_kernel = sys_sysinfo(SYSINFO_SYSTEM, (uintptr_t)&sys, sizeof(sys), 0, 0, 0);
     long r_small = sys_sysinfo(SYSINFO_SYSTEM, user, 8, 0, 0, 0);
-    long r_none = sys_sysinfo(13, user, 64, 0, 0, 0);
+    long r_none = sys_sysinfo(TEST_KIND - 1, user, 64, 0, 0, 0);
     long r_range = sys_sysinfo(-5, user, 64, 0, 0, 0);
     kernel_process.vm = NULL;
     vm_activate(NULL);
     vmspace_put(vm);
-    sysinfo_unregister(14);
+    sysinfo_unregister(TEST_KIND);
 
     KEXPECT_EQ(error | c_sys | c_mem | c_cpu | c_line | c_part, 0);
     KEXPECT_EQ(r_sys, sizeof(sys));

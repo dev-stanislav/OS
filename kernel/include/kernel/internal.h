@@ -71,4 +71,6 @@ extern u64 stat_interrupts, stat_syscalls, stat_page_faults;
 extern const syscall_fn_t syscall_table[MINIOS_SYSCALL_MAX];
 void random_init(void);
 void random_irq_sample(unsigned irq);
+/* Kinds of sysinfo(2) are 1..SYSINFO_KINDS-1; the last two are for tests. */
+#define SYSINFO_KINDS 34
 void sysinfo_unregister(int what);

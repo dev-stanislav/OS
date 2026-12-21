@@ -10,7 +10,6 @@
 #include <kernel/time.h>
 #include <kernel/vm.h>
 
-#define SYSINFO_KINDS 16
 #define SYSINFO_MAX_BYTES (1024 * 1024)
 
 static sysinfo_fn providers[SYSINFO_KINDS];
