@@ -190,8 +190,10 @@ TEST(apps_start_directly)
     std::string log = homeDir() + "/Library/Logs/probe.log";
     setenv("LUMA_TOKEN", "shellsecret", 1);
     setenv("LUMA_CAPTURE_TOKEN", "capturesecret", 1);
-    if (chdir(testRoot.c_str())) return;
+    char before[4096];
+    if (!getcwd(before, sizeof(before)) || chdir(testRoot.c_str())) return;
     LaunchResult r = launchApp("probe", {"rel.txt", "/abs/x", "https://a.b/c"});
+    CHECK(chdir(before) == 0);
     CHECK(r.ok && r.pid > 0);
     std::string text = waitFor(log, "end\n");
     CHECK(contains(text, "args: " + testRoot + "/rel.txt /abs/x https://a.b/c\n"));
