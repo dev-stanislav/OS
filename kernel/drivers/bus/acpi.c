@@ -54,27 +54,30 @@ static struct acpi_header *load_table(paddr_t pa)
     iounmap(map);
     return copy;
 }
+static bool find_root_in(paddr_t start, size_t size, paddr_t *root, u32 *entry_size)
+{
+    size_t offset = (size_t)(start & (PAGE_SIZE - 1));
+    u8 *map = ioremap(start - offset, size + offset, IOMAP_WB);
+    if (!map) return false;
+    const void *rsdp = acpi_find_rsdp(map + offset, size);
+    *root = rsdp ? acpi_root_table(rsdp, entry_size) : 0;
+    iounmap(map);
+    return *root != 0;
+}
 static bool find_root(paddr_t *root, u32 *entry_size)
 {
-    /* The first KiB of the extended BIOS data area, then the BIOS ROM. */
+    /* From the boot loader (UEFI has no other place), the first KiB of the
+     * extended BIOS data area, then the BIOS ROM. */
+    if (boot_rsdp && find_root_in(boot_rsdp, 36, root, entry_size)) return true;
     u8 *low = ioremap(0, PAGE_SIZE, IOMAP_WB);
     paddr_t ebda = 0;
     if (low) {
         ebda = (paddr_t)(low[0x40e] | low[0x40f] << 8) << 4;
         iounmap(low);
     }
-    const struct { paddr_t start; size_t size; } areas[] = {{ebda, 1024}, {0xe0000, 0x20000}};
-    for (size_t i = 0; i < ARRAY_SIZE(areas); i++) {
-        size_t offset = (size_t)(areas[i].start & (PAGE_SIZE - 1));
-        if (areas[i].start < 0x80000 || areas[i].start + areas[i].size > 0x100000) continue;
-        u8 *map = ioremap(areas[i].start - offset, areas[i].size + offset, IOMAP_WB);
-        if (!map) continue;
-        const void *rsdp = acpi_find_rsdp(map + offset, areas[i].size);
-        if (rsdp) *root = acpi_root_table(rsdp, entry_size);
-        iounmap(map);
-        if (rsdp) return *root != 0;
-    }
-    return false;
+    if (ebda >= 0x80000 && ebda < 0xa0000 && find_root_in(ebda, 1024, root, entry_size))
+        return true;
+    return find_root_in(0xe0000, 0x20000, root, entry_size);
 }
 static void map_register(struct mapped *m, struct acpi_address reg, size_t size)
 {
