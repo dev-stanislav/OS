@@ -1,0 +1,138 @@
+#ifndef _CXX_STRING_VIEW
+#define _CXX_STRING_VIEW
+
+#include <compare>
+#include <functional>
+#include <iterator>
+#include <stddef.h>
+
+namespace std {
+
+// Text is always char (UTF-8), so this is a class and not a template.
+class string_view {
+    const char *p = nullptr;
+    size_t n = 0;
+
+    static constexpr bool among(char c, string_view set) { return set.find(c) != npos; }
+
+public:
+    using value_type = char;
+    using size_type = size_t;
+    using difference_type = ptrdiff_t;
+    using reference = const char &;
+    using const_reference = const char &;
+    using iterator = const char *;
+    using const_iterator = const char *;
+    using reverse_iterator = std::reverse_iterator<const char *>;
+    using const_reverse_iterator = reverse_iterator;
+    static constexpr size_t npos = size_t(-1);
+
+    constexpr string_view() noexcept = default;
+    constexpr string_view(const char *s) : p(s), n(__builtin_strlen(s)) {}
+    constexpr string_view(const char *s, size_t count) noexcept : p(s), n(count) {}
+    constexpr string_view(const char *first, const char *last) noexcept : p(first), n(size_t(last - first)) {}
+    string_view(nullptr_t) = delete;
+
+    constexpr const char *begin() const noexcept { return p; }
+    constexpr const char *end() const noexcept { return p + n; }
+    constexpr const char *cbegin() const noexcept { return p; }
+    constexpr const char *cend() const noexcept { return p + n; }
+    constexpr reverse_iterator rbegin() const noexcept { return reverse_iterator(end()); }
+    constexpr reverse_iterator rend() const noexcept { return reverse_iterator(begin()); }
+    constexpr size_t size() const noexcept { return n; }
+    constexpr size_t length() const noexcept { return n; }
+    constexpr size_t max_size() const noexcept { return npos / 2; }
+    constexpr bool empty() const noexcept { return !n; }
+    constexpr const char *data() const noexcept { return p; }
+    constexpr const char &operator[](size_t i) const noexcept { _CXX_CHECK(i < n); return p[i]; }
+    constexpr const char &at(size_t i) const { if (i >= n) __cxx_fatal("string_view::at"); return p[i]; }
+    constexpr const char &front() const noexcept { _CXX_CHECK(n); return p[0]; }
+    constexpr const char &back() const noexcept { _CXX_CHECK(n); return p[n - 1]; }
+    constexpr void remove_prefix(size_t k) noexcept { _CXX_CHECK(k <= n); p += k, n -= k; }
+    constexpr void remove_suffix(size_t k) noexcept { _CXX_CHECK(k <= n); n -= k; }
+    constexpr void swap(string_view &v) noexcept { std::swap(p, v.p), std::swap(n, v.n); }
+
+    constexpr string_view substr(size_t pos = 0, size_t count = npos) const
+    {
+        if (pos > n) __cxx_fatal("string_view::substr");
+        return string_view(p + pos, count < n - pos ? count : n - pos);
+    }
+    constexpr size_t copy(char *to, size_t count, size_t pos = 0) const
+    {
+        string_view s = substr(pos, count);
+        for (size_t i = 0; i < s.n; i++) to[i] = s.p[i];
+        return s.n;
+    }
+    constexpr int compare(string_view v) const noexcept
+    {
+        size_t k = n < v.n ? n : v.n;
+        int r = k ? __builtin_memcmp(p, v.p, k) : 0;
+        return r ? r : n < v.n ? -1 : n > v.n;
+    }
+    constexpr int compare(size_t pos, size_t count, string_view v) const { return substr(pos, count).compare(v); }
+    constexpr bool starts_with(string_view v) const noexcept { return n >= v.n && string_view(p, v.n).compare(v) == 0; }
+    constexpr bool starts_with(char c) const noexcept { return n && *p == c; }
+    constexpr bool ends_with(string_view v) const noexcept { return n >= v.n && string_view(p + n - v.n, v.n).compare(v) == 0; }
+    constexpr bool ends_with(char c) const noexcept { return n && p[n - 1] == c; }
+    constexpr bool contains(string_view v) const noexcept { return find(v) != npos; }
+    constexpr bool contains(char c) const noexcept { return find(c) != npos; }
+
+    constexpr size_t find(char c, size_t pos = 0) const noexcept
+    {
+        if (pos >= n) return npos;
+        const char *hit = __builtin_char_memchr(p + pos, c, n - pos);
+        return hit ? size_t(hit - p) : npos;
+    }
+    constexpr size_t find(string_view v, size_t pos = 0) const noexcept
+    {
+        if (!v.n) return pos <= n ? pos : npos;
+        for (; (pos = find(v.p[0], pos)) != npos && n - pos >= v.n; pos++)
+            if (!__builtin_memcmp(p + pos, v.p, v.n)) return pos;
+        return npos;
+    }
+    constexpr size_t find(const char *s, size_t pos, size_t count) const { return find(string_view(s, count), pos); }
+    constexpr size_t rfind(string_view v, size_t pos = npos) const noexcept
+    {
+        if (v.n > n) return npos;
+        for (size_t i = (pos < n - v.n ? pos : n - v.n) + 1; i--;)
+            if (!v.n || !__builtin_memcmp(p + i, v.p, v.n)) return i;
+        return npos;
+    }
+    constexpr size_t rfind(char c, size_t pos = npos) const noexcept { return rfind(string_view(&c, 1), pos); }
+    constexpr size_t find_first_of(string_view set, size_t pos = 0) const noexcept
+    { for (size_t i = pos; i < n; i++) if (among(p[i], set)) return i; return npos; }
+    constexpr size_t find_first_not_of(string_view set, size_t pos = 0) const noexcept
+    { for (size_t i = pos; i < n; i++) if (!among(p[i], set)) return i; return npos; }
+    constexpr size_t find_last_of(string_view set, size_t pos = npos) const noexcept
+    { for (size_t i = pos < n ? pos + 1 : n; i--;) if (among(p[i], set)) return i; return npos; }
+    constexpr size_t find_last_not_of(string_view set, size_t pos = npos) const noexcept
+    { for (size_t i = pos < n ? pos + 1 : n; i--;) if (!among(p[i], set)) return i; return npos; }
+    constexpr size_t find_first_of(char c, size_t pos = 0) const noexcept { return find(c, pos); }
+    constexpr size_t find_last_of(char c, size_t pos = npos) const noexcept { return rfind(c, pos); }
+    constexpr size_t find_first_not_of(char c, size_t pos = 0) const noexcept { return find_first_not_of(string_view(&c, 1), pos); }
+    constexpr size_t find_last_not_of(char c, size_t pos = npos) const noexcept { return find_last_not_of(string_view(&c, 1), pos); }
+};
+
+// These also compare strings and literals, which convert to views.
+constexpr bool operator==(string_view a, string_view b) noexcept { return a.size() == b.size() && a.compare(b) == 0; }
+constexpr strong_ordering operator<=>(string_view a, string_view b) noexcept
+{
+    int r = a.compare(b);
+    return r < 0 ? strong_ordering::less : r ? strong_ordering::greater : strong_ordering::equal;
+}
+
+template <> struct hash<string_view> {
+    size_t operator()(string_view v) const noexcept { return __cxx::hash_bytes(v.data(), v.size()); }
+};
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wuser-defined-literals"
+inline namespace literals {
+inline namespace string_view_literals {
+constexpr string_view operator""sv(const char *s, size_t n) noexcept { return string_view(s, n); }
+}
+}
+#pragma clang diagnostic pop
+
+} // namespace std
+#endif

@@ -1,0 +1,11 @@
+#ifndef _CXX_CSTDARG
+#define _CXX_CSTDARG
+
+#include <stdarg.h>
+
+namespace std {
+
+using ::va_list;
+
+} // namespace std
+#endif

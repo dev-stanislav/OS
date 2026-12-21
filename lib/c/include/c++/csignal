@@ -1,0 +1,13 @@
+#ifndef _CXX_CSIGNAL
+#define _CXX_CSIGNAL
+
+#include <signal.h>
+
+namespace std {
+
+using ::sig_atomic_t;
+using ::signal;
+using ::raise;
+
+} // namespace std
+#endif

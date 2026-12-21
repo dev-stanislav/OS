@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="g1" gradientUnits="userSpaceOnUse" x1="0" y1="4" x2="0" y2="57.5"><stop offset="0" stop-color="#4A4742"/><stop offset="1" stop-color="#2A2826"/></linearGradient>
+    <linearGradient id="g2" gradientUnits="userSpaceOnUse" x1="0" y1="4" x2="0" y2="30"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.38"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>
+  </defs>
+  <rect x="5" y="6.5" width="54" height="53.5" rx="15" fill="#141312"/>
+  <rect x="5" y="4" width="54" height="53.5" rx="15" fill="url(#g1)"/>
+  <rect x="5.5" y="4.5" width="53" height="52.5" rx="14.5" fill="none" stroke="url(#g2)" stroke-width="1"/>
+  <rect x="14" y="12" width="36" height="11" rx="3.5" fill="#CFE3E0"/>
+  <rect x="37" y="15.5" width="9" height="4" rx="1.2" fill="#33504F"/>
+  <rect x="31" y="15.5" width="4" height="4" rx="1.2" fill="#33504F"/>
+  <rect x="14" y="27" width="7.8" height="6.6" rx="2.4" fill="#A7A198"/>
+  <rect x="23.4" y="27" width="7.8" height="6.6" rx="2.4" fill="#A7A198"/>
+  <rect x="32.8" y="27" width="7.8" height="6.6" rx="2.4" fill="#A7A198"/>
+  <rect x="42.2" y="27" width="7.8" height="6.6" rx="2.4" fill="#FFB938"/>
+  <rect x="14" y="35.2" width="7.8" height="6.6" rx="2.4" fill="#F1EEE8"/>
+  <rect x="23.4" y="35.2" width="7.8" height="6.6" rx="2.4" fill="#F1EEE8"/>
+  <rect x="32.8" y="35.2" width="7.8" height="6.6" rx="2.4" fill="#F1EEE8"/>
+  <rect x="42.2" y="35.2" width="7.8" height="6.6" rx="2.4" fill="#FFB938"/>
+  <rect x="14" y="43.4" width="7.8" height="6.6" rx="2.4" fill="#F1EEE8"/>
+  <rect x="23.4" y="43.4" width="7.8" height="6.6" rx="2.4" fill="#F1EEE8"/>
+  <rect x="32.8" y="43.4" width="7.8" height="6.6" rx="2.4" fill="#F1EEE8"/>
+  <rect x="42.2" y="43.4" width="7.8" height="6.6" rx="2.4" fill="#EE7A40"/>
+</svg>

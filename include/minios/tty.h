@@ -71,5 +71,6 @@ struct winsize {
 #define TIOCNOTTY 0x5422
 #define TIOCGSID 0x5429
 #define TIOCGPTN 0x5430         /* master: uint32_t * -> slave number */
+#define TIOCBOOTPROGRESS 0x5480 /* root: bar of the boot screen, the argument is 0..100 */
 
 #endif

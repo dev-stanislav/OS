@@ -1,0 +1,31 @@
+#ifndef _CXX_NUMERIC
+#define _CXX_NUMERIC
+
+#include <functional>
+#include <iterator>
+
+namespace std {
+
+template <class I, class T, class F = plus<>> constexpr T accumulate(I first, I last, T v, F f = F())
+{ for (; first != last; ++first) v = f(std::move(v), *first); return v; }
+template <class I, class J, class T> constexpr T inner_product(I first, I last, J b, T v)
+{ for (; first != last; ++first, ++b) v = std::move(v) + *first * *b; return v; }
+template <class I, class T> constexpr void iota(I first, I last, T v) { for (; first != last; ++first, ++v) *first = v; }
+template <class I, class O> constexpr O partial_sum(I first, I last, O out)
+{
+    if (first == last) return out;
+    typename iterator_traits<I>::value_type v = *first;
+    for (*out = v; ++first != last;) v = std::move(v) + *first, *++out = v;
+    return ++out;
+}
+template <class T, class U> constexpr common_type_t<T, U> gcd(T a, U b)
+{
+    common_type_t<T, U> x = a < 0 ? -a : a, y = b < 0 ? -b : b;
+    while (y) { auto t = x % y; x = y, y = t; }
+    return x;
+}
+template <class T, class U> constexpr common_type_t<T, U> lcm(T a, U b)
+{ return a && b ? (a < 0 ? -a : a) / std::gcd(a, b) * (b < 0 ? -b : b) : 0; }
+
+} // namespace std
+#endif

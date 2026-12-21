@@ -57,5 +57,8 @@ struct boot_framebuffer {
 };
 extern struct boot_framebuffer boot_fb;
 extern char boot_loader_name[32];
+/* Physical address of the ACPI RSDP when the boot loader passed one (a copy
+ * inside the kernel image for Multiboot 2), else 0: scan the BIOS area. */
+extern paddr_t boot_rsdp;
 /* Reported to the boot splash: 0..100. */
 void boot_progress(unsigned percent, const char *what);

@@ -1,0 +1,17 @@
+{
+ "id": "json",
+ "name": "JSON tool",
+ "names": {"uk": "Інструмент JSON"},
+ "version": "1.0.0",
+ "type": "tool",
+ "minimumSystem": "0.2.0",
+ "summary": "Format, check and query JSON on the command line",
+ "summaries": {"uk": "Форматування, перевірка та запити до JSON у командному рядку"},
+ "description": "The command \"json\" reads JSON from files or a pipe and prints it neatly indented and coloured, or compact for other programs. Errors are reported with their line number.\n\nA path selects parts of a document: \"json .packages[0].name index.json\", \"json '.users[].email'\" for every element of a list, \"json -r .version\" for plain text without quotes. With -k it lists keys, with -l lengths, and with -s it changes a value.",
+ "developer": "MiniOS",
+ "licence": "MIT",
+ "category": "development",
+ "keywords": ["json", "format", "query", "terminal", "pretty print"],
+ "icon": "icon.svg",
+ "commands": {"json": "bin/json"}
+}

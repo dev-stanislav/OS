@@ -12,10 +12,14 @@
 
 namespace base {
 
+// "You do not have permission": an errno value for people, translated.
+std::string errorText(int error);
+
 // --- Child processes ---------------------------------------------------------
 struct CommandResult {
     int status = -1;            // exit code, 128 + signal, -1 = could not start
-    std::string output;         // stdout (and stderr unless split)
+    std::string output;         // stdout (and stderr unless split; also the
+                                // reason when the program could not start)
     std::string errors;
 };
 struct CommandOptions {
@@ -25,6 +29,8 @@ struct CommandOptions {
     size_t outputLimit = 4 << 20;
     std::function<void(const std::string& chunk)> onOutput;     // as it arrives
 };
+// argv[0] without a slash is searched in $PATH.  The program gets a process
+// group of its own; the environment is inherited.
 CommandResult runCommand(const std::vector<std::string>& argv, const CommandOptions& options = {});
 
 // --- Authorisation service (services/authd) ------------------------------------
@@ -43,16 +49,21 @@ CommandResult runCommand(const std::vector<std::string>& argv, const CommandOpti
 //   {"op": "package_install", "path" | "id": s}  {"op": "package_remove", "id": s}
 //   {"op": "update_apply", "path": s}  {"op": "service", "name": s, "action": s}
 //   {"op": "mount" | "unmount" | "format" | "check", "device": s, ...}
+//   {"op": "user_full_name", "name": s, "full_name": s}
+//   {"op": "status"} -> "user", "admin", "authorized"  {"op": "deauthorize"}
 //   {"op": "prefs_set", "domain": s, "key": s, "value": s}     machine-wide
 // Answer: {"ok": true, ...} or {"ok": false, "error": text,
 //          "code": "auth_required" | "denied" | "failed" | "throttled"}
+// "error" is translated already.  All fields and rules: docs/AUTHD.md.
 #define AUTHD_SOCKET "/Temporary/run/auth.sock"
 class AdminConnection {
 public:
     AdminConnection();
     ~AdminConnection();
     bool connected() const { return fd_ >= 0; }
-    // Blocks (use a worker thread for slow operations).
+    // Blocks (use a worker thread for slow operations).  Always returns an
+    // answer with "ok"; messages without it go to onProgress.  After a timeout
+    // the connection is closed.
     Json request(const Json& message, int timeoutMs = 30000,
                  const std::function<void(const Json&)>& onProgress = {});
 private:
@@ -76,12 +87,17 @@ UserInfo currentUser();
 const char* tr(const char* text);
 // Plural forms, separated by '|': "%d file|%d files" -> "%d файл|%d файли|%d файлів".
 std::string trn(const char* forms, int64_t n);
+// Adds an application's catalogue.  A file named after another language than the
+// current one ("uk.lang") is remembered, but has no effect.
 void loadTranslations(const std::string& file);
 std::string language();                                 // "en", "uk"
+// Overrides the setting of the "locale" domain for this process.
+void setLanguage(const std::string& code);
 
 std::string formatTime(int64_t unixSeconds, bool seconds = false);      // locale settings
 std::string formatDate(int64_t unixSeconds, bool withYear = true);      // "21 December 2026"
 std::string formatDateShort(int64_t unixSeconds);       // "Today 14:05", "21 Dec 2026"
+// Standalone names are capitalised ("Грудень"), others fit after a day ("грудня").
 std::string monthName(int month /* 0..11 */, bool standalone = true);
 std::string weekdayName(int day /* 0 = Sunday */, bool shortForm = false);
 
@@ -97,7 +113,12 @@ struct Notification {
     std::vector<std::pair<std::string, std::string>> actions;   // id, title
     bool sound = false, urgent = false;
 };
+// Never blocks; false when no shell took it.
 bool postNotification(const std::string& appId, const Notification& n);
+// Reactions: a descriptor to poll (-1 before the first notification or when the
+// shell has gone), and the next reaction that has arrived.
+int notificationFd();
+bool nextNotificationAction(std::string* id, std::string* action);
 
 // --- Logging ---------------------------------------------------------------------------
 // To stderr as "name: text"; init stores the output of services and the shell

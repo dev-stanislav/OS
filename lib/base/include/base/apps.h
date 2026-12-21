@@ -28,9 +28,12 @@ struct AppInfo {
     bool terminal = false, hidden = false, singleInstance = true;
     bool system = false;                // owned by root in /Applications
 };
-// Validates the manifest; the reason for a refusal is in *error.
+// Validates the manifest; the reason for a refusal is in *error.  Whether the
+// program exists shows when it is started.
 bool loadApp(const std::string& bundle, AppInfo* out, std::string* error = nullptr);
-std::vector<AppInfo> installedApps();                   // sorted by name
+// /Applications, then ~/Applications (which cannot replace a system app); sorted
+// by name.  Includes hidden ones.
+std::vector<AppInfo> installedApps();
 bool findApp(const std::string& id, AppInfo* out);
 
 struct FileType {
@@ -45,6 +48,8 @@ FileType fileType(const std::string& path, bool sniff = true);
 std::string iconPath(const std::string& name);          // "symbols/search" -> SVG file
 
 std::vector<AppInfo> appsForFile(const std::string& path);      // default app first
+std::vector<AppInfo> appsForType(const std::string& mime, const std::string& extension = "");
+// A type, or "x-scheme-handler/https" for links.
 bool setDefaultApp(const std::string& mime, const std::string& appId);
 
 // Starting programs, detached from the caller.
@@ -58,6 +63,15 @@ struct LaunchResult {
 // ("launch", <luma/session.h>), so that it can show progress and notice crashes;
 // without a shell (tests, recovery) it is started directly.
 LaunchResult launchApp(const std::string& id, const std::vector<std::string>& files = {});
+// Starts the program itself, for the desktop shell: a session of its own, output
+// to ~/Library/Logs/<id>.log, LUMA_TOKEN and LUMA_CAPTURE_TOKEN as described in
+// <luma/session.h>.  `environment` holds additional "NAME=value" strings.  The
+// caller must wait for the process.  Programs with "terminal": true are opened
+// in the Terminal, which gets the arguments "--run", program, files...
+LaunchResult startApp(const AppInfo& app, const std::vector<std::string>& files = {},
+                      const std::vector<std::string>& environment = {});
+// Hands files to a running instance and activates it; false = there is none.
+bool openInRunningApp(const std::string& id, const std::vector<std::string>& files);
 // Opens documents, folders, URLs and application bundles like a double click.
 LaunchResult openPath(const std::string& path);
 void addRecent(const std::string& path);

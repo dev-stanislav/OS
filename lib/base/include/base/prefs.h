@@ -4,7 +4,9 @@
 //
 // Several processes may use a domain at once: set() merges the changed key into
 // the newest file under a lock and replaces the file atomically, and every
-// other process is told through watch().
+// other process is told through watchFd().  Escapes: docs/BASE.md.
+//
+// Domains consist of A-Z a-z 0-9 . _ -, keys also of / and +.
 #pragma once
 
 #include <functional>
@@ -18,7 +20,10 @@ class Prefs {
 public:
     explicit Prefs(std::string domain);                 // "appearance", "editor"
     Prefs(std::string domain, std::string home);        // another user's settings
+    // The machine-wide settings alone: Prefs(domain, rootPath("/")).
     ~Prefs();
+    Prefs(const Prefs&) = delete;
+    Prefs& operator=(const Prefs&) = delete;
 
     bool has(const char* key) const;
     std::string get(const char* key, const char* def = "") const;
@@ -33,7 +38,13 @@ public:
     bool set(const char* key, double value);
     bool set(const char* key, bool value);
     bool setList(const char* key, const std::vector<std::string>& values);
-    bool remove(const char* key);
+    bool remove(const char* key);               // back to the machine-wide default
+    // Several keys in one step: readers see all of the changes or none.
+    bool apply(const std::map<std::string, std::string>& changed,
+               const std::vector<std::string>& removed = {});
+    // Reads, changes and writes a value while other processes wait, for lists
+    // that several programs extend.  false = leave it.
+    bool update(const char* key, const std::function<bool(std::string* value)>& change);
 
     // A descriptor that becomes readable when the files changed (poll it), and
     // the function to call then: returns true when values really changed.
@@ -41,10 +52,15 @@ public:
     bool reload();
     const std::map<std::string, std::string>& values() const { return values_; }
 
+    // The text form of lists, for update().
+    static std::vector<std::string> parseList(const std::string& text);
+    static std::string formatList(const std::vector<std::string>& values);
+
 private:
-    std::string domain_, userPath_, systemPath_;
+    std::map<std::string, std::string> load() const;
+    std::string domain_, userPath_, systemPath_;    // "" = invalid domain
     std::map<std::string, std::string> values_;
-    int watch_ = -1;
+    int watch_ = -1;            // read end of a pipe written by the watcher thread
 };
 
 // --- System-wide keys ------------------------------------------------------------
@@ -69,6 +85,8 @@ private:
 // locale:        language = en | uk, clock_24h = true, clock_seconds = false
 //                clock_date = true, first_weekday = 1 (Monday)
 // notifications: do_not_disturb = false, sounds = true, muted = app,app
+// documents:     default application by type, written by setDefaultApp()
+// recent:        files, written by addRecent()
 // security:      lock_minutes = 0 (never), lock_on_blank = true, autologin = <user>
 //                (autologin only from /Library/Preferences)
 

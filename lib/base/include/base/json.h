@@ -5,6 +5,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -21,12 +22,16 @@ public:
     Json(int v) : type_(Number), number_(v) {}
     Json(int64_t v) : type_(Number), number_(static_cast<double>(v)) {}
     Json(double v) : type_(Number), number_(v) {}
+    // size_t, uint32_t, long, ...: whole numbers are exact up to 2^53.
+    template <class T, std::enable_if_t<std::is_integral_v<T>, int> = 0>
+    Json(T v) : type_(Number), number_(static_cast<double>(v)) {}
     Json(const char* v) : type_(String), string_(v) {}
     Json(std::string v) : type_(String), string_(std::move(v)) {}
     static Json array(std::vector<Json> items = {});
     static Json object(std::vector<Member> members = {});
 
     // Returns false and describes the problem (with line number) in *error.
+    // Limits: 100 nested levels, 64 MB.  Strings must be valid UTF-8.
     static bool parse(std::string_view text, Json* out, std::string* error = nullptr);
     std::string dump(bool pretty = false) const;
 
@@ -43,7 +48,8 @@ public:
     const std::string& asString() const;                        // "" default
     std::string asString(std::string_view def) const;
 
-    // Objects keep insertion order.  Missing members read as null.
+    // Objects keep insertion order.  Missing members read as null; of repeated
+    // names in a parsed text the last one counts.
     const Json& operator[](std::string_view key) const;
     const Json& operator[](const char* key) const { return (*this)[std::string_view(key)]; }
     bool has(std::string_view key) const;
@@ -56,6 +62,7 @@ public:
     size_t size() const { return type_ == Object ? members_.size() : items_.size(); }
     void push(Json value);
     std::vector<std::string> strings() const;                   // of an array
+    void wipe();        // overwrites every text in it (passwords), then becomes null
 
 private:
     Type type_ = Null;

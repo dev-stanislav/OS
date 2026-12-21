@@ -1,0 +1,143 @@
+{
+  "size": 32,
+  "default": "Luma",
+  "themes": {
+    "Luma": {
+      "directory": "luma"
+    },
+    "Luma Light": {
+      "directory": "luma-light"
+    }
+  },
+  "cursors": {
+    "arrow": {
+      "hotspot": [
+        7,
+        4
+      ],
+      "frames": [
+        "arrow.svg"
+      ]
+    },
+    "text": {
+      "hotspot": [
+        16,
+        16
+      ],
+      "frames": [
+        "text.svg"
+      ]
+    },
+    "hand": {
+      "hotspot": [
+        13,
+        5
+      ],
+      "frames": [
+        "hand.svg"
+      ]
+    },
+    "grab": {
+      "hotspot": [
+        16,
+        16
+      ],
+      "frames": [
+        "grab.svg"
+      ]
+    },
+    "grabbing": {
+      "hotspot": [
+        16,
+        16
+      ],
+      "frames": [
+        "grabbing.svg"
+      ]
+    },
+    "move": {
+      "hotspot": [
+        16,
+        16
+      ],
+      "frames": [
+        "move.svg"
+      ]
+    },
+    "resize-ns": {
+      "hotspot": [
+        16,
+        16
+      ],
+      "frames": [
+        "resize-ns.svg"
+      ]
+    },
+    "resize-ew": {
+      "hotspot": [
+        16,
+        16
+      ],
+      "frames": [
+        "resize-ew.svg"
+      ]
+    },
+    "resize-nesw": {
+      "hotspot": [
+        16,
+        16
+      ],
+      "frames": [
+        "resize-nesw.svg"
+      ]
+    },
+    "resize-nwse": {
+      "hotspot": [
+        16,
+        16
+      ],
+      "frames": [
+        "resize-nwse.svg"
+      ]
+    },
+    "crosshair": {
+      "hotspot": [
+        16,
+        16
+      ],
+      "frames": [
+        "crosshair.svg"
+      ]
+    },
+    "not-allowed": {
+      "hotspot": [
+        16,
+        16
+      ],
+      "frames": [
+        "not-allowed.svg"
+      ]
+    },
+    "wait": {
+      "hotspot": [
+        16,
+        16
+      ],
+      "interval_ms": 70,
+      "frames": [
+        "wait-00.svg",
+        "wait-01.svg",
+        "wait-02.svg",
+        "wait-03.svg",
+        "wait-04.svg",
+        "wait-05.svg",
+        "wait-06.svg",
+        "wait-07.svg",
+        "wait-08.svg",
+        "wait-09.svg",
+        "wait-10.svg",
+        "wait-11.svg"
+      ]
+    }
+  }
+}

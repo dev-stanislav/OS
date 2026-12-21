@@ -1,0 +1,138 @@
+#ifndef _CXX_UTILITY
+#define _CXX_UTILITY
+
+#include <compare>
+#include <initializer_list>
+#include <type_traits>
+
+namespace std {
+
+template <class T> [[nodiscard]] constexpr remove_reference_t<T> &&move(T &&v) noexcept
+{ return static_cast<remove_reference_t<T> &&>(v); }
+template <class T> [[nodiscard]] constexpr T &&forward(remove_reference_t<T> &v) noexcept { return static_cast<T &&>(v); }
+template <class T> [[nodiscard]] constexpr T &&forward(remove_reference_t<T> &&v) noexcept
+{
+    static_assert(!is_lvalue_reference_v<T>);
+    return static_cast<T &&>(v);
+}
+template <class T> constexpr conditional_t<!is_nothrow_move_constructible_v<T> && is_copy_constructible_v<T>, const T &, T &&>
+move_if_noexcept(T &v) noexcept { return std::move(v); }
+template <class T> constexpr const T &as_const(T &v) noexcept { return v; }
+template <class T> void as_const(const T &&) = delete;
+
+template <class T>
+    requires(is_move_constructible_v<T> && is_move_assignable_v<T>)
+constexpr void swap(T &a, T &b) noexcept
+{
+    T t = std::move(a);
+    a = std::move(b);
+    b = std::move(t);
+}
+template <class T, size_t n> constexpr void swap(T (&a)[n], T (&b)[n]) noexcept
+{
+    for (size_t i = 0; i < n; i++) swap(a[i], b[i]);
+}
+template <class T, class U = T> constexpr T exchange(T &object, U &&value)
+{
+    T old = std::move(object);
+    object = std::forward<U>(value);
+    return old;
+}
+template <class E> constexpr underlying_type_t<E> to_underlying(E e) noexcept { return static_cast<underlying_type_t<E>>(e); }
+[[noreturn]] inline void unreachable() { __builtin_unreachable(); }
+
+template <class T, T... i> struct integer_sequence {
+    using value_type = T;
+    static constexpr size_t size() noexcept { return sizeof...(i); }
+};
+template <class T, T n> using make_integer_sequence = __make_integer_seq<integer_sequence, T, n>;
+template <size_t... i> using index_sequence = integer_sequence<size_t, i...>;
+template <size_t n> using make_index_sequence = make_integer_sequence<size_t, n>;
+template <class... T> using index_sequence_for = make_index_sequence<sizeof...(T)>;
+
+struct in_place_t { explicit in_place_t() = default; };
+inline constexpr in_place_t in_place{};
+struct piecewise_construct_t { explicit piecewise_construct_t() = default; };
+inline constexpr piecewise_construct_t piecewise_construct{};
+
+template <class T, class U> struct pair {
+    using first_type = T;
+    using second_type = U;
+    T first;
+    U second;
+
+    constexpr pair() requires(is_default_constructible_v<T> && is_default_constructible_v<U>) : first(), second() {}
+    constexpr pair(const T &a, const U &b) requires(is_copy_constructible_v<T> && is_copy_constructible_v<U>) : first(a), second(b) {}
+    template <class A = T, class B = U>
+        requires(is_constructible_v<T, A> && is_constructible_v<U, B>)
+    constexpr explicit(!is_convertible_v<A, T> || !is_convertible_v<B, U>) pair(A &&a, B &&b)
+        : first(std::forward<A>(a)), second(std::forward<B>(b)) {}
+    template <class A, class B>
+        requires(is_constructible_v<T, const A &> && is_constructible_v<U, const B &>)
+    constexpr explicit(!is_convertible_v<const A &, T> || !is_convertible_v<const B &, U>) pair(const pair<A, B> &p)
+        : first(p.first), second(p.second) {}
+    template <class A, class B>
+        requires(is_constructible_v<T, A> && is_constructible_v<U, B>)
+    constexpr explicit(!is_convertible_v<A, T> || !is_convertible_v<B, U>) pair(pair<A, B> &&p)
+        : first(std::forward<A>(p.first)), second(std::forward<B>(p.second)) {}
+    constexpr pair(const pair &) = default;
+    constexpr pair(pair &&) = default;
+    constexpr pair &operator=(const pair &p) requires(is_copy_assignable_v<T> && is_copy_assignable_v<U>)
+    {
+        first = p.first, second = p.second;
+        return *this;
+    }
+    constexpr pair &operator=(pair &&p) requires(is_move_assignable_v<T> && is_move_assignable_v<U>)
+    {
+        first = std::forward<T>(p.first), second = std::forward<U>(p.second);
+        return *this;
+    }
+    template <class A, class B> constexpr pair &operator=(const pair<A, B> &p)
+    {
+        first = p.first, second = p.second;
+        return *this;
+    }
+    template <class A, class B> constexpr pair &operator=(pair<A, B> &&p)
+    {
+        first = std::forward<A>(p.first), second = std::forward<B>(p.second);
+        return *this;
+    }
+    constexpr void swap(pair &p) noexcept
+    {
+        using std::swap;
+        swap(first, p.first);
+        swap(second, p.second);
+    }
+};
+template <class T, class U> pair(T, U) -> pair<T, U>;
+template <class T, class U> constexpr pair<decay_t<T>, decay_t<U>> make_pair(T &&a, U &&b)
+{ return pair<decay_t<T>, decay_t<U>>(std::forward<T>(a), std::forward<U>(b)); }
+template <class T, class U> constexpr void swap(pair<T, U> &a, pair<T, U> &b) noexcept { a.swap(b); }
+template <class T, class U> constexpr bool operator==(const pair<T, U> &a, const pair<T, U> &b)
+{ return a.first == b.first && a.second == b.second; }
+template <class T, class U> constexpr common_type_t<__cxx::three_way_t<T>, __cxx::three_way_t<U>>
+operator<=>(const pair<T, U> &a, const pair<T, U> &b)
+{
+    if (auto c = __cxx::three_way()(a.first, b.first); c != 0) return c;
+    return __cxx::three_way()(a.second, b.second);
+}
+
+// Structured bindings and get<>.
+template <class T> struct tuple_size;
+template <class T> struct tuple_size<const T> : tuple_size<T> {};
+template <class T> inline constexpr size_t tuple_size_v = tuple_size<T>::value;
+template <size_t i, class T> struct tuple_element;
+template <size_t i, class T> struct tuple_element<i, const T> { using type = const typename tuple_element<i, T>::type; };
+template <size_t i, class T> using tuple_element_t = typename tuple_element<i, T>::type;
+template <class T, class U> struct tuple_size<pair<T, U>> : integral_constant<size_t, 2> {};
+template <class T, class U> struct tuple_element<0, pair<T, U>> { using type = T; };
+template <class T, class U> struct tuple_element<1, pair<T, U>> { using type = U; };
+template <size_t i, class T, class U> constexpr auto &get(pair<T, U> &p) noexcept
+{ if constexpr (i == 0) return p.first; else return p.second; }
+template <size_t i, class T, class U> constexpr const auto &get(const pair<T, U> &p) noexcept
+{ if constexpr (i == 0) return p.first; else return p.second; }
+template <size_t i, class T, class U> constexpr auto &&get(pair<T, U> &&p) noexcept
+{ if constexpr (i == 0) return std::forward<T>(p.first); else return std::forward<U>(p.second); }
+
+} // namespace std
+#endif

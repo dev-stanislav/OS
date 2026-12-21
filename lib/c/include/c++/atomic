@@ -1,0 +1,97 @@
+#ifndef _CXX_ATOMIC
+#define _CXX_ATOMIC
+
+#include <stddef.h>
+#include <stdint.h>
+#include <type_traits>
+
+namespace std {
+
+enum class memory_order : int { relaxed, consume, acquire, release, acq_rel, seq_cst };
+inline constexpr memory_order memory_order_relaxed = memory_order::relaxed, memory_order_consume = memory_order::consume,
+    memory_order_acquire = memory_order::acquire, memory_order_release = memory_order::release,
+    memory_order_acq_rel = memory_order::acq_rel, memory_order_seq_cst = memory_order::seq_cst;
+
+namespace __cxx {
+// The order of a failed exchange must not release.
+constexpr memory_order failure(memory_order o) noexcept
+{ return o == memory_order::acq_rel ? memory_order::acquire : o == memory_order::release ? memory_order::relaxed : o; }
+}
+extern "C++" {
+inline void atomic_thread_fence(memory_order o) noexcept { __c11_atomic_thread_fence(int(o)); }
+inline void atomic_signal_fence(memory_order o) noexcept { __c11_atomic_signal_fence(int(o)); }
+}
+
+template <class T> struct atomic {
+    static_assert(is_trivially_copyable_v<T>);
+
+private:
+    _Atomic(T) v;
+
+public:
+    using value_type = T;
+    static constexpr bool is_always_lock_free = __atomic_always_lock_free(sizeof(T), 0);
+    bool is_lock_free() const noexcept { return is_always_lock_free; }
+    constexpr atomic() noexcept : v(T()) {}
+    constexpr atomic(T x) noexcept : v(x) {}
+    atomic(const atomic &) = delete;
+    atomic &operator=(const atomic &) = delete;
+    T operator=(T x) noexcept { store(x); return x; }
+    operator T() const noexcept { return load(); }
+    T load(memory_order o = memory_order::seq_cst) const noexcept { return __c11_atomic_load(&v, int(o)); }
+    void store(T x, memory_order o = memory_order::seq_cst) noexcept { __c11_atomic_store(&v, x, int(o)); }
+    T exchange(T x, memory_order o = memory_order::seq_cst) noexcept { return __c11_atomic_exchange(&v, x, int(o)); }
+    bool compare_exchange_strong(T &old, T x, memory_order yes, memory_order no) noexcept
+    { return __c11_atomic_compare_exchange_strong(&v, &old, x, int(yes), int(no)); }
+    bool compare_exchange_strong(T &old, T x, memory_order o = memory_order::seq_cst) noexcept
+    { return compare_exchange_strong(old, x, o, __cxx::failure(o)); }
+    bool compare_exchange_weak(T &old, T x, memory_order yes, memory_order no) noexcept
+    { return __c11_atomic_compare_exchange_weak(&v, &old, x, int(yes), int(no)); }
+    bool compare_exchange_weak(T &old, T x, memory_order o = memory_order::seq_cst) noexcept
+    { return compare_exchange_weak(old, x, o, __cxx::failure(o)); }
+
+    using difference = conditional_t<is_pointer_v<T>, ptrdiff_t, T>;
+    static constexpr bool counts = (is_integral_v<T> && !is_same_v<T, bool>) || is_pointer_v<T>;
+    static constexpr bool has_bits = is_integral_v<T> && !is_same_v<T, bool>;
+    T fetch_add(difference d, memory_order o = memory_order::seq_cst) noexcept requires(counts) { return __c11_atomic_fetch_add(&v, d, int(o)); }
+    T fetch_sub(difference d, memory_order o = memory_order::seq_cst) noexcept requires(counts) { return __c11_atomic_fetch_sub(&v, d, int(o)); }
+    T fetch_and(T x, memory_order o = memory_order::seq_cst) noexcept requires(has_bits) { return __c11_atomic_fetch_and(&v, x, int(o)); }
+    T fetch_or(T x, memory_order o = memory_order::seq_cst) noexcept requires(has_bits) { return __c11_atomic_fetch_or(&v, x, int(o)); }
+    T fetch_xor(T x, memory_order o = memory_order::seq_cst) noexcept requires(has_bits) { return __c11_atomic_fetch_xor(&v, x, int(o)); }
+    T operator++() noexcept requires(counts) { return T(fetch_add(1) + 1); }
+    T operator--() noexcept requires(counts) { return T(fetch_sub(1) - 1); }
+    T operator++(int) noexcept requires(counts) { return fetch_add(1); }
+    T operator--(int) noexcept requires(counts) { return fetch_sub(1); }
+    T operator+=(difference d) noexcept requires(counts) { return T(fetch_add(d) + d); }
+    T operator-=(difference d) noexcept requires(counts) { return T(fetch_sub(d) - d); }
+    T operator&=(T x) noexcept requires(has_bits) { return T(fetch_and(x) & x); }
+    T operator|=(T x) noexcept requires(has_bits) { return T(fetch_or(x) | x); }
+    T operator^=(T x) noexcept requires(has_bits) { return T(fetch_xor(x) ^ x); }
+};
+template <class T> atomic(T) -> atomic<T>;
+
+class atomic_flag {
+    _Atomic(bool) v = false;
+
+public:
+    constexpr atomic_flag() noexcept = default;
+    atomic_flag(const atomic_flag &) = delete;
+    atomic_flag &operator=(const atomic_flag &) = delete;
+    bool test_and_set(memory_order o = memory_order::seq_cst) noexcept { return __c11_atomic_exchange(&v, true, int(o)); }
+    bool test(memory_order o = memory_order::seq_cst) const noexcept { return __c11_atomic_load(&v, int(o)); }
+    void clear(memory_order o = memory_order::seq_cst) noexcept { __c11_atomic_store(&v, false, int(o)); }
+};
+
+using atomic_bool = atomic<bool>;
+using atomic_int = atomic<int>;
+using atomic_uint = atomic<unsigned>;
+using atomic_long = atomic<long>;
+using atomic_ulong = atomic<unsigned long>;
+using atomic_size_t = atomic<size_t>;
+using atomic_int32_t = atomic<int32_t>;
+using atomic_uint32_t = atomic<uint32_t>;
+using atomic_int64_t = atomic<int64_t>;
+using atomic_uint64_t = atomic<uint64_t>;
+
+} // namespace std
+#endif
