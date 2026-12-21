@@ -109,6 +109,8 @@ struct TextDocument::Impl {
     int depth = 0;
     bool sealed = false;                            // the next edit starts a new group
     uint64_t version = 1;
+    std::vector<std::pair<int, EditCallback>> observers;
+    int nextObserver = 1;
 
     // Changes the text without recording it.
     bool apply(size_t start, size_t end, std::string_view text)
@@ -190,6 +192,23 @@ struct TextDocument::Impl {
 TextDocument::TextDocument() : impl_(std::make_unique<Impl>()) {}
 TextDocument::~TextDocument() = default;
 
+int TextDocument::observe(EditCallback callback)
+{
+    impl_->observers.emplace_back(impl_->nextObserver, std::move(callback));
+    return impl_->nextObserver++;
+}
+void TextDocument::unobserve(int id)
+{
+    auto& all = impl_->observers;
+    all.erase(std::remove_if(all.begin(), all.end(), [id](const auto& o) { return o.first == id; }), all.end());
+}
+void TextDocument::notify(size_t start, size_t removed, size_t inserted)
+{
+    // Views first: the application may ask them about the new text.
+    for (size_t i = 0; i < impl_->observers.size(); i++) impl_->observers[i].second(start, removed, inserted);
+    if (onEdit) onEdit(start, removed, inserted);
+}
+
 void TextDocument::setText(std::string_view text)
 {
     Impl& d = *impl_;
@@ -198,7 +217,7 @@ void TextDocument::setText(std::string_view text)
     d.edits.clear();
     d.applied = d.saved = 0;
     d.sealed = false;
-    if (onEdit) onEdit(0, old, text.size());
+    notify(0, old, text.size());
 }
 std::string TextDocument::text() const { return text(0, length()); }
 std::string TextDocument::text(size_t start, size_t end) const
@@ -270,7 +289,7 @@ void TextDocument::replace(size_t start, size_t end, std::string_view text, bool
         d.applied++;
     }
     d.sealed = false;
-    if (onEdit) onEdit(start, end - start, text.size());
+    notify(start, end - start, text.size());
 }
 void TextDocument::beginGroup()
 {
@@ -293,7 +312,7 @@ size_t TextDocument::undo()
         if (!d.apply(e.start, e.start + e.inserted.size(), e.removed)) break;
         d.applied--;
         caret = e.start + e.removed.size();
-        if (onEdit) onEdit(e.start, e.inserted.size(), e.removed.size());
+        notify(e.start, e.inserted.size(), e.removed.size());
     }
     d.sealed = true;
     return caret;
@@ -308,7 +327,7 @@ size_t TextDocument::redo()
         if (!d.apply(e.start, e.start + e.removed.size(), e.inserted)) break;
         d.applied++;
         caret = e.start + e.inserted.size();
-        if (onEdit) onEdit(e.start, e.removed.size(), e.inserted.size());
+        notify(e.start, e.removed.size(), e.inserted.size());
     }
     d.sealed = true;
     return caret;

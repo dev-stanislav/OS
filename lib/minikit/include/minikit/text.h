@@ -8,6 +8,7 @@ namespace mk {
 class TextField : public View {
 public:
     explicit TextField(std::string text = "", std::string placeholder = "");
+    ~TextField() override;
     const std::string& text() const { return text_; }
     void setText(std::string text);             // does not call onChange
     std::string placeholder;
@@ -25,22 +26,53 @@ public:
     std::function<void()> onCancel;             // Escape
     void selectAll();
     void select(int start, int end);            // byte offsets
+    int selectionStart() const { return std::min(caret_, anchor_); }
+    int selectionEnd() const { return std::max(caret_, anchor_); }
+    void insert(std::string_view text);         // replaces the selection, calls onChange
+    void cut();                                 // nothing happens in secure fields
+    void copy();
+    void paste();
+    void undo();
+    void redo();
+    bool canUndo() const { return !undo_.empty(); }
+    bool canRedo() const { return !redo_.empty(); }
     void selectStem();                          // "name" of "name.txt"
     Size measure(Size available) override;
     void paint(Painter& p) override;
     bool mouseDown(const MouseEvent& e) override;
     void mouseDrag(const MouseEvent& e) override;
+    void mouseUp(const MouseEvent& e) override;
+    void mouseMove(const MouseEvent& e) override;
+    void mouseLeave() override;
+    void mouseEnter() override { invalidate(); }
     bool keyDown(const KeyEvent& e) override;
     bool contextMenuAt(Point p) override;
     void focusChanged(bool focused) override;
-    Cursor cursorAt(Point) override { return Cursor::Text; }
+    Cursor cursorAt(Point p) override;
+    std::string accessibleText() const override;        // never the text of a secure field
 private:
     struct State { std::string text; int caret, anchor; };
+    enum class Step { None, Typing, Deleting, Other };
+    std::string shown() const;                  // what is drawn (dots when secure)
+    int toShown(int offset) const;
+    int fromShown(int offset) const;
+    Rect textRect() const;
+    Rect clearRect() const;
+    Rect caretRect() const;
+    int offsetAt(float x) const;
+    void moveTo(int caret, bool extend);
+    bool change(int start, int end, std::string_view inserted, Step step);
+    void restore(std::vector<State>& from, std::vector<State>& to);
+    void reveal();
+    void restartBlink();
     std::string text_;
     int caret_ = 0, anchor_ = 0;
     float scroll_ = 0;
     std::vector<State> undo_, redo_;
-    uint64_t blink_ = 0;
+    Step lastStep_ = Step::None;
+    int blinkTimer_ = 0, clicks_ = 0, wordStart_ = 0, wordEnd_ = 0;
+    bool caretOn_ = false, clearHot_ = false, clearPressed_ = false;
+    std::shared_ptr<int> alive_ = std::make_shared<int>(0);     // for clipboard answers
 };
 class SearchField : public TextField {
 public:
@@ -63,7 +95,8 @@ public:
     int lineAt(size_t position) const;
     std::string lineText(int line) const;
 
-    // One undoable edit; typing is merged into groups.
+    // One undoable edit; typing is merged into groups.  An empty edit
+    // (start == end, no text) only ends the current group.
     void replace(size_t start, size_t end, std::string_view text, bool mergeable = false);
     void beginGroup();
     void endGroup();
@@ -77,18 +110,29 @@ public:
     // Returns npos when not found.  Wraps around when asked.
     static constexpr size_t npos = static_cast<size_t>(-1);
     struct FindOptions { bool matchCase = false, wholeWord = false, backwards = false, wrap = true; };
+    // Forwards: the first match starting at or after `from`; backwards: the last
+    // one ending at or before it.
     size_t find(std::string_view needle, size_t from, FindOptions options) const;
-    // (start, removed bytes, inserted bytes)
-    std::function<void(size_t, size_t, size_t)> onEdit;
+    // (start, removed bytes, inserted bytes), after every change.  onEdit is for
+    // the application; views register themselves, so a document may be shown in
+    // several.
+    using EditCallback = std::function<void(size_t, size_t, size_t)>;
+    EditCallback onEdit;
+    int observe(EditCallback callback);         // returns an id
+    void unobserve(int id);
 private:
     struct Impl;
+    void notify(size_t start, size_t removed, size_t inserted);
     std::unique_ptr<Impl> impl_;
 };
 
 // Multi-line editor on a TextDocument; fast for files of several megabytes.
+// Lines are measured when they are first seen; until then their height is an
+// estimate.  Lines of more than 10000 bytes are wrapped even without `wrap`.
 class TextView : public View {
 public:
     explicit TextView(std::shared_ptr<TextDocument> document = nullptr);
+    ~TextView() override;
     TextDocument& document() { return *document_; }
     std::string text() const { return document_->text(); }
     void setText(std::string_view text);
@@ -110,7 +154,7 @@ public:
     size_t selectionEnd() const { return caret_ < anchor_ ? anchor_ : caret_; }
     void select(size_t anchor, size_t caret);   // scrolls to the caret
     std::string selectedText() const;
-    void insert(std::string_view text);         // replaces the selection
+    void insert(std::string_view text);         // replaces the selection, even if readOnly
     void cut();
     void copy();
     void paste();
@@ -129,12 +173,17 @@ public:
     bool mouseDown(const MouseEvent& e) override;
     void mouseDrag(const MouseEvent& e) override;
     void mouseUp(const MouseEvent& e) override;
+    void mouseMove(const MouseEvent& e) override;
+    void mouseLeave() override;
     bool scroll(const ScrollEvent& e) override;
     bool keyDown(const KeyEvent& e) override;
     bool contextMenuAt(Point p) override;
     void focusChanged(bool focused) override;
+    void themeChanged() override;
     Cursor cursorAt(Point p) override;
+    Rect caretRect() const;                     // in the view, for popups at the caret
     int dragOver(const DragEvent& e) override;
+    void dragLeave() override;
     int dropped(const DragEvent& e) override;
 private:
     struct Impl;
