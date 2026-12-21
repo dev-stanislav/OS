@@ -172,7 +172,7 @@ static void test_basics() {
     q.headers = {{"X-One", "1"}, {"Accept", "text/html"}, {"User-Agent", ""}, {"Content-Length", "77"}};
     r = http::fetch(q);
     CHECK(r.body.starts_with("GET /echo?a=b%20c\n") && has(r.body, "X-One: 1\n") && has(r.body, "Accept: text/html\n"));
-    CHECK(!has(r.body, "User-Agent") && !has(r.body, "*/*") && !has(r.body, "77") && has(r.body, "gzip, deflate"));
+    CHECK(!has(r.body, "User-Agent") && !has(r.body, "*/*") && !has(r.body, "Content-Length") && has(r.body, "gzip, deflate"));
     CHECK(has(r.body, "Host: localhost:" + std::to_string(port_of("http"))) && r.url == at("http", "/echo?a=b%20c#frag"));
     q = Request();
     q.url = at("http", "/echo");
@@ -466,6 +466,9 @@ static void test_pool() {
     http::closeIdleConnections();
     const std::string brief = http::get(at("http", "/peer?ka=timeout%3D1")).body;
     CHECK(http::get(at("http", "/peer")).body != brief);
+    // The server sends a body where none is allowed: it must not become the next answer.
+    for (int i = 0; i < 30; i++)
+        CHECK(http::get(at("http", "/status/204")).body.empty() && http::get(at("http", "/hello")).body == "Hello, world!\n");
     // An unfinished answer spoils the connection.
     http::closeIdleConnections();
     const std::string before = http::get(at("http", "/peer")).body;
