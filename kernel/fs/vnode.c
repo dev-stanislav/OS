@@ -43,7 +43,7 @@ struct vnode *vnode_get_or_new(struct mount *mnt, u64 ino, bool *is_new)
         wait_event(&state_wait, !in_transition(mnt, ino));
     }
     vi = kzalloc(sizeof(*vi));
-    if (!vi) return NULL;
+    if (!vi) return ERR_PTR(-ENOMEM);
     vi->filling = true;
     vi->v.refcount = 1;
     vi->v.mnt = mnt;
