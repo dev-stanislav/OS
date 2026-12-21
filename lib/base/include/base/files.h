@@ -20,7 +20,10 @@ std::string pathExtension(std::string_view path);       // -> "txt" (lower case)
 std::string pathNormalize(std::string_view path);       // "." ".." "//"
 std::string pathDisplay(std::string_view path);         // home directory as "~"
 
-std::string homeDir();
+// System paths ("/System/Library/Fonts").  Unchanged on MiniOS; native tests put
+// the directory named by the environment variable MINIOS_ROOT in front.
+std::string rootPath(const std::string& path);
+std::string homeDir();                                  // $HOME, else from the user database
 // Desktop, Documents, Downloads, Pictures, Music, or "" for the home itself.
 std::string userDir(const char* name);
 // ~/Library/Application Support/<app>, created when missing.

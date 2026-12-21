@@ -1,6 +1,7 @@
 /* Luma window server protocol, version 1.
  *
- * Transport: AF_UNIX SOCK_SEQPACKET at LUMA_SOCKET.  One message per packet:
+ * Transport: AF_UNIX SOCK_SEQPACKET at LUMA_SOCKET, or at the path in the
+ * environment variable LUMA_DISPLAY (tests).  One message per packet:
  * struct luma_header followed by the body of its type; all integers are in
  * native byte order.  Variable parts follow the fixed structure directly.
  * Descriptors (shared memory) travel as SCM_RIGHTS in the same packet.
