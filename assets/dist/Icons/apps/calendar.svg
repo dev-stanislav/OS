@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="g1" gradientUnits="userSpaceOnUse" x1="0" y1="4" x2="0" y2="57.5"><stop offset="0" stop-color="#FDFCFA"/><stop offset="1" stop-color="#E9E6E0"/></linearGradient>
+    <linearGradient id="g2" gradientUnits="userSpaceOnUse" x1="0" y1="4" x2="0" y2="30"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.9"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>
+    <linearGradient id="g3" gradientUnits="userSpaceOnUse" x1="0" y1="4" x2="0" y2="19.5"><stop offset="0" stop-color="#E87A92"/><stop offset="1" stop-color="#C9446A"/></linearGradient>
+  </defs>
+  <rect x="5" y="6.5" width="54" height="53.5" rx="15" fill="#BDB8AE"/>
+  <rect x="5" y="4" width="54" height="53.5" rx="15" fill="url(#g1)"/>
+  <rect x="5.5" y="4.5" width="53" height="52.5" rx="14.5" fill="none" stroke="url(#g2)" stroke-width="1"/>
+  <path d="M20 4h24a15 15 0 0 1 15 15v0.5H5V19A15 15 0 0 1 20 4z" fill="url(#g3)"/>
+  <rect x="5" y="19.5" width="54" height="1" rx="0" fill="#000000" fill-opacity="0.12"/>
+  <circle cx="20" cy="11.75" r="2.3" fill="#7E1F39"/>
+  <circle cx="44" cy="11.75" r="2.3" fill="#7E1F39"/>
+  <rect x="20.7" y="26" width="6" height="5.6" rx="1.8" fill="#C6C0B5"/>
+  <rect x="29" y="26" width="6" height="5.6" rx="1.8" fill="#C6C0B5"/>
+  <rect x="37.3" y="26" width="6" height="5.6" rx="1.8" fill="#C6C0B5"/>
+  <rect x="45.6" y="26" width="6" height="5.6" rx="1.8" fill="#C6C0B5"/>
+  <rect x="12.4" y="35" width="6" height="5.6" rx="1.8" fill="#C6C0B5"/>
+  <rect x="20.7" y="35" width="6" height="5.6" rx="1.8" fill="#C6C0B5"/>
+  <rect x="29" y="35" width="6" height="5.6" rx="1.8" fill="#C6C0B5"/>
+  <rect x="37.3" y="35" width="6" height="5.6" rx="1.8" fill="#C6C0B5"/>
+  <rect x="45.6" y="35" width="6" height="5.6" rx="1.8" fill="#C6C0B5"/>
+  <rect x="12.4" y="44" width="6" height="5.6" rx="1.8" fill="#C6C0B5"/>
+  <rect x="20.7" y="44" width="6" height="5.6" rx="1.8" fill="#C6C0B5"/>
+  <rect x="29" y="44" width="6" height="5.6" rx="1.8" fill="#C6C0B5"/>
+  <rect x="37.3" y="44" width="6" height="5.6" rx="1.8" fill="#C6C0B5"/>
+  <g transform="translate(0 1.25)" opacity="0.2"><circle cx="32" cy="37.7" r="6.4" fill="#000000"/></g>
+  <circle cx="32" cy="37.7" r="6.4" fill="#D2551F"/>
+  <rect x="29.4" y="35.1" width="5.2" height="5.2" rx="1.6" fill="#FFF3E6"/>
+</svg>
