@@ -340,7 +340,7 @@ void CollectionInput::startDragging(Point p)
     // Icon and name of the item, with the number of the others.
     const Theme& t = theme();
     std::string label = title ? title(item) : "";
-    if (items.size() > 1) label = base::format(tr("%d items"), static_cast<int>(items.size()));
+    if (items.size() > 1) label = base::trn("%d item|%d items", static_cast<int64_t>(items.size()));
     float scale = c->window() ? c->window()->scale() : 1;
     Icon icon = picture ? picture(item) : Icon();
     float left = icon ? 34 : 10, w = std::min(260.0f, left + std::ceil(t.body.width(label)) + 12), h = 30;

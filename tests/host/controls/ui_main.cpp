@@ -29,6 +29,23 @@ TEST(pictures)
     }
 }
 
+// Longer words of another language fit as well.
+TEST(translated)
+{
+    base::setLanguage("uk");
+    base::loadTranslations("examples/gallery/uk.lang");
+    for (int i = 0; i < kPageCount; i++) {
+        ui::begin();
+        auto* w = Window::create({.title = tr("Controls"), .size = {860, 580}});
+        w->setContentView(makeGallery(i));
+        w->show();
+        ui::advance(700);
+        if (i < 5) picture(w, std::string("gallery-") + kPages[i].name + "-uk");
+    }
+    CHECK(std::string(tr("Buttons")) != "Buttons");
+    base::setLanguage("en");
+}
+
 // Whatever the user does to the gallery, nothing crashes or runs away.
 TEST(monkey)
 {

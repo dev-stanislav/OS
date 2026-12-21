@@ -175,7 +175,8 @@ void GraphView::paint(Painter& p)
         gfx_path_line(area, r.right(), r.bottom());
         gfx_path_close(area);
         if (s.filled) {
-            gfx_paint fill = gfx_paint_linear(0, r.y, gfx_with_alpha(s.color, 0.30f), 0, r.bottom(), gfx_with_alpha(s.color, 0.08f));
+            gfx_paint fill = gfx_paint_linear(0, r.y, gfx_with_alpha(s.color, 0.30f), 0,
+                                              r.bottom(), gfx_with_alpha(s.color, 0.08f));
             gfx_fill_path(p.canvas(), area, &fill, GFX_NONZERO);
         }
         gfx_paint stroke = gfx_paint_color(s.color);
