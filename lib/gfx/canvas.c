@@ -298,9 +298,28 @@ void gfx_fill_rrect(gfx_canvas *c, gfx_rectf r, float radius, gfx_color color)
     gfx_fill_path_source(c, &path, &gfx_top(c)->matrix, &s, GFX_NONZERO);
 }
 
+/* A rounded rectangle wound the other way round, for use as a hole. */
+static void rrect_hole(gfx_path *p, gfx_rectf r, float radius)
+{
+    float x0 = r.x, y0 = r.y, x1 = r.x + r.w, y1 = r.y + r.h;
+    float rad = GFX_MAX(GFX_MIN(radius, GFX_MIN(r.w, r.h) * 0.5f), 0.0f), k = rad * 0.4477152502f;
+    gfx_path_move(p, x0 + rad, y0);
+    if (rad > 0) gfx_path_cubic(p, x0 + k, y0, x0, y0 + k, x0, y0 + rad);
+    gfx_path_line(p, x0, y1 - rad);
+    if (rad > 0) gfx_path_cubic(p, x0, y1 - k, x0 + k, y1, x0 + rad, y1);
+    gfx_path_line(p, x1 - rad, y1);
+    if (rad > 0) gfx_path_cubic(p, x1 - k, y1, x1, y1 - k, x1, y1 - rad);
+    gfx_path_line(p, x1, y0 + rad);
+    if (rad > 0) gfx_path_cubic(p, x1, y0 + k, x1 - k, y0, x1 - rad, y0);
+    gfx_path_close(p);
+}
+
 /* The stroke is centred on the outline of r, like a path stroke: a crisp one
- * pixel border needs r on half pixels.  Drawn as the ring between two rounded
- * rectangles, which is exact and needs no stroker. */
+ * pixel border needs r on half pixels.  Drawn as the outer rounded rectangle
+ * with the inner one as a hole, which is exact and needs no stroker.  The
+ * hole runs the other way round on purpose: coverage is accumulated per
+ * pixel, and only opposite edges cancel correctly when both borders of a
+ * thin ring fall into the same pixel. */
 void gfx_stroke_rrect(gfx_canvas *c, gfx_rectf r, float radius, float width, gfx_color color)
 {
     struct gfx_source s = solid_source(c, color);
@@ -311,8 +330,8 @@ void gfx_stroke_rrect(gfx_canvas *c, gfx_rectf r, float radius, float width, gfx
     gfx_path_rrect(&path, gfx_rectf_make(r.x - h, r.y - h, r.w + width, r.h + width),
                    rad > 0 ? rad + h : 0);
     if (r.w > width && r.h > width)
-        gfx_path_rrect(&path, gfx_rectf_make(r.x + h, r.y + h, r.w - width, r.h - width), rad - h);
-    gfx_fill_path_source(c, &path, &gfx_top(c)->matrix, &s, GFX_EVENODD);
+        rrect_hole(&path, gfx_rectf_make(r.x + h, r.y + h, r.w - width, r.h - width), rad - h);
+    gfx_fill_path_source(c, &path, &gfx_top(c)->matrix, &s, GFX_NONZERO);
 }
 
 void gfx_fill_circle(gfx_canvas *c, float cx, float cy, float r, gfx_color color)

@@ -106,13 +106,28 @@ static inline uint32_t resolve(const int32_t *acc)
 
 static void scale_row(const uint32_t *src, uint32_t *dst, const struct axis *a)
 {
+    int taps = a->taps;
     for (int j = 0; j < a->n; j++) {
-        const int16_t *w = a->w + (size_t)j * (size_t)a->taps;
+        const int16_t *w = a->w + (size_t)j * (size_t)taps;
         const uint32_t *p = src + a->first[j];
+#ifdef GFX_SSE2
+        const __m128i zero = _mm_setzero_si128();
+        __m128i acc = _mm_set1_epi32(1 << (WBITS - 1));
+        for (int k = 0; k < taps; k++) {
+            if (!w[k]) continue;                /* may lie outside the source row */
+            __m128i px = _mm_unpacklo_epi8(_mm_cvtsi32_si128((int)p[k]), zero);
+            acc = _mm_add_epi32(acc, _mm_madd_epi16(_mm_unpacklo_epi16(px, zero), _mm_set1_epi32(w[k])));
+        }
+        acc = _mm_srai_epi32(acc, WBITS);
+        acc = _mm_packs_epi32(acc, acc);
+        dst[j] = (uint32_t)_mm_cvtsi128_si32(_mm_packus_epi16(acc, acc));
+#else
         int32_t acc[4] = {0, 0, 0, 0};
-        for (int k = 0; k < a->taps; k++)
-            if (w[k]) accumulate(acc, p + k, 1, w[k]);
+        for (int k = 0; k < taps; k++)
+            if (w[k])
+                for (int c = 0; c < 4; c++) acc[c] += (int32_t)(p[k] >> (8 * c) & 255) * w[k];
         dst[j] = resolve(acc);
+#endif
     }
 }
 

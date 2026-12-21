@@ -35,6 +35,52 @@ static inline uint32_t sample(const struct gfx_sampler *s, int32_t u, int32_t v)
     return s->stencil ? gfx_px_scale(s->tint, (int)(p >> 24)) : p;
 }
 
+/* Bilinear sample whose four texels are known to lie inside the image. */
+static inline uint32_t sample_inside(const struct gfx_sampler *s, int32_t u, int32_t v)
+{
+    const gfx_surface *im = s->image;
+    u -= 32768;
+    v -= 32768;
+    const uint32_t *r0 = im->pixels + (size_t)(v >> 16) * (size_t)im->stride + (u >> 16);
+    const uint32_t *r1 = r0 + im->stride;
+    unsigned fu = (unsigned)(u >> 8) & 255, fv = (unsigned)(v >> 8) & 255;
+#ifdef GFX_SSE2
+    const __m128i zero = _mm_setzero_si128(), half = _mm_set1_epi16(128);
+    __m128i wx = _mm_unpacklo_epi64(_mm_set1_epi16((short)(256 - fu)), _mm_set1_epi16((short)fu));
+    __m128i t = _mm_mullo_epi16(_mm_unpacklo_epi8(_mm_loadl_epi64((const __m128i *)r0), zero), wx);
+    __m128i b = _mm_mullo_epi16(_mm_unpacklo_epi8(_mm_loadl_epi64((const __m128i *)r1), zero), wx);
+    t = _mm_srli_epi16(_mm_add_epi16(_mm_add_epi16(t, _mm_srli_si128(t, 8)), half), 8);
+    b = _mm_srli_epi16(_mm_add_epi16(_mm_add_epi16(b, _mm_srli_si128(b, 8)), half), 8);
+    t = _mm_add_epi16(_mm_mullo_epi16(t, _mm_set1_epi16((short)(256 - fv))), _mm_mullo_epi16(b, _mm_set1_epi16((short)fv)));
+    t = _mm_srli_epi16(_mm_add_epi16(t, half), 8);
+    uint32_t p = (uint32_t)_mm_cvtsi128_si32(_mm_packus_epi16(t, t));
+#else
+    uint32_t p = lerp_px(lerp_px(r0[0], r0[1], fu), lerp_px(r1[0], r1[1], fu), fv);
+#endif
+    if (im->opaque) p |= 0xff000000u;
+    return s->stencil ? gfx_px_scale(s->tint, (int)(p >> 24)) : p;
+}
+
+/* The pixels i of a run for which start + i * step stays within lo..hi. */
+static void range_inside(int32_t start, int32_t step, int32_t lo, int32_t hi, int n, int *from, int *to)
+{
+    int a = 0, b = n;
+    if (step == 0) {
+        if (start < lo || start > hi) b = 0;
+    } else {
+        /* doubles for the estimate, integers for the proof */
+        double first = ((double)(step > 0 ? lo : hi) - start) / step;
+        double last = ((double)(step > 0 ? hi : lo) - start) / step;
+        a = first > 0 ? (first < n ? (int)first + 1 : n) : 0;
+        b = last < n ? (last > 0 ? (int)last : 0) : n;
+        while (a > 0 && (int64_t)start + (int64_t)(a - 1) * step >= lo && (int64_t)start + (int64_t)(a - 1) * step <= hi) a--;
+        while (a < b && ((int64_t)start + (int64_t)a * step < lo || (int64_t)start + (int64_t)a * step > hi)) a++;
+        while (b > a && ((int64_t)start + (int64_t)(b - 1) * step < lo || (int64_t)start + (int64_t)(b - 1) * step > hi)) b--;
+    }
+    *from = GFX_MAX(*from, a);
+    *to = GFX_MIN(*to, b);
+}
+
 void gfx_sampler_shade(const void *sampler, int x, int y, int n, uint32_t *out)
 {
     const struct gfx_sampler *s = sampler;
@@ -45,6 +91,7 @@ void gfx_sampler_shade(const void *sampler, int x, int y, int n, uint32_t *out)
     if (u > -lim && u < lim && v > -lim && v < lim && u1 > -lim && u1 < lim && v1 > -lim && v1 < lim) {
         int32_t ui = (int32_t)(u * 65536.0), vi = (int32_t)(v * 65536.0);
         int32_t dui = (int32_t)(du * 65536.0), dvi = (int32_t)(dv * 65536.0);
+        int i = 0;
         /* Unscaled, unrotated nearest sampling inside the image is a copy. */
         if (dui == 65536 && dvi == 0 && !s->stencil && !s->image->opaque
             && (s->filter == GFX_NEAREST || (!((ui - 32768) & 0xff00) && !((vi - 32768) & 0xff00)))) {
@@ -57,7 +104,15 @@ void gfx_sampler_shade(const void *sampler, int x, int y, int n, uint32_t *out)
                 return;
             }
         }
-        for (int i = 0; i < n; i++, ui += dui, vi += dvi) out[i] = sample(s, ui, vi);
+        if (s->filter != GFX_NEAREST && s->from.w > 1 && s->from.h > 1) {
+            /* the middle of the run needs no clamping at the image borders */
+            int from = 0, to = n;
+            range_inside(ui, dui, (s->from.x << 16) + 32768, ((s->from.x + s->from.w - 1) << 16) + 32767, n, &from, &to);
+            range_inside(vi, dvi, (s->from.y << 16) + 32768, ((s->from.y + s->from.h - 1) << 16) + 32767, n, &from, &to);
+            for (; i < from && i < n; i++, ui += dui, vi += dvi) out[i] = sample(s, ui, vi);
+            for (; i < to; i++, ui += dui, vi += dvi) out[i] = sample_inside(s, ui, vi);
+        }
+        for (; i < n; i++, ui += dui, vi += dvi) out[i] = sample(s, ui, vi);
         return;
     }
     /* Far outside the fixed point range: clamp each coordinate on its own. */
