@@ -496,6 +496,23 @@ KTEST(vm_stack_grows_down_to_a_guard)
     /* Ordinary areas do not grow. */
     KEXPECT_EQ(poke(below - 8, 8), -EFAULT);
     leave(vm);
+
+    /* mmap keeps out of the space a stack may still grow into. */
+    vm = enter_new();
+    KEXPECT(vm != NULL);
+    stack = USER_STACK_TOP - 4 * PG;
+    KEXPECT_EQ(vm_map_anon(vm, &stack, 4 * PG, rw, MAP_PRIVATE | MAP_FIXED | VMA_STACK), 0);
+    vaddr_t hint = stack - 64 * PG, placed = 0;
+    KEXPECT_EQ(vm_map_anon(vm, &hint, 16 * PG, rw, MAP_PRIVATE), 0);   /* explicit: allowed */
+    KEXPECT_EQ(hint, stack - 64 * PG);
+    vm->mmap_hint = stack - 1024 * PG;          /* as if everything below were taken */
+    KEXPECT_EQ(vm_map_anon(vm, &placed, 16 * PG, rw, MAP_PRIVATE), 0);
+    KEXPECT(placed + 16 * PG <= stack - 64 * PG);
+    vm->mmap_hint = stack - 40 * PG;            /* only the reserve is left: look elsewhere */
+    placed = 0;
+    KEXPECT_EQ(vm_map_anon(vm, &placed, 16 * PG, rw, MAP_PRIVATE), 0);
+    KEXPECT(placed + 16 * PG <= stack - 64 * PG);
+    leave(vm);
 }
 
 static void churn(void)

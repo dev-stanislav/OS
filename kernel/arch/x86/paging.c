@@ -106,16 +106,6 @@ void kunmap_range(vaddr_t va, size_t size)
     }
 }
 
-void kprotect_range(vaddr_t va, size_t size, pte_t flags)
-{
-    for (size_t off = 0; off < size; off += PAGE_SIZE) {
-        pte_t *pte = pt_walk(&kernel_space, va + off, true);
-        if (!pte || !(*pte & PTE_P)) continue;
-        *pte = (*pte & PTE_ADDR) | PTE_P | PTE_G | flags;
-        tlb_flush_page(va + off);
-    }
-}
-
 /* Permissions of a page of the kernel image, by section. */
 static pte_t image_flags(paddr_t pa)
 {

@@ -140,7 +140,13 @@ void arch_set_tls(struct thread *t, uintptr_t base)
 {
     irqflags_t flags = irq_save();
     t->arch.tls_base = base;
-    /* i686: the user's %gs is reloaded from the descriptor on the way out. */
-    if (t == current) arch_set_tls_base(base);
+    if (t == current) {
+        arch_set_tls_base(base);
+#ifndef __x86_64__
+        /* %gs is reloaded from the descriptor on the way out; make sure it
+         * names the TLS segment even if the program cleared it. */
+        if (t->tf && TF_FROM_USER(t->tf)) t->tf->gs = SEL_UTLS;
+#endif
+    }
     irq_restore(flags);
 }

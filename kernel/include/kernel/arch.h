@@ -44,7 +44,10 @@
  * of a process's first thread as its pid.  Returns ERR_PTR(-ENOMEM). */
 struct thread *thread_create(struct process *proc, const char *name, void (*fn)(void *),
                              void *arg);
-struct thread *thread_find(int tid);    /* NULL when gone */
+/* NULL when gone.  Dead threads are freed by a kernel thread: the result
+ * (like any thread pointer taken from a list) is valid until the caller
+ * blocks. */
+struct thread *thread_find(int tid);
 extern list_t all_threads;              /* every thread, via all_node */
 
 /* Give `t` (not yet started) user-mode state: an FPU save area and a TLS
