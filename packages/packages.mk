@@ -1,6 +1,6 @@
 # Sample packages and the repository on the system image.  Included by the root
 # Makefile; every directory packages/<id>/ is one package:
-#   package.json, payload/**    see docs/PACKAGES.md
+#   package.json, payload/**, app.json (applications)    see docs/PACKAGES.md
 #   src/*.c *.cpp               one program, installed as $(PKG_PROGRAM_<id>)
 #   build.py                    writes more payload into the directory it is given
 #
@@ -48,7 +48,7 @@ $(B)/packages/$(1).mpk: $(B)/packages/$(1).generated
 endef
 
 define PACKAGE
-$(B)/packages/$(1).mpk: packages/$(1)/package.json $(call rwildcard,packages/$(1)/payload,*) \
+$(B)/packages/$(1).mpk: packages/$(1)/package.json $(wildcard packages/$(1)/app.json) $(call rwildcard,packages/$(1)/payload,*) \
     $(PKG_KEY) $(PKG_TOOLS)
 	$$(call say,MKPKG,$(1))
 	@mkdir -p $(B)/packages/$(1)

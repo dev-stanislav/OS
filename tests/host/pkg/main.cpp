@@ -781,7 +781,8 @@ int main(int argc, char** argv)
     if (r.status) return printf("fixtures.py failed:\n%s\n", r.output.c_str()), 1;
     struct { const char* name; void (*run)(); } tests[] = {
         {"versions", testVersions}, {"files", testFiles}, {"trust", testTrust},
-        {"repositories", testRepositories}, {"http", testHttp}, {"crashes", testCrashes}, {"command", testCommand}, {"samples", testSamples}};
+        {"repositories", testRepositories}, {"http", testHttp}, {"crashes", testCrashes},
+        {"command", testCommand}, {"samples", testSamples}};
     for (const auto& t : tests)
         if (only.empty() || only == t.name) t.run();
     removeTree(scratch);

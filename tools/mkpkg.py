@@ -5,7 +5,8 @@
     mkpkg.py build DIRECTORY --key FILE --arch ARCH --output FILE [--add DIRECTORY ...]
     mkpkg.py verify FILE --public FILE
 
-DIRECTORY holds package.json (the manifest without "files") and payload/**.  The
+DIRECTORY holds package.json (the manifest without "files"), payload/** and, for an
+application, app.json, which is installed next to the payload.  The
 contents of every --add directory (compiled programs, generated files) join the
 payload.  Modes come from package.json ("executables", "commands", app.json),
 not from the file system of the build machine.
@@ -121,7 +122,7 @@ def make_manifest(info, files, arch):
     executable = set(info.get("executables", [])) | set(commands.values())
     if info["type"] == "app":
         if "app.json" not in files:
-            raise PackageError("an application needs payload/app.json")
+            raise PackageError("an application needs app.json")
         app = json.loads(files["app.json"])
         if app.get("id") != info["id"]:
             raise PackageError("app.json has another id")
@@ -164,6 +165,9 @@ def build(directory, key, arch, output, extra=()):
         info = json.load(f)
     payload = os.path.join(directory, "payload")
     paths = collect(([payload] if os.path.isdir(payload) else []) + list(extra))
+    app = os.path.join(directory, "app.json")
+    if os.path.exists(app) and paths.setdefault("app.json", app) != app:
+        raise PackageError("app.json exists twice")
     files = {}
     for target, path in paths.items():
         with open(path, "rb") as f:

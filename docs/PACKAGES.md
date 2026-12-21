@@ -215,7 +215,8 @@ and let `minipkg --json` run as root for changes.
 
 ```
 packages/<id>/package.json      the manifest without format, files, installedSize
-packages/<id>/payload/**        files as they are installed
+packages/<id>/app.json          only applications: installed as it is
+packages/<id>/payload/**        all other files as they are installed
 packages/<id>/src/*.c *.cpp     one program (its path: PKG_PROGRAM_<id> in packages.mk)
 packages/<id>/build.py          writes generated files into the directory it is given
 ```

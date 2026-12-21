@@ -220,7 +220,10 @@ static void examine(int t)
 {
     switch (t) {
     case CAN: say(g.filled ? "A two-gallon can, full of lamp oil." : "A two-gallon can with a long spout. It is empty."); return;
-    case IRONDOOR: say(g.unlocked ? "It stands open." : "Riveted iron, painted green, locked. The keyhole is big enough for a thumb."); return;
+    case IRONDOOR:
+        say(g.unlocked ? "It stands open."
+                       : "Riveted iron, painted green, locked. The keyhole is big enough for a thumb.");
+        return;
     case POOL:
         if (g.where[KEY] == NOWHERE)
             say("Deep, and as cold as it looks. On the bottom something metal hangs from a cork float that "
@@ -647,7 +650,8 @@ int main(int argc, char **argv)
     putchar('\n');
     if (won) {
         say("You sit down in Merrin's chair and watch the beam go round. Somebody has to, until morning.");
-        if (g.where[COIN] == CARRIED) say("You turn the sovereign over in your fingers. It will buy the old man a very good stick.");
+        if (g.where[COIN] == CARRIED)
+            say("You turn the sovereign over in your fingers. It will buy the old man a very good stick.");
         putchar('\n');
     }
     score();
