@@ -295,6 +295,8 @@ static void log_sink(enum log_level level, const char *line, size_t n)
         if (tty_used && level > LOG_WARN && !verbose) return;
     }
     if (vt.cursor.x) emulate("\r\n", 2);
+    /* A panic report is long: only its headings stand out. */
+    if (panicking && n && line[0] != '*') level = LOG_INFO;
     const char *color = colors[MIN((unsigned)level, 4u)];
     if (n > 15 && line[0] == '[') {                     /* dim time stamp */
         emulate("\033[90m", 5);
@@ -323,7 +325,7 @@ bool console_is_suspended(void) { return suspended; }
 
 void console_panic_mode(void)
 {
-    static const char reset[] = "\030\033[?1049l\033[r\033[?6l\033[?5l\033[4l\033[0m\033[?7h\033(B\017";
+    static const char reset[] = "\030\033[?1049l\033[r\033[?6l\033[?5l\033[4l\033[0m\033[?7h\033(B\017\033[H\033[2J";
     if (panicking) return;
     panicking = true;
     vt_lock.locked = 0;                 /* its holder will never run again */
