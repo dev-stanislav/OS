@@ -36,6 +36,7 @@ struct block_device {
     u32 open_count;             /* mounts and exclusive users */
     u64 read_ops, write_ops, read_sectors, write_sectors, errors;
     struct mutex lock;          /* serialises requests */
+    struct mutex wb_lock;       /* one write-back batch at a time */
     struct list_node node;
 };
 
@@ -63,11 +64,14 @@ struct buf {
     u8 *data;
     u32 refcount;
     bool valid, dirty;
-    int error;
+    int error;                  /* of the last write-back; cleared by success */
+    u32 checked;                /* filesystem's mark "contents validated as this
+                                 * type"; 0 after every read from the device */
     void *owner;                /* journal: keep from being written early */
-    u64 dirtied_ns;
+    u64 dirtied_ns, dirty_seq;
     struct mutex lock;          /* I/O in progress */
     struct list_node hash_node, lru_node, dirty_node;
+    struct page *page;
 };
 struct buf *bread(struct block_device *bd, u64 block);  /* or ERR_PTR(-EIO) */
 struct buf *bget(struct block_device *bd, u64 block);   /* contents undefined
@@ -80,3 +84,13 @@ int bsync(struct block_device *bd);     /* write all dirty buffers + flush;
                                          * NULL = every device */
 void binvalidate(struct block_device *bd);      /* drop clean+dirty (umount) */
 u64 bcache_bytes(void);
+
+/* Ordering helpers for journals and other careful writers. */
+struct buf *bfind(struct block_device *bd, u64 block);  /* cached or NULL */
+void bforget(struct buf *b);    /* contents no longer matter: never write */
+/* Write these (referenced) buffers if dirty, merging neighbours, and wait.
+ * Does not flush the drive.  Owned buffers are skipped. */
+int bwrite_many(struct buf **bufs, u32 count);
+/* Byte ranges through the cache; short at the end of the device. */
+ssize_t blk_pread(struct block_device *bd, void *buf, size_t n, u64 pos);
+ssize_t blk_pwrite(struct block_device *bd, const void *buf, size_t n, u64 pos);

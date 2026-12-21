@@ -34,6 +34,8 @@ size_t log_read(char *buf, size_t size);                /* oldest first */
 size_t log_size(void);
 /* Sinks receive finished lines; used by the framebuffer console. */
 void log_register_sink(void (*sink)(enum log_level level, const char *line, size_t n));
+/* Once more the newest lines, for a sink that starts late or was cleared. */
+void log_replay(void (*sink)(enum log_level level, const char *line, size_t n), unsigned lines);
 
 /* panic(): stop the machine with a full diagnostic report (serial and
  * screen).  With `panic=exit` on the command line (tests) it leaves QEMU. */
