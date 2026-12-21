@@ -269,6 +269,7 @@ def zip_of(entries, name="evil.zip"):
             i.filename = n
             i.create_system = 3
             i.external_attr = mode << 16
+            i.compress_type = zipfile.ZIP_DEFLATED
             z.writestr(i, data)
     return path(name)
 
