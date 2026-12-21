@@ -26,7 +26,7 @@ struct TestRegistration {
     static TestRegistration register_##name(#name, test_##name);                         \
     static void test_##name()
 
-inline std::string show(const std::string& v) { return "\"" + v + "\""; }
+inline std::string show(const std::string& v) { return "\"" + v.substr(0, 2000) + "\""; }
 inline std::string show(const char* v) { return show(std::string(v)); }
 inline std::string show(bool v) { return v ? "true" : "false"; }
 template <class T> std::string show(const T& v) { return std::to_string(v); }
@@ -39,8 +39,8 @@ inline void fail(const char* file, int line, const std::string& text)
 #define CHECK(x) do { if (!(x)) fail(__FILE__, __LINE__, "failed: " #x); } while (0)
 #define EQ(a, b)                                                                         \
     do {                                                                                 \
-        const auto& a_ = (a);                                                            \
-        const auto& b_ = (b);                                                            \
+        const auto a_ = (a);                                                             \
+        const auto b_ = (b);                                                             \
         if (!(a_ == b_))                                                                 \
             fail(__FILE__, __LINE__, std::string(#a) + " is " + show(a_) + ", not " + show(b_)); \
     } while (0)
