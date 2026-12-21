@@ -110,6 +110,17 @@ class Desktop:
                 raise AssertionError("%s window %r of %r\n%s" % ("still there:" if gone else "no", title, app, self.dump()))
             time.sleep(0.2)
 
+    def until(self, condition, what="", timeout=None):
+        """Waits until condition() is true; returns its value."""
+        deadline = time.monotonic() + (timeout or self.timeout)
+        while True:
+            value = condition()
+            if value:
+                return value
+            if time.monotonic() > deadline:
+                raise AssertionError("never happened: %s\n%s" % (what, self.dump()))
+            time.sleep(0.1)
+
     def dump(self):
         """What is on the screen, for error messages."""
         lines = []
@@ -185,7 +196,7 @@ class UI(Desktop):
 class NativeUI(Desktop):
     """The desktop as ordinary processes (tests.harness.luma.Server)."""
 
-    BUTTONS = {"left": 1, "middle": 2, "right": 3}
+    BUTTONS = {"left": 1, "right": 2, "middle": 3}      # numbers of the window server
 
     def __init__(self, server, timeout=10):
         super().__init__(timeout)

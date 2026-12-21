@@ -27,7 +27,6 @@ def test_window_buttons(context):
         ui = context.start(server, "gallery")
         before = server.find(app="gallery").rect
         ui.click("Maximise", role="button")
-        server.wait_idle()
-        assert server.find(app="gallery").w > before[2]
+        ui.until(lambda: server.find(app="gallery").rect[2] > before[2], "a wider window")
         ui.click("Close", role="button")
         ui.wait_window(app="gallery", gone=True)
