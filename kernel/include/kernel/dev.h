@@ -58,7 +58,9 @@ struct tty *tty_create(const char *devname, const struct tty_ops *ops, void *pri
 void tty_input(struct tty *tty, const char *buf, size_t n);
 void tty_set_winsize(struct tty *tty, u16 rows, u16 cols);
 void *tty_priv(struct tty *tty);
-/* Session/process-group helpers used by setsid()/exit. */
+/* Session helpers used by spawn(SPAWN_SETCTTY), setsid() and exit. */
+struct process;
+int tty_set_controlling(struct file *f, struct process *p);     /* -ENOTTY */
 void tty_disassociate(struct tty *tty, int sid);
 
 /* --- Entropy ---------------------------------------------------------------------- */

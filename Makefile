@@ -15,7 +15,7 @@ ifeq ($(ARCH),i686)
   LD_EMULATION := elf_i386
   NASM_FORMAT := elf32
   ARCH_KCFLAGS := -march=i686
-  ARCH_UCFLAGS := -march=i686 -msse2 -mfpmath=sse -mstackrealign
+  ARCH_UCFLAGS := -march=i686 -msse2 -mfpmath=sse
   QEMU ?= qemu-system-i386
 else ifeq ($(ARCH),x86_64)
   KARCH := x86_64
