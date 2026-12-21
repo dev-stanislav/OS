@@ -1,0 +1,30 @@
+{
+  "default": "horizon",
+  "thumbnails": "thumbnails",
+  "sets": [
+    {
+      "id": "horizon",
+      "name": "Horizon",
+      "light": "horizon-light.jpg",
+      "dark": "horizon-dark.jpg"
+    },
+    {
+      "id": "dunes",
+      "name": "Dunes",
+      "light": "dunes-light.jpg",
+      "dark": "dunes-dark.jpg"
+    },
+    {
+      "id": "tide",
+      "name": "Tide",
+      "light": "tide-light.jpg",
+      "dark": "tide-dark.jpg"
+    },
+    {
+      "id": "aperture",
+      "name": "Aperture",
+      "light": "aperture-light.jpg",
+      "dark": "aperture-dark.jpg"
+    }
+  ]
+}
