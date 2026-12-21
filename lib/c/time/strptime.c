@@ -117,7 +117,7 @@ static const char *parse(const char *s, const char *f, struct tm *tm, struct sta
             if (!localtime_r(&t, tm)) return NULL;
             break;
         }
-        case 'S': s = number(s, 2, 0, 60, &tm->tm_sec); break;
+        case 'S': s = number(s, 2, 0, 61, &tm->tm_sec); break;
         case 'T': case 'X': nested = "%H:%M:%S"; break;
         case 'u':
             if (!(s = number(s, 1, 1, 7, &v))) return NULL;
