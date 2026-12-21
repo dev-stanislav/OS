@@ -9,6 +9,7 @@ build machine; everything else has written expectations.
 """
 import importlib
 import os
+import signal
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -18,6 +19,10 @@ import common  # noqa: E402
 
 
 def main():
+    # "make ... &" starts programs that ignore Ctrl-C; the tests need the default.
+    for number in (signal.SIGINT, signal.SIGQUIT):
+        if signal.getsignal(number) == signal.SIG_IGN:
+            signal.signal(number, signal.SIG_DFL)
     arguments = [a for a in sys.argv[1:] if a != "-v"]
     suite = common.Suite(os.path.abspath(arguments[0]), "-v" in sys.argv,
                          arguments[1] if len(arguments) > 1 else "")
