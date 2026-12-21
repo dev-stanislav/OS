@@ -1,0 +1,70 @@
+#ifndef _CXX_LIMITS
+#define _CXX_LIMITS
+
+#include <type_traits>
+
+namespace std {
+
+enum float_round_style { round_indeterminate = -1, round_toward_zero, round_to_nearest };
+
+template <class T> class numeric_limits {
+    static constexpr bool number = is_integral_v<T>;
+    static constexpr bool negative = number && is_signed_v<T>;
+    static constexpr int bits = int(sizeof(T) * 8);
+    static constexpr T top() noexcept
+    {
+        if constexpr (is_same_v<T, bool>) return true;
+        else if constexpr (number && is_signed_v<T>) return T(((((make_unsigned_t<T>)1) << (bits - 1)) - 1));
+        else if constexpr (number) return T(~T(0));
+        else return T();
+    }
+
+public:
+    static constexpr bool is_specialized = number, is_integer = number, is_exact = number, is_bounded = number;
+    static constexpr bool is_signed = negative, is_modulo = number && !negative, is_iec559 = false;
+    static constexpr bool has_infinity = false, has_quiet_NaN = false, has_signaling_NaN = false;
+    static constexpr int digits = is_same_v<T, bool> ? 1 : number ? bits - negative : 0;
+    static constexpr int digits10 = digits * 643 / 2136, max_digits10 = 0, radix = number ? 2 : 0;
+    static constexpr int min_exponent = 0, min_exponent10 = 0, max_exponent = 0, max_exponent10 = 0;
+    static constexpr float_round_style round_style = round_toward_zero;
+    static constexpr T max() noexcept { return top(); }
+    static constexpr T min() noexcept
+    {
+        if constexpr (negative) return T(-top() - 1);
+        else return T();
+    }
+    static constexpr T lowest() noexcept { return min(); }
+    static constexpr T epsilon() noexcept { return T(); }
+    static constexpr T infinity() noexcept { return T(); }
+    static constexpr T quiet_NaN() noexcept { return T(); }
+};
+template <class T> class numeric_limits<const T> : public numeric_limits<T> {};
+
+#define _CXX_FLOAT_LIMITS(T, P, suffix)                                        \
+    template <> class numeric_limits<T> {                                      \
+    public:                                                                    \
+        static constexpr bool is_specialized = true, is_integer = false, is_exact = false;       \
+        static constexpr bool is_signed = true, is_modulo = false, is_iec559 = true, is_bounded = true; \
+        static constexpr bool has_infinity = true, has_quiet_NaN = true, has_signaling_NaN = true; \
+        static constexpr int digits = __##P##_MANT_DIG__, digits10 = __##P##_DIG__;              \
+        static constexpr int max_digits10 = __##P##_DECIMAL_DIG__, radix = 2;  \
+        static constexpr int min_exponent = __##P##_MIN_EXP__, min_exponent10 = __##P##_MIN_10_EXP__; \
+        static constexpr int max_exponent = __##P##_MAX_EXP__, max_exponent10 = __##P##_MAX_10_EXP__; \
+        static constexpr float_round_style round_style = round_to_nearest;     \
+        static constexpr T max() noexcept { return __##P##_MAX__; }            \
+        static constexpr T min() noexcept { return __##P##_MIN__; }            \
+        static constexpr T lowest() noexcept { return -__##P##_MAX__; }        \
+        static constexpr T epsilon() noexcept { return __##P##_EPSILON__; }    \
+        static constexpr T denorm_min() noexcept { return __##P##_DENORM_MIN__; } \
+        static constexpr T round_error() noexcept { return static_cast<T>(0.5); }           \
+        static constexpr T infinity() noexcept { return __builtin_huge_val##suffix(); }          \
+        static constexpr T quiet_NaN() noexcept { return __builtin_nan##suffix(""); }            \
+        static constexpr T signaling_NaN() noexcept { return __builtin_nans##suffix(""); }       \
+    };
+_CXX_FLOAT_LIMITS(float, FLT, f)
+_CXX_FLOAT_LIMITS(double, DBL, )
+_CXX_FLOAT_LIMITS(long double, LDBL, l)
+#undef _CXX_FLOAT_LIMITS
+
+} // namespace std
+#endif

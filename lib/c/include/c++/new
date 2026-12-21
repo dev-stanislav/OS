@@ -1,0 +1,48 @@
+#ifndef _CXX_NEW
+#define _CXX_NEW
+
+#include <stddef.h>
+
+namespace std {
+
+enum class align_val_t : decltype(sizeof(0)) {};
+struct nothrow_t { explicit nothrow_t() = default; };
+extern const nothrow_t nothrow;
+struct destroying_delete_t { explicit destroying_delete_t() = default; };
+inline constexpr destroying_delete_t destroying_delete{};
+using new_handler = void (*)();
+new_handler set_new_handler(new_handler h) noexcept;
+new_handler get_new_handler() noexcept;
+template <class T> [[nodiscard]] constexpr T *launder(T *p) noexcept { return __builtin_launder(p); }
+inline constexpr decltype(sizeof(0)) hardware_destructive_interference_size = 64;
+
+} // namespace std
+
+// Without memory the plain forms end the program; std::nothrow returns null.
+[[nodiscard]] void *operator new(decltype(sizeof(0)) n);
+[[nodiscard]] void *operator new[](decltype(sizeof(0)) n);
+[[nodiscard]] void *operator new(decltype(sizeof(0)) n, const std::nothrow_t &) noexcept;
+[[nodiscard]] void *operator new[](decltype(sizeof(0)) n, const std::nothrow_t &) noexcept;
+[[nodiscard]] void *operator new(decltype(sizeof(0)) n, std::align_val_t a);
+[[nodiscard]] void *operator new[](decltype(sizeof(0)) n, std::align_val_t a);
+[[nodiscard]] void *operator new(decltype(sizeof(0)) n, std::align_val_t a, const std::nothrow_t &) noexcept;
+[[nodiscard]] void *operator new[](decltype(sizeof(0)) n, std::align_val_t a, const std::nothrow_t &) noexcept;
+void operator delete(void *p) noexcept;
+void operator delete[](void *p) noexcept;
+void operator delete(void *p, decltype(sizeof(0)) n) noexcept;
+void operator delete[](void *p, decltype(sizeof(0)) n) noexcept;
+void operator delete(void *p, const std::nothrow_t &) noexcept;
+void operator delete[](void *p, const std::nothrow_t &) noexcept;
+void operator delete(void *p, std::align_val_t a) noexcept;
+void operator delete[](void *p, std::align_val_t a) noexcept;
+void operator delete(void *p, decltype(sizeof(0)) n, std::align_val_t a) noexcept;
+void operator delete[](void *p, decltype(sizeof(0)) n, std::align_val_t a) noexcept;
+void operator delete(void *p, std::align_val_t a, const std::nothrow_t &) noexcept;
+void operator delete[](void *p, std::align_val_t a, const std::nothrow_t &) noexcept;
+
+[[nodiscard]] inline void *operator new(decltype(sizeof(0)), void *p) noexcept { return p; }
+[[nodiscard]] inline void *operator new[](decltype(sizeof(0)), void *p) noexcept { return p; }
+inline void operator delete(void *, void *) noexcept {}
+inline void operator delete[](void *, void *) noexcept {}
+
+#endif

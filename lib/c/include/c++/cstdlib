@@ -1,0 +1,58 @@
+#ifndef _CXX_CSTDLIB
+#define _CXX_CSTDLIB
+
+#include_next <stdlib.h>
+#include <type_traits>
+
+namespace std {
+
+using ::div_t;
+using ::ldiv_t;
+using ::lldiv_t;
+using ::_Exit;
+using ::abort;
+using ::abs;
+using ::aligned_alloc;
+using ::at_quick_exit;
+using ::atexit;
+using ::atof;
+using ::atoi;
+using ::atol;
+using ::atoll;
+using ::bsearch;
+using ::calloc;
+using ::div;
+using ::exit;
+using ::free;
+using ::getenv;
+using ::labs;
+using ::ldiv;
+using ::llabs;
+using ::lldiv;
+using ::malloc;
+using ::mblen;
+using ::mbstowcs;
+using ::mbtowc;
+using ::qsort;
+using ::quick_exit;
+using ::rand;
+using ::realloc;
+using ::srand;
+using ::strtod;
+using ::strtof;
+using ::strtol;
+using ::strtold;
+using ::strtoll;
+using ::strtoul;
+using ::strtoull;
+using ::system;
+using ::wcstombs;
+using ::wctomb;
+inline long abs(long v) noexcept { return __builtin_labs(v); }
+inline long long abs(long long v) noexcept { return __builtin_llabs(v); }
+constexpr float abs(float v) noexcept { return __builtin_fabsf(v); }
+constexpr double abs(double v) noexcept { return __builtin_fabs(v); }
+constexpr long double abs(long double v) noexcept { return __builtin_fabsl(v); }
+
+} // namespace std
+#endif

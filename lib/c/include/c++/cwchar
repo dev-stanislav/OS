@@ -1,0 +1,35 @@
+#ifndef _CXX_CWCHAR
+#define _CXX_CWCHAR
+
+#include <wchar.h>
+
+namespace std {
+
+using ::mbstate_t;
+using ::wint_t;
+using ::btowc;
+using ::mbrlen;
+using ::mbrtowc;
+using ::mbsinit;
+using ::mbsrtowcs;
+using ::wcrtomb;
+using ::wcscat;
+using ::wcschr;
+using ::wcscmp;
+using ::wcscpy;
+using ::wcslen;
+using ::wcsncmp;
+using ::wcsncpy;
+using ::wcsrchr;
+using ::wcsstr;
+using ::wcstol;
+using ::wcstoul;
+using ::wctob;
+using ::wmemchr;
+using ::wmemcmp;
+using ::wmemcpy;
+using ::wmemmove;
+using ::wmemset;
+
+} // namespace std
+#endif
