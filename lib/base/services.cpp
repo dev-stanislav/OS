@@ -54,7 +54,11 @@ Json AdminConnection::request(const Json& message, int timeoutMs, const std::fun
         Json answer;
         if (ready < 0 || !detail::receivePacket(fd_, &text, kMaxAnswer)) return failed(errorText(errno));
         if (!Json::parse(text, &answer) || !answer.isObject()) return failed(tr("The answer was not understood."));
-        if (answer.has("ok")) return answer;
+        if (answer.has("ok")) {
+            // authd speaks English; its texts are in the system catalogue.
+            if (answer["error"].isString()) answer.set("error", tr(answer["error"].asString().c_str()));
+            return answer;
+        }
         if (onProgress) onProgress(answer);
     }
 }
