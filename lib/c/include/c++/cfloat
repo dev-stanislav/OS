@@ -1,0 +1,5 @@
+#ifndef _CXX_CFLOAT
+#define _CXX_CFLOAT
+
+#include <float.h>
+#endif

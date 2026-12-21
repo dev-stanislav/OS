@@ -1,0 +1,17 @@
+#ifndef _CXX_UNORDERED_SET
+#define _CXX_UNORDERED_SET
+
+#include <__table>
+
+namespace std {
+
+template <class K, class H = hash<K>, class E = equal_to<K>> class unordered_set : public __cxx::table<K, void, H, E> {
+public:
+    using __cxx::table<K, void, H, E>::table;
+    unordered_set() = default;
+};
+template <class K, class H, class E> void swap(unordered_set<K, H, E> &a, unordered_set<K, H, E> &b) noexcept { a.swap(b); }
+template <class K, class H, class E, class F> size_t erase_if(unordered_set<K, H, E> &s, F f) { return __cxx::erase_items(s, f); }
+
+} // namespace std
+#endif

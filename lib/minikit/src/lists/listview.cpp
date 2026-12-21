@@ -132,6 +132,15 @@ void ListView::reload()
     invalidate();
 }
 int ListView::itemCount() const { return impl_->count(); }
+std::string ListView::itemText(int index) const
+{
+    if (impl_->custom()) return searchText ? searchText(index) : std::string();
+    const ListItem& item = impl_->items[static_cast<size_t>(index)];
+    std::string text = item.title;
+    for (const std::string* more : {&item.subtitle, &item.detail, &item.badge})
+        if (!more->empty()) text += "\t" + *more;
+    return text;
+}
 Rect ListView::itemRect(int index) const
 {
     float pad = impl_->inset();

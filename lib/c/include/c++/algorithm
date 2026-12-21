@@ -1,0 +1,419 @@
+#ifndef _CXX_ALGORITHM
+#define _CXX_ALGORITHM
+
+#include <functional>
+#include <initializer_list>
+#include <iterator>
+#include <new>
+#include <type_traits>
+#include <utility>
+
+namespace std {
+
+// --- Single values -----------------------------------------------------------
+template <class T, class C = less<>> constexpr const T &min(const T &a, const T &b, C less = C()) { return less(b, a) ? b : a; }
+template <class T, class C = less<>> constexpr const T &max(const T &a, const T &b, C less = C()) { return less(a, b) ? b : a; }
+template <class T, class C = less<>> constexpr pair<const T &, const T &> minmax(const T &a, const T &b, C less = C())
+{ return less(b, a) ? pair<const T &, const T &>(b, a) : pair<const T &, const T &>(a, b); }
+template <class T, class C = less<>> constexpr const T &clamp(const T &v, const T &lo, const T &hi, C less = C())
+{ return less(v, lo) ? lo : less(hi, v) ? hi : v; }
+
+template <class I, class C = less<>> constexpr I min_element(I first, I last, C less = C())
+{
+    I best = first;
+    if (first != last) while (++first != last) if (less(*first, *best)) best = first;
+    return best;
+}
+template <class I, class C = less<>> constexpr I max_element(I first, I last, C less = C())
+{
+    I best = first;
+    if (first != last) while (++first != last) if (less(*best, *first)) best = first;
+    return best;
+}
+template <class I, class C = less<>> constexpr pair<I, I> minmax_element(I first, I last, C less = C())
+{
+    pair<I, I> r(first, first);
+    if (first != last)
+        while (++first != last) {
+            if (less(*first, *r.first)) r.first = first;
+            if (!less(*first, *r.second)) r.second = first;
+        }
+    return r;
+}
+template <class T, class C = less<>> constexpr T min(initializer_list<T> l, C less = C())
+{ return *std::min_element(l.begin(), l.end(), less); }
+template <class T, class C = less<>> constexpr T max(initializer_list<T> l, C less = C())
+{ return *std::max_element(l.begin(), l.end(), less); }
+template <class T, class C = less<>> constexpr pair<T, T> minmax(initializer_list<T> l, C less = C())
+{
+    auto r = std::minmax_element(l.begin(), l.end(), less);
+    return pair<T, T>(*r.first, *r.second);
+}
+
+// --- Reading -----------------------------------------------------------------
+template <class I, class F> constexpr F for_each(I first, I last, F f)
+{ for (; first != last; ++first) f(*first); return f; }
+template <class I, class T> constexpr I find(I first, I last, const T &v)
+{ while (first != last && !(*first == v)) ++first; return first; }
+template <class I, class F> constexpr I find_if(I first, I last, F f)
+{ while (first != last && !f(*first)) ++first; return first; }
+template <class I, class F> constexpr I find_if_not(I first, I last, F f)
+{ while (first != last && f(*first)) ++first; return first; }
+template <class I, class J> constexpr I find_first_of(I first, I last, J from, J to)
+{
+    for (; first != last; ++first) for (J j = from; j != to; ++j) if (*first == *j) return first;
+    return last;
+}
+template <class I, class F> constexpr bool all_of(I first, I last, F f) { return std::find_if_not(first, last, f) == last; }
+template <class I, class F> constexpr bool any_of(I first, I last, F f) { return std::find_if(first, last, f) != last; }
+template <class I, class F> constexpr bool none_of(I first, I last, F f) { return std::find_if(first, last, f) == last; }
+template <class I, class T> constexpr typename iterator_traits<I>::difference_type count(I first, I last, const T &v)
+{ typename iterator_traits<I>::difference_type n = 0; for (; first != last; ++first) if (*first == v) ++n; return n; }
+template <class I, class F> constexpr typename iterator_traits<I>::difference_type count_if(I first, I last, F f)
+{ typename iterator_traits<I>::difference_type n = 0; for (; first != last; ++first) if (f(*first)) ++n; return n; }
+template <class I, class E = equal_to<>> constexpr I adjacent_find(I first, I last, E same = E())
+{
+    if (first == last) return last;
+    for (I i = first; ++i != last; first = i) if (same(*first, *i)) return first;
+    return last;
+}
+template <class I, class J, class E = equal_to<>> constexpr pair<I, J> mismatch(I a, I a_end, J b, J b_end, E same = E())
+{ while (a != a_end && b != b_end && same(*a, *b)) ++a, ++b; return pair<I, J>(a, b); }
+template <class I, class J> constexpr bool equal(I a, I a_end, J b)
+{ for (; a != a_end; ++a, ++b) if (!(*a == *b)) return false; return true; }
+template <class I, class J, class E> requires(!__cxx::input_iterator<E> && !is_same_v<J, E>)
+constexpr bool equal(I a, I a_end, J b, E same)
+{ for (; a != a_end; ++a, ++b) if (!same(*a, *b)) return false; return true; }
+template <class I, class J> constexpr bool equal(I a, I a_end, J b, J b_end)
+{ for (; a != a_end && b != b_end; ++a, ++b) if (!(*a == *b)) return false; return a == a_end && b == b_end; }
+template <class I, class J, class C = less<>> constexpr bool lexicographical_compare(I a, I a_end, J b, J b_end, C less = C())
+{
+    for (; a != a_end && b != b_end; ++a, ++b) {
+        if (less(*a, *b)) return true;
+        if (less(*b, *a)) return false;
+    }
+    return a == a_end && b != b_end;
+}
+template <class I, class J, class E = equal_to<>> constexpr I search(I first, I last, J from, J to, E same = E())
+{
+    for (;; ++first) {
+        I i = first;
+        for (J j = from;; ++i, ++j) {
+            if (j == to) return first;
+            if (i == last) return last;
+            if (!same(*i, *j)) break;
+        }
+    }
+}
+
+// --- Writing -----------------------------------------------------------------
+template <class I, class O> constexpr O copy(I first, I last, O out) { for (; first != last; ++first, ++out) *out = *first; return out; }
+template <class I, class N, class O> constexpr O copy_n(I first, N n, O out) { for (; n > 0; --n, ++first, ++out) *out = *first; return out; }
+template <class I, class O, class F> constexpr O copy_if(I first, I last, O out, F f)
+{ for (; first != last; ++first) if (f(*first)) *out = *first, ++out; return out; }
+template <class I, class O> constexpr O copy_backward(I first, I last, O out) { while (first != last) *--out = *--last; return out; }
+template <class I, class O> constexpr O move(I first, I last, O out) { for (; first != last; ++first, ++out) *out = std::move(*first); return out; }
+template <class I, class O> constexpr O move_backward(I first, I last, O out) { while (first != last) *--out = std::move(*--last); return out; }
+template <class I, class T> constexpr void fill(I first, I last, const T &v) { for (; first != last; ++first) *first = v; }
+template <class I, class N, class T> constexpr I fill_n(I first, N n, const T &v) { for (; n > 0; --n, ++first) *first = v; return first; }
+template <class I, class F> constexpr void generate(I first, I last, F f) { for (; first != last; ++first) *first = f(); }
+template <class I, class O, class F> constexpr O transform(I first, I last, O out, F f)
+{ for (; first != last; ++first, ++out) *out = f(*first); return out; }
+template <class I, class J, class O, class F> constexpr O transform(I first, I last, J second, O out, F f)
+{ for (; first != last; ++first, ++second, ++out) *out = f(*first, *second); return out; }
+template <class I, class T> constexpr void replace(I first, I last, const T &from, const T &to)
+{ for (; first != last; ++first) if (*first == from) *first = to; }
+template <class I, class F, class T> constexpr void replace_if(I first, I last, F f, const T &to)
+{ for (; first != last; ++first) if (f(*first)) *first = to; }
+template <class I, class F> constexpr I remove_if(I first, I last, F f)
+{
+    first = std::find_if<I, F &>(first, last, f);
+    if (first != last) for (I i = first; ++i != last;) if (!f(*i)) *first = std::move(*i), ++first;
+    return first;
+}
+template <class I, class T> constexpr I remove(I first, I last, const T &v)
+{
+    first = std::find(first, last, v);
+    if (first != last) for (I i = first; ++i != last;) if (!(*i == v)) *first = std::move(*i), ++first;
+    return first;
+}
+template <class I, class E = equal_to<>> constexpr I unique(I first, I last, E same = E())
+{
+    if (first == last) return last;
+    I out = first;
+    while (++first != last) if (!same(*out, *first) && ++out != first) *out = std::move(*first);
+    return ++out;
+}
+template <class I, class J> constexpr void iter_swap(I a, J b) { using std::swap; swap(*a, *b); }
+template <class I, class J> constexpr J swap_ranges(I first, I last, J b) { for (; first != last; ++first, ++b) iter_swap(first, b); return b; }
+template <class I> constexpr void reverse(I first, I last) { while (first != last && first != --last) iter_swap(first, last), ++first; }
+template <class I> constexpr I rotate(I first, I middle, I last)
+{
+    if (first == middle) return last;
+    if (middle == last) return first;
+    I write = first, next = first;
+    for (I read = middle; read != last; ++write, ++read) {
+        if (write == next) next = read;
+        iter_swap(write, read);
+    }
+    std::rotate(write, next, last);
+    return write;
+}
+template <class I, class F> constexpr I partition(I first, I last, F f)
+{
+    first = std::find_if_not<I, F &>(first, last, f);
+    if (first != last) for (I i = std::next(first); i != last; ++i) if (f(*i)) iter_swap(i, first), ++first;
+    return first;
+}
+template <class I, class F> I stable_partition(I first, I last, F f)
+{
+    auto n = std::distance(first, last);
+    if (n < 1) return first;
+    if (n == 1) return f(*first) ? last : first;
+    I middle = std::next(first, n / 2);
+    I a = std::stable_partition<I, F &>(first, middle, f), b = std::stable_partition<I, F &>(middle, last, f);
+    return std::rotate(a, middle, b);
+}
+
+// --- Sorted ranges -----------------------------------------------------------
+template <class I, class T, class C = less<>> constexpr I lower_bound(I first, I last, const T &v, C less = C())
+{
+    for (auto n = std::distance(first, last); n > 0;) {
+        auto half = n / 2;
+        I middle = std::next(first, half);
+        if (less(*middle, v)) first = ++middle, n -= half + 1;
+        else n = half;
+    }
+    return first;
+}
+template <class I, class T, class C = less<>> constexpr I upper_bound(I first, I last, const T &v, C less = C())
+{
+    for (auto n = std::distance(first, last); n > 0;) {
+        auto half = n / 2;
+        I middle = std::next(first, half);
+        if (!less(v, *middle)) first = ++middle, n -= half + 1;
+        else n = half;
+    }
+    return first;
+}
+template <class I, class T, class C = less<>> constexpr pair<I, I> equal_range(I first, I last, const T &v, C less = C())
+{ return pair<I, I>(std::lower_bound(first, last, v, less), std::upper_bound(first, last, v, less)); }
+template <class I, class T, class C = less<>> constexpr bool binary_search(I first, I last, const T &v, C less = C())
+{ first = std::lower_bound(first, last, v, less); return first != last && !less(v, *first); }
+template <class I, class F> constexpr I partition_point(I first, I last, F f)
+{
+    for (auto n = std::distance(first, last); n > 0;) {
+        auto half = n / 2;
+        I middle = std::next(first, half);
+        if (f(*middle)) first = ++middle, n -= half + 1;
+        else n = half;
+    }
+    return first;
+}
+template <class I, class C = less<>> constexpr I is_sorted_until(I first, I last, C less = C())
+{
+    if (first == last) return last;
+    for (I i = first; ++i != last; first = i) if (less(*i, *first)) return i;
+    return last;
+}
+template <class I, class C = less<>> constexpr bool is_sorted(I first, I last, C less = C())
+{ return std::is_sorted_until(first, last, less) == last; }
+template <class I, class J, class O, class C = less<>> constexpr O merge(I a, I a_end, J b, J b_end, O out, C less = C())
+{
+    for (; a != a_end && b != b_end; ++out) {
+        if (less(*b, *a)) *out = *b, ++b;
+        else *out = *a, ++a;
+    }
+    return std::copy(b, b_end, std::copy(a, a_end, out));
+}
+template <class I, class J, class C = less<>> constexpr bool includes(I a, I a_end, J b, J b_end, C less = C())
+{
+    for (; b != b_end; ++a) {
+        if (a == a_end || less(*b, *a)) return false;
+        if (!less(*a, *b)) ++b;
+    }
+    return true;
+}
+template <class I, class J, class O, class C = less<>> constexpr O set_union(I a, I a_end, J b, J b_end, O out, C less = C())
+{
+    for (; a != a_end && b != b_end; ++out) {
+        if (less(*b, *a)) *out = *b, ++b;
+        else { if (!less(*a, *b)) ++b; *out = *a, ++a; }
+    }
+    return std::copy(b, b_end, std::copy(a, a_end, out));
+}
+template <class I, class J, class O, class C = less<>> constexpr O set_intersection(I a, I a_end, J b, J b_end, O out, C less = C())
+{
+    while (a != a_end && b != b_end) {
+        if (less(*a, *b)) ++a;
+        else if (less(*b, *a)) ++b;
+        else *out = *a, ++out, ++a, ++b;
+    }
+    return out;
+}
+template <class I, class J, class O, class C = less<>> constexpr O set_difference(I a, I a_end, J b, J b_end, O out, C less = C())
+{
+    while (a != a_end && b != b_end) {
+        if (less(*a, *b)) *out = *a, ++out, ++a;
+        else { if (!less(*b, *a)) ++a; ++b; }
+    }
+    return std::copy(a, a_end, out);
+}
+
+// --- Heaps and sorting -------------------------------------------------------
+namespace __cxx {
+template <class I, class C> constexpr void sift_down(I first, ptrdiff_t n, ptrdiff_t hole, C &less)
+{
+    auto v = std::move(first[hole]);
+    for (;;) {
+        ptrdiff_t child = 2 * hole + 1;
+        if (child >= n) break;
+        if (child + 1 < n && less(first[child], first[child + 1])) child++;
+        if (!less(v, first[child])) break;
+        first[hole] = std::move(first[child]);
+        hole = child;
+    }
+    first[hole] = std::move(v);
+}
+}
+template <class I, class C = less<>> constexpr void push_heap(I first, I last, C less = C())
+{
+    ptrdiff_t hole = last - first - 1;
+    auto v = std::move(first[hole]);
+    for (ptrdiff_t up; hole > 0 && less(first[up = (hole - 1) / 2], v); hole = up) first[hole] = std::move(first[up]);
+    first[hole] = std::move(v);
+}
+template <class I, class C = less<>> constexpr void pop_heap(I first, I last, C less = C())
+{
+    ptrdiff_t n = last - first - 1;
+    if (n < 1) return;
+    iter_swap(first, first + n);
+    __cxx::sift_down(first, n, 0, less);
+}
+template <class I, class C = less<>> constexpr void make_heap(I first, I last, C less = C())
+{ for (ptrdiff_t n = last - first, i = n / 2; i-- > 0;) __cxx::sift_down(first, n, i, less); }
+template <class I, class C = less<>> constexpr void sort_heap(I first, I last, C less = C())
+{ for (; last - first > 1; --last) std::pop_heap(first, last, less); }
+template <class I, class C = less<>> constexpr bool is_heap(I first, I last, C less = C())
+{ for (ptrdiff_t n = last - first, i = 1; i < n; i++) if (less(first[(i - 1) / 2], first[i])) return false; return true; }
+
+namespace __cxx {
+template <class I, class C> constexpr void insertion_sort(I first, I last, C &less)
+{
+    if (first == last) return;
+    for (I i = first + 1; i != last; ++i) {
+        if (!less(*i, *(i - 1))) continue;
+        auto v = std::move(*i);
+        I hole = i;
+        do *hole = std::move(*(hole - 1)), --hole;
+        while (hole != first && less(v, *(hole - 1)));
+        *hole = std::move(v);
+    }
+}
+// Quick sort of three parts; the median of three goes to the middle.
+template <class I, class C> constexpr I split(I first, I last, C &less)
+{
+    I middle = first + (last - first) / 2, end = last - 1;
+    if (less(*middle, *first)) iter_swap(middle, first);
+    if (less(*end, *middle)) {
+        iter_swap(end, middle);
+        if (less(*middle, *first)) iter_swap(middle, first);
+    }
+    iter_swap(middle, end - 1);         // the pivot waits next to the end
+    I pivot = end - 1, i = first, j = pivot;
+    for (;;) {
+        do ++i; while (less(*i, *pivot));
+        do --j; while (less(*pivot, *j));
+        if (!(i < j)) break;
+        iter_swap(i, j);
+    }
+    iter_swap(i, pivot);
+    return i;
+}
+template <class I, class C> constexpr void introsort(I first, I last, int depth, C &less)
+{
+    while (last - first > 16) {
+        if (!depth--) {                 // bad pivots: heap sort is always n log n
+            std::make_heap<I, C &>(first, last, less);
+            std::sort_heap<I, C &>(first, last, less);
+            return;
+        }
+        I middle = split(first, last, less);
+        if (middle - first < last - middle) introsort(first, middle, depth, less), first = middle + 1;
+        else introsort(middle + 1, last, depth, less), last = middle;
+    }
+    insertion_sort(first, last, less);
+}
+constexpr int depth_limit(ptrdiff_t n) { int d = 0; for (; n > 1; n /= 2) d += 2; return d; }
+
+template <class I, class T, class C> void merge_sort(I first, ptrdiff_t n, T *buffer, C &less)
+{
+    if (n <= 12) return insertion_sort(first, first + n, less);
+    ptrdiff_t half = n / 2;
+    merge_sort(first, half, buffer, less);
+    merge_sort(first + half, n - half, buffer, less);
+    if (!less(first[half], first[half - 1])) return;
+    for (ptrdiff_t i = 0; i < half; i++) ::new (static_cast<void *>(buffer + i)) T(std::move(first[i]));
+    I out = first, b = first + half, end = first + n;
+    ptrdiff_t a = 0;
+    while (a < half && b != end) {
+        if (less(*b, buffer[a])) *out = std::move(*b), ++b;
+        else *out = std::move(buffer[a++]);
+        ++out;
+    }
+    while (a < half) *out = std::move(buffer[a++]), ++out;
+    for (ptrdiff_t i = 0; i < half; i++) buffer[i].~T();
+}
+}
+template <class I, class C = less<>> constexpr void sort(I first, I last, C less = C())
+{ __cxx::introsort(first, last, __cxx::depth_limit(last - first), less); }
+template <class I, class C = less<>> void stable_sort(I first, I last, C less = C())
+{
+    using T = typename iterator_traits<I>::value_type;
+    ptrdiff_t n = last - first;
+    if (n < 2) return;
+    T *buffer = static_cast<T *>(::operator new(size_t(n / 2 + 1) * sizeof(T), align_val_t(alignof(T))));
+    __cxx::merge_sort(first, n, buffer, less);
+    ::operator delete(buffer, align_val_t(alignof(T)));
+}
+template <class I, class C = less<>> constexpr void partial_sort(I first, I middle, I last, C less = C())
+{
+    if (first == middle) return;
+    std::make_heap<I, C &>(first, middle, less);
+    for (I i = middle; i != last; ++i)
+        if (less(*i, *first)) iter_swap(i, first), __cxx::sift_down(first, middle - first, 0, less);
+    std::sort_heap<I, C &>(first, middle, less);
+}
+template <class I, class C = less<>> constexpr void nth_element(I first, I nth, I last, C less = C())
+{
+    for (int depth = __cxx::depth_limit(last - first); last - first > 16;) {
+        if (!depth--) return std::partial_sort<I, C &>(first, nth == last ? nth : nth + 1, last, less);
+        I middle = __cxx::split(first, last, less);
+        if (middle == nth) return;
+        if (middle < nth) first = middle + 1;
+        else last = middle;
+    }
+    __cxx::insertion_sort(first, last, less);
+}
+template <class I, class C = less<>> constexpr bool next_permutation(I first, I last, C less = C())
+{
+    I i = last;
+    if (first == last || first == --i) return false;
+    for (;;) {
+        I j = i;
+        if (less(*--i, *j)) {
+            I k = last;
+            while (!less(*i, *--k)) {}
+            iter_swap(i, k);
+            std::reverse(j, last);
+            return true;
+        }
+        if (i == first) {
+            std::reverse(first, last);
+            return false;
+        }
+    }
+}
+
+} // namespace std
+#endif

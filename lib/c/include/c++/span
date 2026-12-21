@@ -1,0 +1,66 @@
+#ifndef _CXX_SPAN
+#define _CXX_SPAN
+
+#include <array>
+#include <iterator>
+
+namespace std {
+
+inline constexpr size_t dynamic_extent = size_t(-1);
+
+template <class T, size_t fixed = dynamic_extent> class span {
+    T *p = nullptr;
+    size_t n = 0;                       // kept for fixed extents as well
+
+public:
+    using element_type = T;
+    using value_type = remove_cv_t<T>;
+    using size_type = size_t;
+    using difference_type = ptrdiff_t;
+    using pointer = T *;
+    using reference = T &;
+    using iterator = T *;
+    using reverse_iterator = std::reverse_iterator<T *>;
+    static constexpr size_t extent = fixed;
+
+    constexpr span() noexcept requires(fixed == dynamic_extent || !fixed) = default;
+    constexpr explicit(fixed != dynamic_extent) span(T *first, size_t count) : p(first), n(count) { _CXX_CHECK(fixed == dynamic_extent || n == fixed); }
+    constexpr explicit(fixed != dynamic_extent) span(T *first, T *last) : span(first, size_t(last - first)) {}
+    template <size_t k> requires(fixed == dynamic_extent || k == fixed)
+    constexpr span(type_identity_t<T> (&a)[k]) noexcept : p(a), n(k) {}
+    template <class C>
+        requires(!is_array_v<remove_cvref_t<C>> && (is_lvalue_reference_v<C> || is_const_v<T>)
+                 && requires(C &c) { c.size(); requires is_convertible_v<remove_pointer_t<decltype(c.data())> (*)[], T (*)[]>; })
+    constexpr explicit(fixed != dynamic_extent) span(C &&c) : p(c.data()), n(c.size()) {}
+    constexpr span(const span &) noexcept = default;
+    constexpr span &operator=(const span &) noexcept = default;
+
+    constexpr T *begin() const noexcept { return p; }
+    constexpr T *end() const noexcept { return p + n; }
+    constexpr reverse_iterator rbegin() const noexcept { return reverse_iterator(end()); }
+    constexpr reverse_iterator rend() const noexcept { return reverse_iterator(begin()); }
+    constexpr size_t size() const noexcept { return n; }
+    constexpr size_t size_bytes() const noexcept { return n * sizeof(T); }
+    constexpr bool empty() const noexcept { return !n; }
+    constexpr T *data() const noexcept { return p; }
+    constexpr T &operator[](size_t i) const { _CXX_CHECK(i < n); return p[i]; }
+    constexpr T &front() const { _CXX_CHECK(n); return p[0]; }
+    constexpr T &back() const { _CXX_CHECK(n); return p[n - 1]; }
+    constexpr span<T> first(size_t count) const { _CXX_CHECK(count <= n); return span<T>(p, count); }
+    constexpr span<T> last(size_t count) const { _CXX_CHECK(count <= n); return span<T>(p + n - count, count); }
+    constexpr span<T> subspan(size_t pos, size_t count = dynamic_extent) const
+    {
+        _CXX_CHECK(pos <= n);
+        return span<T>(p + pos, count == dynamic_extent ? n - pos : count);
+    }
+};
+template <class T, size_t n> span(T (&)[n]) -> span<T, n>;
+template <class T, size_t n> span(array<T, n> &) -> span<T, n>;
+template <class T, size_t n> span(const array<T, n> &) -> span<const T, n>;
+template <class T> span(T *, size_t) -> span<T>;
+template <class C> span(C &&c) -> span<remove_pointer_t<decltype(c.data())>>;
+template <class T, size_t n> span<const unsigned char> as_bytes(span<T, n> s) noexcept
+{ return span<const unsigned char>(reinterpret_cast<const unsigned char *>(s.data()), s.size_bytes()); }
+
+} // namespace std
+#endif

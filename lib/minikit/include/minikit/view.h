@@ -122,9 +122,19 @@ public:
     virtual int dropped(const DragEvent& e) { return DropNone; }    // action performed
 
     // --- Description ----------------------------------------------------------------------------------
+    // Read by tests and assistive programs (see docs/TESTING.md, "uitree").
     std::string tooltip;
-    std::string name;                                   // for tests and accessibility
+    std::string name;
     virtual std::string accessibleText() const { return name; }
+    virtual const char* role() const { return ""; }     // "button"; "" = only holds others
+    virtual std::string accessibleValue() const { return {}; }      // "on", "42"
+    struct Part {                                       // drawn by the view itself: a row, a tab
+        const char* role = "";
+        std::string text;
+        Rect rect;
+        bool selected = false, enabled = true;
+    };
+    virtual std::vector<Part> accessibleParts() const { return {}; }    // visible ones
     View* find(const std::string& name);                // depth first
 
     virtual void attached() {}                          // now in a window

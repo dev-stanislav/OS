@@ -22,6 +22,7 @@ public:
     Size measure(Size available) override;
     void paint(Painter& p) override;
     std::string accessibleText() const override { return text_; }
+    const char* role() const override { return "text"; }
     bool mouseDown(const MouseEvent& e) override;
     void mouseDrag(const MouseEvent& e) override;
     bool keyDown(const KeyEvent& e) override;
@@ -73,6 +74,8 @@ public:
     void mouseLeave() override;
     bool keyDown(const KeyEvent& e) override;
     std::string accessibleText() const override { return title_.empty() ? tooltip : title_; }
+    const char* role() const override { return "button"; }
+    std::string accessibleValue() const override { return toggled ? "on" : ""; }
 protected:
     std::string title_;
     Icon icon_;
@@ -95,6 +98,8 @@ public:
     void mouseLeave() override;
     bool keyDown(const KeyEvent& e) override;
     std::string accessibleText() const override { return title_.empty() ? name : title_; }
+    const char* role() const override { return "checkbox"; }
+    std::string accessibleValue() const override { return mixed ? "mixed" : checked_ ? "on" : "off"; }
 private:
     void toggle();
     std::string title_;
@@ -113,6 +118,8 @@ public:
     void mouseMove(const MouseEvent& e) override;
     void mouseLeave() override;
     bool keyDown(const KeyEvent& e) override;
+    const char* role() const override { return "radiogroup"; }
+    std::vector<Part> accessibleParts() const override;
 private:
     void choose(int index);
     float rowHeight() const;
@@ -132,6 +139,8 @@ public:
     void mouseEnter() override;
     void mouseLeave() override;
     bool keyDown(const KeyEvent& e) override;
+    const char* role() const override { return "switch"; }
+    std::string accessibleValue() const override { return on_ ? "on" : "off"; }
 private:
     void toggle();
     bool on_, pressed_ = false;
@@ -154,6 +163,8 @@ public:
     void mouseUp(const MouseEvent& e) override;
     bool scroll(const ScrollEvent& e) override;
     bool keyDown(const KeyEvent& e) override;
+    const char* role() const override { return "slider"; }
+    std::string accessibleValue() const override;
 private:
     Rect trackRect() const;
     double snapped(double v) const;
@@ -170,6 +181,8 @@ public:
     Size measure(Size available) override;
     void paint(Painter& p) override;
     void attached() override;
+    const char* role() const override { return "progress"; }
+    std::string accessibleValue() const override;
 private:
     void run();
     double value_;
@@ -181,6 +194,7 @@ public:
     Size measure(Size) override { return {size_, size_}; }
     void paint(Painter& p) override;
     void attached() override;
+    const char* role() const override { return "busy"; }
 private:
     void run();
     float size_, phase_ = 0;
@@ -201,6 +215,7 @@ public:
     void mouseLeave() override;
     bool keyDown(const KeyEvent& e) override;
     std::string accessibleText() const override;
+    const char* role() const override { return "combobox"; }
 private:
     void open();
     void choose(int index);
@@ -222,6 +237,8 @@ public:
     void mouseMove(const MouseEvent& e) override;
     void mouseLeave() override;
     bool keyDown(const KeyEvent& e) override;
+    const char* role() const override { return "segments"; }
+    std::vector<Part> accessibleParts() const override;
 private:
     void choose(int index);
     float naturalWidth(const Segment& s) const;
@@ -247,6 +264,9 @@ public:
     bool scroll(const ScrollEvent& e) override;
     bool keyDown(const KeyEvent& e) override;
     void focusChanged(bool focused) override;
+    const char* role() const override { return "stepper"; }
+    std::string accessibleValue() const override { return std::to_string(value_); }
+    std::vector<Part> accessibleParts() const override;
 private:
     Rect button(int direction) const;
     int buttonAt(Point p) const;                // -1, 0, 1
@@ -265,6 +285,8 @@ public:
     void paint(Painter& p) override;
     bool mouseDown(const MouseEvent& e) override;
     bool keyDown(const KeyEvent& e) override;
+    const char* role() const override { return "colorwell"; }
+    std::string accessibleValue() const override;
 private:
     void open();
     Color color_;
@@ -281,6 +303,7 @@ public:
     Color tint = 0;
     Size measure(Size available) override;
     void paint(Painter& p) override;
+    const char* role() const override { return name.empty() ? "" : "image"; }
 private:
     Image image_;
     Icon icon_;
@@ -296,6 +319,7 @@ public:
     std::function<std::string(double)> format;  // axis labels
     Size measure(Size) override { return {200, 80}; }
     void paint(Painter& p) override;
+    const char* role() const override { return "graph"; }
 private:
     struct Series { std::string name; Color color; bool filled; std::vector<double> samples; };
     std::vector<Series> series_;

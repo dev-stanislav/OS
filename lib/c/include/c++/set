@@ -1,0 +1,24 @@
+#ifndef _CXX_SET
+#define _CXX_SET
+
+#include <__tree>
+
+namespace std {
+
+template <class K, class C = less<K>> class set : public __cxx::tree<K, void, C, false> {
+public:
+    using __cxx::tree<K, void, C, false>::tree;
+    set() = default;
+};
+template <class K, class C = less<K>> class multiset : public __cxx::tree<K, void, C, true> {
+public:
+    using __cxx::tree<K, void, C, true>::tree;
+    multiset() = default;
+};
+template <class K, class C> void swap(set<K, C> &a, set<K, C> &b) noexcept { a.swap(b); }
+template <class K, class C> void swap(multiset<K, C> &a, multiset<K, C> &b) noexcept { a.swap(b); }
+template <class K, class C, class F> size_t erase_if(set<K, C> &s, F f) { return __cxx::erase_nodes(s, f); }
+template <class K, class C, class F> size_t erase_if(multiset<K, C> &s, F f) { return __cxx::erase_nodes(s, f); }
+
+} // namespace std
+#endif

@@ -1,0 +1,452 @@
+#data
+<!DOCTYPE html><title>Hello</title><p>Welcome to this example.</p>
+#data
+<!DOCTYPE html>
+<html lang="en">
+ <head>
+  <title>Sample page</title>
+ </head>
+ <body>
+  <h1>Sample page</h1>
+  <p>This is a <a href="demo.html">simple</a> sample.</p>
+  <!-- this is a comment -->
+ </body>
+</html>
+#data
+<p>1<b>2<i>3</b>4</i>5</p>
+#data
+<b>1<p>2</b>3</p>
+#data
+<!DOCTYPE html><p><b class=x><b class=x><b><b class=x><b class=x><b>X<p>X<p><b><b class=x><b>X<p></b></b></b></b></b></b>X
+#data
+<table><b><tr><td>aaa</td></tr>bbb</table>ccc
+#data
+<a href="a">a<table><a href="b">b</table>x
+#data
+<!DOCTYPE html><html><head></head><body><table><tr><td>x</td></tr></table></body></html>
+#data
+<table><td>1<td>2<tr><td>3
+#data
+<table><caption>Title<tr><td>x
+#data
+<table><colgroup><col><col span=2><tbody><tr><td>a</table>
+#data
+<table><col><tr><td>a</table>
+#data
+<table><thead><tr><th>H<tbody><tr><td>B<tfoot><tr><td>F</table>
+#data
+<table>text<tr><td>cell</table>
+#data
+<table> <tr> <td> a </td> </tr> </table>
+#data
+<table><tr><td><table><tr><td>inner</td></tr></table></td></tr></table>
+#data
+<table><div>foster</div><tr><td>x</td></tr></table>
+#data
+<table><tr><p>para<td>x</table>
+#data
+<table><form><input type=hidden name=a><tr><td><input name=b></table>
+#data
+<table><input type=text><tr><td>x</table>
+#data
+<table><tbody><tr><td>a</td></tr></tbody><tbody><tr><td>b</td></tr></tbody></table>
+#data
+<table><tr><td>a</td></tr></table></td></tr></table>after
+#data
+<table><tr><td>a<table><tr><td>b</table>c</table>d
+#data
+<table><caption>a<table><tr><td>b</table>c</caption><tr><td>d</table>
+#data
+<ul><li>one<li>two<ul><li>nested</ul><li>three</ul>
+#data
+<dl><dt>term<dd>def<dt>term2<dd>def2</dl>
+#data
+<p>one<p>two<div>three</div><p>four
+#data
+<p>para<h1>heading</h1>
+#data
+<h1>one<h2>two</h1>three
+#data
+<p>a<ul><li>b</ul>c
+#data
+<p><table><tr><td>x</table>
+#data
+<!DOCTYPE html><p><table><tr><td>x</table>
+#data
+<div><span>a</div>b
+#data
+<div><p>a</div>b</p>c
+#data
+</p>
+#data
+<br></br></p>
+#data
+<p>a</span>b</p>
+#data
+<b><i>bi</b>i</i>
+#data
+<i><b>one<div>two</i>three</b>four</div>five
+#data
+<a>1<a>2</a>3</a>
+#data
+<a><div><a>x</a></div></a>
+#data
+<a href=1><p>a<a href=2>b</p>c
+#data
+<nobr>a<nobr>b</nobr>c</nobr>
+#data
+<b><table><tr><td>x</td></tr></table>y</b>z
+#data
+<b>bold<p>para</p>still</b>not
+#data
+<font color=red><p>a</font>b</p>
+#data
+<em><strong><p>x</em>y</strong>z
+#data
+<s><p>1</s>2<p>3
+#data
+<b><b><b><b>x</b></b></b></b>y
+#data
+<b><p></b><i>x
+#data
+<small><big><p>a</small>b</big>c
+#data
+<u><div><div>a</u>b</div>c</div>d
+#data
+<code><pre>x</code>y</pre>z
+#data
+<b id=a><i id=b><p>x</b>y</i>z
+#data
+<tt><div>1<tt>2</tt>3</div>4</tt>5
+#data
+<strike><h1>a</strike>b</h1>c
+#data
+<button>a<button>b</button>c
+#data
+<p><button><p>inner</button>after
+#data
+<form><form><input></form></form><input>
+#data
+<form><div></form><input></div>
+#data
+<select><option>a<option>b<optgroup label=g><option>c</select>
+#data
+<select><option>a</option><div>b</div><input></select>x
+#data
+<select><optgroup><option>a</optgroup><option>b</select>
+#data
+<select>a<b>c</b></select>
+#data
+<table><tr><td><select><option>a<td>b</table>
+#data
+<option>a<option>b
+#data
+<textarea>
+first line
+<b>not bold</b> &amp; &lt;</textarea>after
+#data
+<pre>
+line1
+line2</pre>
+#data
+<pre>
+
+two newlines</pre>
+#data
+<listing>
+x</listing>
+#data
+<title>a &amp; b <b>c</b></title>x
+#data
+<style>p > b { color: red } </st</style><p>x
+#data
+<script>if (a < b && c) { document.write("</p>"); }</script>x
+#data
+<script><!-- alert("</script>"); --></script>x
+#data
+<script><!-- <script> alert("</script>"); --></script>after
+#data
+<script><!--<script></script></script>x
+#data
+<script><!--</script>-->x
+#data
+<script>a</SCRIPT >b
+#data
+<script>a</scriptx>b</script>c
+#data
+<xmp><b>raw</b> &amp;</xmp><b>bold</b>
+#data
+<iframe><b>raw</b></iframe>x
+#data
+<noembed><b>raw</b></noembed>x
+#data
+<noframes><b>raw</b></noframes>x
+#data
+<plaintext><b>all</b> the </plaintext> rest
+#data
+<noscript><p>Enable <b>scripts</b></p></noscript>x
+#data
+<head><noscript><link rel=stylesheet href=a.css><style>p{}</style></noscript><title>t</title></head>
+#data
+<head><noscript><p>breaks out</noscript>
+#data
+<head><noscript><!-- c --><meta name=a></noscript></head>
+#data
+<!-- before --><!DOCTYPE html><!-- after --><html><!-- in html --><head><!-- in head --></head><!-- after head --><body></body><!-- after body --></html><!-- end -->
+#data
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd"><p>x
+#data
+<!DOCTYPE html SYSTEM "about:legacy-compat"><p>x
+#data
+<!doctype HTML><p>x
+#data
+<!DOCTYPE><p>x
+#data
+<!DOCTYPE potato taco "ddd><p>x
+#data
+<!-->x
+#data
+<!--->x
+#data
+<!-- a -- b --!>x<!---->y<!--z
+#data
+<!x></ x>y
+#data
+</>a< b<3 <=
+#data
+a<
+#data
+a</
+#data
+<div
+#data
+<div class="a
+#data
+<p title=a&amp;b title2="c&lt;d" t3='e&#65;&#x42;' t4=&copy t5="&copy=" t6="&copyx" t7="&notit;">x
+#data
+&amp; &lt; &gt; &quot; &apos; &nbsp;| &copy &copy; &notit; &notin; &ampx &#x41;&#66;&#0;&#x80;&#xD800;&#x110000; &unknown; & &# &#x &#xZ; &NotEqualTilde; &hellip;&mdash;&euro;
+#data
+I'm &notit; I tell you &notin; &not; &no
+#data
+<a href="?a=1&b=2&copy=3&amp;c=4&lt=5">x</a>
+#data
+<div a b=c d="e" f='g' A=dup a=dup2 / h>x</div>
+#data
+<div =a=b ==c>x
+#data
+<div a = b c="d"e="f">x
+#data
+<DIV CLASS=Up ID=Id>x</DiV>
+#data
+<img src=a><br><hr><input><wbr>x
+#data
+<img src=a/>x<br/>y<div/>z
+#data
+<image src=x>
+#data
+<p>a<br>b</br>c
+#data
+<svg><circle r=1 /><g><path d="M0 0"/></g></svg>x
+#data
+<svg viewbox="0 0 1 1"><lineargradient gradientunits=a><stop/></lineargradient><foreignobject><p>html</p></foreignobject></svg>
+#data
+<svg><p>breaks out</p></svg>
+#data
+<svg><title>t<b>x</b></title><desc><p>d</desc></svg>
+#data
+<svg><![CDATA[x<y>z]]></svg><![CDATA[a]]>
+#data
+<svg><b>x</b><font color=red>y</font></svg>
+#data
+<svg><font>stay</font></svg>
+#data
+<svg><a><text>x</text></a></svg><a>y</a>
+#data
+<math><mi>x</mi><mo>+</mo><mn>1</mn></math>y
+#data
+<math><mi><b>x</b></mi><mtext><p>y</mtext></math>
+#data
+<math><annotation-xml encoding="text/html"><p>x</annotation-xml><annotation-xml><p>y</math>
+#data
+<math><annotation-xml><svg><circle/></svg></annotation-xml></math>
+#data
+<div><svg><rect/></div>x
+#data
+<svg></p>x
+#data
+<svg></br>x
+#data
+<html a=1><head><body b=2><html c=3><body d=4>x
+#data
+<head><title>t</title></head><link rel=a><meta name=b><style>c</style><body>x
+#data
+<head></head><base href=x><script>s</script><p>x
+#data
+  <html>  <head>  </head>  <body>  </body>  </html>  
+#data
+<body>a</body>b
+#data
+<body>a</body> <!-- c -->b
+#data
+<body>a</html> b</html><!-- c -->
+#data
+<frameset cols="50%,50%"><frame src=a><frame src=b><noframes><p>No frames</noframes></frameset>
+#data
+<html><frameset><frame></frameset></html> <noframes>x</noframes>
+#data
+<p> </p><frameset><frame></frameset>
+#data
+<p>x</p><frameset><frame></frameset>
+#data
+<ruby>a<rb>b<rt>c<rp>(<rtc>d</ruby>
+#data
+<object><param name=a><p>fallback</object>x
+#data
+<b><object><i>x</object>y</b>
+#data
+<marquee><b>x</marquee>y
+#data
+<details><summary>s</summary><p>content</details>
+#data
+<dialog open><p>x</dialog>
+#data
+<main><article><header><h1>t</h1></header><section><p>x<footer>f</footer></section></article><aside>a</aside></main>
+#data
+<figure><img src=a><figcaption>cap</figcaption></figure>
+#data
+<address>a<p>b</address>c
+#data
+<blockquote><p>q</blockquote>after
+#data
+<center><font size=4>x</center>y
+#data
+<li>a<div><li>b</div><li>c
+#data
+<dd>a<dt>b<dd>c<address><dd>d
+#data
+<ul><li><p>a<li>b</ul>
+#data
+<menu><li>a</menu><dir><li>b</dir>
+#data
+<hgroup><h1>a</h1><h2>b</h2></hgroup>
+#data
+<p>a<hr>b<pre>c</pre><p>d<listing>e</listing>
+#data
+<p>a<form>b<p>c</form>d
+#data
+<h1><h2><h3>x</h3></h2></h1>
+#data
+<h1>a</h3>b
+#data
+<span><h1>a</span>b</h1>c
+#data
+<label for=a>x<input id=a><textarea>t</textarea><select><option>o</select></label>
+#data
+<fieldset><legend>l</legend><input></fieldset>
+#data
+<meter value=1></meter><progress value=1 max=2></progress><output>o</output>
+#data
+<unknown-element attr=1>x<another>y</unknown-element>z
+#data
+<custom><p>a</custom>b
+#data
+<x:y a:b="c">z</x:y>
+#data
+<table><tr><td>a</tr><tr><td>b</tbody><tr><td>c</table>
+#data
+<table><tr><th>a<td>b</th>c</td>d</table>
+#data
+<table><td>a</td><caption>cap</caption><tr><td>b</table>
+#data
+<table></html><tr></body><td>a</table>
+#data
+<table><tr><td><b>a<td>b</table>c
+#data
+<table><b><i><tr><td>a</table>b
+#data
+<table><a href=1>x<tr><td><a href=2>y</table>z
+#data
+<table><tr><td>a</td>text<td>b</td></tr></table>
+#data
+<table><select><option>a<tr><td>b</table>
+#data
+<table><caption><select><option>a<td>b</table>
+#data
+<table><style>a</style><script>b</script><tr><td>c</table>
+#data
+<table><colgroup> <!-- c --> <col><p>x</table>
+#data
+<table><tr></table><p>after
+#data
+<table><table>
+#data
+<tr><td>bare cells</td></tr>
+#data
+<td>a<th>b<tr>c<tbody>d<caption>e<col>f
+#data
+<p><b><i><u>deep</p>continues
+#data
+<b>1<i>2<u>3</b>4<p>5</i>6</u>7
+#data
+<div><b><p>a</b>b<p>c</div>d
+#data
+<a href=1>a<div>b<a href=2>c</a>d</div>e</a>f
+#data
+<a><b><a>x
+#data
+<a><svg><a>x</a></svg></a>
+#data
+<p><a><p>a</a>b
+#data
+<i>a<b>b<p>c</i>d</b>e
+#data
+<b><em><foo><foo><aside></b>
+#data
+<b><em><foo><foo><foo><aside></b></em>
+#data
+<b><em><foo><foo><foo><foo><foo><foo><foo><foo><foo><foo><aside></b></em>
+#data
+<span><b>a<div>b</span>c</b>d
+#data
+<div><b></div>x<i></b>y
+#data
+line1
+line2line3
+#data
+a	b &#13; c
+#data
+<textarea></textarea><textarea>
+
+x</textarea>
+#data
+<title></title><style></style><script></script>
+#data
+<title>a<!-- not comment --></title><textarea><!-- same --></textarea>
+#data
+<title>x</TITLE >y
+#data
+<title>x</titl>y</title>z
+#data
+<textarea>a</textarea
+#data
+<style>a
+#data
+<script>a<!--b
+#data
+<textarea>a&am
+#data
+x&am
+#data
+<p>Привіт, <b>світе</b>! Їжак і ґанок — «лапки»</p>
+#data
+<p title="Україна — це &quot;ми&quot;">日本語 😀</p>
+#data
+<select><option>a<select><option>b</select>c
+#data
+<select><option>a<hr><option>b<optgroup><option>c<optgroup><option>d</select>
+#data
+<select><optgroup><option>a<textarea>t</textarea>x
+#data
+<p><select><option>a<p>b</select>c
+#data
+<select><option><b>x</option><option>y</select>z
