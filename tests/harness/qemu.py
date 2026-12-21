@@ -244,7 +244,8 @@ class VM:
         self.runs += 1
         mark, start = self.runs, len(self.serial)
         self.send_serial("echo '@<%d'; %s; echo \"@>%d $?\"\n" % (mark, command, mark))
-        match = self.wait_serial(r"(?s)\n@<%d\n(.*?)@>%d (\d+)\n" % (mark, mark), timeout, start)
+        # In the echo of the command line quotes follow the marks.
+        match = self.wait_serial(r"(?s)@<%d\n(.*?)@>%d (\d+)\n" % (mark, mark), timeout, start)
         self.status = int(match.group(2))
         if check and self.status:
             raise AssertionError("%s: status %d\n%s" % (command, self.status, match.group(1)))

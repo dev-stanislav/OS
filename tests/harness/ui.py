@@ -1,15 +1,19 @@
 """Uses the desktop the way a person does: finds things by what they say.
 
-The descriptions come from `uitree`, run by the root shell on the serial line;
-the input goes through the emulated mouse and keyboard, so a scenario passes only
-if the real path from the device to the application works.
-
-    ui = UI(vm)
+    ui = UI(vm)                     # in QEMU
+    ui = NativeUI(server)           # natively, see tests/harness/luma.py
     ui.click("Files", role="item")
     ui.wait("New Folder", role="button")
     ui.click("New Folder")
+
+In QEMU the descriptions come from `uitree`, run by the root shell on the serial
+line, and the input goes through the emulated mouse and keyboard: a scenario
+passes only if the real path from the device to the application works.
 """
+import glob
 import json
+import os
+import socket
 import time
 
 
@@ -56,24 +60,16 @@ class Window:
                                          " minimized" if self.minimized else "")
 
 
-class UI:
-    def __init__(self, vm, timeout=20):
-        self.vm, self.timeout = vm, timeout
+class Desktop:
+    """What UI and NativeUI share."""
+
+    def __init__(self, timeout=20):
+        self.timeout = timeout
 
     # -- looking ---------------------------------------------------------------------
     def windows(self, app=""):
         """Every window of the running applications (or of one of them)."""
-        for attempt in range(4):
-            out = []
-            try:
-                for line in self.vm.run("uitree -j " + app, timeout=30).split("\n"):
-                    if line.startswith("{"):
-                        data = json.loads(line)
-                        out.extend(Window(w, data["app"]) for w in data["windows"])
-                return out
-            except ValueError:          # a kernel message in the middle of the line
-                if attempt == 3:
-                    raise
+        return [Window(w, data["app"]) for data in self._describe(app) for w in data["windows"]]
 
     def find(self, text=None, role=None, app="", window=None, name=None, value=None, contains=False,
              hidden=False):
@@ -114,6 +110,17 @@ class UI:
                 raise AssertionError("%s window %r of %r\n%s" % ("still there:" if gone else "no", title, app, self.dump()))
             time.sleep(0.2)
 
+    def until(self, condition, what="", timeout=None):
+        """Waits until condition() is true; returns its value."""
+        deadline = time.monotonic() + (timeout or self.timeout)
+        while True:
+            value = condition()
+            if value:
+                return value
+            if time.monotonic() > deadline:
+                raise AssertionError("never happened: %s\n%s" % (what, self.dump()))
+            time.sleep(0.1)
+
     def dump(self):
         """What is on the screen, for error messages."""
         lines = []
@@ -138,7 +145,7 @@ class UI:
 
     def click(self, text=None, button="left", count=1, **what):
         element = self.settle(self.wait(text, **what))
-        self.vm.click(*element.center, button=button, count=count)
+        self._click(*element.center, button, count)
         return element
 
     def double_click(self, text=None, **what):
@@ -155,6 +162,67 @@ class UI:
     def field(self, text, name=None, **what):
         """Replaces the content of a text field."""
         element = self.click(role="textfield", name=name, **what)
-        self.vm.key("ctrl", "a")
-        self.vm.type_text(text)
+        self._chord("ctrl", "a")
+        self._type(text)
         return element
+
+
+class UI(Desktop):
+    """The desktop in a virtual machine (tests.harness.qemu.VM)."""
+
+    def __init__(self, vm, timeout=20):
+        super().__init__(timeout)
+        self.vm = vm
+
+    def _describe(self, app):
+        for attempt in range(4):
+            try:
+                return [json.loads(line) for line in self.vm.run("uitree -j " + app, timeout=30).split("\n")
+                        if line.startswith("{")]
+            except ValueError:          # a kernel message in the middle of the line
+                if attempt == 3:
+                    raise
+
+    def _click(self, x, y, button, count):
+        self.vm.click(x, y, button=button, count=count)
+
+    def _chord(self, *keys):
+        self.vm.key(*keys)
+
+    def _type(self, text):
+        self.vm.type_text(text)
+
+
+class NativeUI(Desktop):
+    """The desktop as ordinary processes (tests.harness.luma.Server)."""
+
+    BUTTONS = {"left": 1, "right": 2, "middle": 3}      # numbers of the window server
+
+    def __init__(self, server, timeout=10):
+        super().__init__(timeout)
+        self.server = server
+
+    def _describe(self, app):
+        out = []
+        for path in glob.glob(os.path.join(self.server.root, "Temporary", "run", "ui-*.sock")):
+            with socket.socket(socket.AF_UNIX) as sock:
+                sock.settimeout(10)
+                try:
+                    sock.connect(path)
+                    data = b"".join(iter(lambda: sock.recv(65536), b""))
+                except OSError:         # the application ended
+                    continue
+            if data:
+                data = json.loads(data.decode())
+                if not app or data["app"] == app:
+                    out.append(data)
+        return out
+
+    def _click(self, x, y, button, count):
+        self.server.click(x, y, button=self.BUTTONS[button], count=count)
+
+    def _chord(self, *keys):
+        self.server.chord(*keys)
+
+    def _type(self, text):
+        self.server.type(text)

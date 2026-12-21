@@ -1,6 +1,7 @@
 #ifndef _CXX_MEMORY
 #define _CXX_MEMORY
 
+#include <cstdint>
 #include <functional>
 #include <iterator>
 #include <new>

@@ -55,7 +55,7 @@ def test_disk_keeps_files(context):
         vm.run("seq 1 20000 > /Users/Shared/box/numbers", 60)
         total = vm.run("sha256sum /Users/Shared/box/numbers").split()[0]
         power_off(vm)
-    tool("tools/mnfs.py", "fsck", "--partition", "2", disk)
+    tool("tools/mnfs.py", "--partition", "2", "fsck", disk)
     with context.vm("persist-2", **options) as vm:
         shell(vm)
         assert "kept text" in vm.run("cat /Users/Shared/box/note.txt")
@@ -87,7 +87,7 @@ def test_power_failure(context):
         assert "round 2" in vm.run("cat /Users/Shared/synced")
         vm.run("ls -R /Users/Shared > /dev/null && echo readable")
         power_off(vm)
-    tool("tools/mnfs.py", "fsck", "--partition", "2", disk)
+    tool("tools/mnfs.py", "--partition", "2", "fsck", disk)
     os.remove(disk)
 
 

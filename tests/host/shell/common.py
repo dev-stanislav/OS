@@ -1,11 +1,18 @@
 """Helpers shared by the behaviour tests."""
 import base64
+import fcntl
 import hashlib
 import os
+import pty
 import re
+import select
 import shutil
+import signal
+import struct
 import subprocess
 import tempfile
+import termios
+import time
 
 SANITIZER = re.compile(rb"runtime error:|AddressSanitizer|LeakSanitizer")
 
@@ -29,6 +36,70 @@ def password_hash(password, rounds=1000, salt=b"0123456789abcdef"):
 class Result:
     def __init__(self, out, err, status):
         self.out, self.err, self.status = out, err, status
+
+
+class Terminal:
+    """A program on a pseudo terminal, used like a person would."""
+
+    def __init__(self, suite, argv, cwd=None, env=None, size=(24, 80)):
+        environment = dict(suite.env, **dict({"TERM": "xterm"}, **(env or {})))
+        self.output = self.seen = b""
+        self.status = None
+        self.pid, self.fd = pty.fork()
+        if not self.pid:
+            try:
+                fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("4H", size[0], size[1], 0, 0))
+                os.chdir(cwd or suite.root)
+                os.execve(suite.program(argv[0]), argv, environment)
+            finally:
+                os._exit(126)
+
+    def read(self, seconds):
+        if not select.select([self.fd], [], [], seconds)[0]:
+            return False
+        try:
+            data = os.read(self.fd, 65536)
+        except OSError:
+            data = b""
+        self.output += data
+        self.seen += data
+        return bool(data)
+
+    def wait(self, pattern, seconds=10):
+        """Read until the text appears; what was read counts only once."""
+        pattern = re.compile(pattern if isinstance(pattern, bytes) else pattern.encode(), re.S)
+        end = time.monotonic() + seconds
+        while True:
+            found = pattern.search(self.seen)
+            if found:
+                self.seen = self.seen[found.end():]
+                return True
+            if time.monotonic() > end or not self.read(max(0.01, end - time.monotonic())):
+                return False
+
+    def send(self, text):
+        os.write(self.fd, text if isinstance(text, bytes) else text.encode())
+
+    def quiet(self, seconds=0.15):
+        """Read until nothing more comes: the program waits for keys."""
+        while self.read(seconds):
+            pass
+
+    def finish(self, seconds=10):
+        """The exit status; a program that does not end is killed."""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            self.read(0.02)
+            pid, status = os.waitpid(self.pid, os.WNOHANG)
+            if pid:
+                self.quiet(0.02)
+                os.close(self.fd)
+                self.status = os.waitstatus_to_exitcode(status)
+                return self.status
+        os.kill(self.pid, signal.SIGKILL)
+        os.waitpid(self.pid, 0)
+        os.close(self.fd)
+        return None
 
 
 class Suite:

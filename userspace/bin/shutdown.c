@@ -4,6 +4,7 @@
 #include <minios.h>
 #include <minios/syscall.h>
 #include <signal.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -24,8 +25,10 @@ static const char help_simple[] =
 /* Asks init; it knows who we are and accepts administrators. */
 static void ask_init(const char *request, int signal)
 {
-    struct sockaddr_un a = {.sun_family = AF_UNIX, .sun_path = "/Temporary/run/init.sock"};
+    struct sockaddr_un a = {.sun_family = AF_UNIX};
+    const char *path = getenv("INIT_SOCKET");           /* for tests */
     char answer[128];
+    snprintf(a.sun_path, sizeof(a.sun_path), "%s", path ? path : "/Temporary/run/init.sock");
     int fd = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
     if (fd >= 0 && !connect(fd, (struct sockaddr *)&a, sizeof(a)) &&
         send(fd, request, strlen(request), MSG_NOSIGNAL) > 0) {
@@ -36,7 +39,14 @@ static void ask_init(const char *request, int signal)
             return;
         }
     }
-    if (kill(1, signal)) cmd_die(1, "cannot reach init");
+    /* Only on MiniOS is process 1 our init: the tests on the build machine
+     * must never signal the one of that machine. */
+#ifdef __minios__
+    if (!path && !kill(1, signal)) return;
+#else
+    (void)signal;
+#endif
+    cmd_die(1, "cannot reach init");
 }
 
 static void wait_until(const char *when)

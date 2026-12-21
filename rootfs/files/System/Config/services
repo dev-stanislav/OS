@@ -23,6 +23,6 @@ loginwindow   always  root  graphical          wait=/Temporary/run/windowserver.
 
 # Text consoles.  The recovery shell needs no password: whoever can choose the
 # start options has the machine in his hands anyway.
-console       always  root  text,!recovery  tty=/dev/console /System/Commands/login
-recovery      always  root  recovery           tty=/dev/console /System/Commands/login -f root
+console       always  root  text,!recovery     tty=/dev/tty0 /System/Commands/login
+recovery      always  root  recovery           tty=/dev/tty0 /System/Commands/login -f root
 serial        always  root  console=ttyS0      tty=/dev/ttyS0 term=dumb /System/Commands/login -f root
