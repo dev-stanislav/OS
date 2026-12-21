@@ -163,7 +163,8 @@ int GridView::itemAt(Point p) const
     if (!bounds().contains(p)) return -1;
     float w = (bounds().w - 2 * kPadX) / static_cast<float>(impl_->columns);
     double y = p.y - kPadY + impl_->input.bar.offset();
-    int column = static_cast<int>(std::floor((p.x - kPadX) / w)), row = static_cast<int>(std::floor(y / (impl_->cellHeight() + kGapY)));
+    int column = static_cast<int>(std::floor((p.x - kPadX) / w));
+    int row = static_cast<int>(std::floor(y / (impl_->cellHeight() + kGapY)));
     if (column < 0 || column >= impl_->columns || row < 0) return -1;
     int i = row * impl_->columns + column;
     if (i >= impl_->count) return -1;

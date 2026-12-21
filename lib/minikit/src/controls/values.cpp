@@ -37,7 +37,8 @@ Rect Slider::trackRect() const
     float left = minIcon ? kIcon + kIconGap : 0, right = maxIcon ? kIcon + kIconGap : 0;
     return {left, std::round((bounds().h - 20) / 2), std::max(kKnob, bounds().w - left - right), 20};
 }
-Size Slider::measure(Size available) { return {std::min(available.w, 160.0f), ticks > 1 ? 32.0f : 20.0f}; }     // the track is in the middle
+// The track is in the middle, whether there are ticks or not.
+Size Slider::measure(Size available) { return {std::min(available.w, 160.0f), ticks > 1 ? 32.0f : 20.0f}; }
 void Slider::paint(Painter& p)
 {
     const Theme& t = theme();

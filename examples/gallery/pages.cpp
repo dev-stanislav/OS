@@ -186,7 +186,8 @@ std::unique_ptr<View> texts()
     std::string path = "/Users/olena/Documents/Reports/2026/Quarterly summary.txt";
     sized(row->add<Label>(path), 130);
     sized(row->add<Label>(path), 130)->middleEllipsis = true;
-    auto* wrapped = sized(row->add<Label>(tr("The kernel wakes the window server, and the window server wakes the desktop.")), 180);
+    auto* wrapped = sized(row->add<Label>(""), 180);
+    wrapped->setText(tr("The kernel wakes the window server, and the window server wakes the desktop."));
     wrapped->wrap = true;
     row->add<Label>("192.168.1.24", theme().mono)->selectable = true;
 
@@ -301,7 +302,8 @@ std::unique_ptr<View> tree()
 {
     auto page = std::make_unique<VStack>();
     auto root = std::make_shared<std::vector<Node>>(std::vector<Node>{
-        {"kernel", {{"core", {{"main.c", {}}, {"sched.c", {}}, {"syscall.c", {}}}, true}, {"mm", {{"page.c", {}}, {"slab.c", {}}}},
+        {"kernel", {{"core", {{"main.c", {}}, {"sched.c", {}}, {"syscall.c", {}}}, true},
+                    {"mm", {{"page.c", {}}, {"slab.c", {}}}},
                     {"fs", {{"vfs.c", {}}, {"mnfs", {{"journal.c", {}}}}}}}, true},
         {"lib", {{"c", {{"stdio", {}}, {"string", {}}}}, {"gfx", {{"canvas.c", {}}, {"text.c", {}}}}}},
         {"README.md", {}}});
@@ -440,7 +442,8 @@ std::unique_ptr<View> layout()
     auto* text = left->add<Label>(tr("Drag the line between the two halves."));
     text->wrap = true;
     text->secondary = true;
-    split->add<EmptyState>("symbols/search", tr("Nothing found"), tr("No file contains this text. Look for a shorter word, or search in all folders."),
+    split->add<EmptyState>("symbols/search", tr("Nothing found"),
+                           tr("No file contains this text. Look for a shorter word, or search in all folders."),
                            tr("Search everywhere"), [] {});
     return page;
 }

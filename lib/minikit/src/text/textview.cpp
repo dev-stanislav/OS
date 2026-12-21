@@ -758,7 +758,8 @@ struct TextView::Impl {
     void autoScroll()
     {
         float h = v->bounds().h, w = v->bounds().w;
-        float dy = last.y < 0 ? last.y : last.y > h ? last.y - h : 0, dx = last.x < gutter() ? last.x - gutter() : last.x > w ? last.x - w : 0;
+        float dy = last.y < 0 ? last.y : last.y > h ? last.y - h : 0;
+        float dx = last.x < gutter() ? last.x - gutter() : last.x > w ? last.x - w : 0;
         bool moved = dy != 0 && bar.scrollTo(bar.offset() + std::clamp(dy * 0.5f, -120.0f, 120.0f));
         moved |= dx != 0 && barH.scrollTo(barH.offset() + std::clamp(dx * 0.5f, -80.0f, 80.0f));
         if (moved) {
