@@ -142,7 +142,7 @@ int fat_append(struct fatfs *fs, u32 after, bool zero, u32 *cluster)
 }
 
 /* --- Chains of files ------------------------------------------------------------------ */
-void node_forget_chain(struct fnode *fn)
+void fat_node_forget_chain(struct fnode *fn)
 {
     memset(fn->marks, 0, sizeof(fn->marks));
     fn->stride = 1;
@@ -159,7 +159,7 @@ static void remember(struct fnode *fn, u32 index, u32 cluster)
     fn->last_index = index;
     fn->last_cluster = cluster;
 }
-int node_cluster(struct fatfs *fs, struct fnode *fn, u32 index, u32 *cluster)
+int fat_node_cluster(struct fatfs *fs, struct fnode *fn, u32 index, u32 *cluster)
 {
     *cluster = 0;
     if (!fn->first) return 0;
@@ -185,10 +185,10 @@ int node_cluster(struct fatfs *fs, struct fnode *fn, u32 index, u32 *cluster)
         c = next;
     }
 }
-int node_extend(struct fatfs *fs, struct fnode *fn, u32 index, bool zero, u32 *cluster)
+int fat_node_extend(struct fatfs *fs, struct fnode *fn, u32 index, bool zero, u32 *cluster)
 {
     for (;;) {
-        int error = node_cluster(fs, fn, index, cluster);
+        int error = fat_node_cluster(fs, fn, index, cluster);
         if (error || *cluster) return error;
         error = fat_append(fs, fn->first ? fn->last_cluster : 0, zero, cluster);
         if (error) return error;
@@ -200,13 +200,13 @@ int node_extend(struct fatfs *fs, struct fnode *fn, u32 index, bool zero, u32 *c
         }
     }
 }
-int node_cut(struct fatfs *fs, struct fnode *fn, u32 clusters)
+int fat_node_cut(struct fatfs *fs, struct fnode *fn, u32 clusters)
 {
     u32 rest = fn->first, last;
     int error;
     if (!rest) return 0;
     if (clusters) {
-        error = node_cluster(fs, fn, clusters - 1, &last);
+        error = fat_node_cluster(fs, fn, clusters - 1, &last);
         if (error || !last) return error;
         error = fat_next(fs, last, &rest);
         if (error || !rest) return error;
@@ -215,6 +215,6 @@ int node_cut(struct fatfs *fs, struct fnode *fn, u32 clusters)
     } else {
         fn->first = 0;
     }
-    node_forget_chain(fn);
+    fat_node_forget_chain(fn);
     return fat_free_chain(fs, rest);
 }

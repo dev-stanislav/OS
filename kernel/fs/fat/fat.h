@@ -104,13 +104,13 @@ int fat_count_free(struct fatfs *fs);
 int fat_free_chain(struct fatfs *fs, u32 first);
 /* A new last cluster behind `after` (0 = a new chain). */
 int fat_append(struct fatfs *fs, u32 after, bool zero, u32 *cluster);
-void node_forget_chain(struct fnode *fn);
+void fat_node_forget_chain(struct fnode *fn);
 /* Cluster number `index` of the file: *cluster = 0 when the chain is shorter;
  * then last_index/last_cluster describe its end if it has any. */
-int node_cluster(struct fatfs *fs, struct fnode *fn, u32 index, u32 *cluster);
-/* Like node_cluster(), but extends the chain (first may change). */
-int node_extend(struct fatfs *fs, struct fnode *fn, u32 index, bool zero, u32 *cluster);
-int node_cut(struct fatfs *fs, struct fnode *fn, u32 clusters); /* keep this many */
+int fat_node_cluster(struct fatfs *fs, struct fnode *fn, u32 index, u32 *cluster);
+/* Like fat_node_cluster(), but extends the chain (first may change). */
+int fat_node_extend(struct fatfs *fs, struct fnode *fn, u32 index, bool zero, u32 *cluster);
+int fat_node_cut(struct fatfs *fs, struct fnode *fn, u32 clusters); /* keep this many */
 
 /* names.c */
 u32 fat_utf16_to_utf8(const u16 *in, u32 units, char *out, u32 size);   /* 0 = invalid */
@@ -137,19 +137,19 @@ struct found {
     char name[FAT_NAME_MAX + 1];
 };
 /* The next file at or after *index, which moves behind it.  1 = found, 0 = end. */
-int dir_next(struct fatfs *fs, struct fnode *dir, u32 *index, struct found *out);
-int dir_find(struct fatfs *fs, struct fnode *dir, const char *name, size_t len, struct found *out);
+int fat_dir_next(struct fatfs *fs, struct fnode *dir, u32 *index, struct found *out);
+int fat_dir_find(struct fatfs *fs, struct fnode *dir, const char *name, size_t len, struct found *out);
 /* -EEXIST if a name differs from an existing one at most by case; `except` is
  * the position of an entry that does not count. */
-int dir_add(struct fatfs *fs, struct fnode *dir, const char *name, size_t len, u64 except,
+int fat_dir_add(struct fatfs *fs, struct fnode *dir, const char *name, size_t len, u64 except,
             const struct fat_dirent *de, struct found *out);
-int dir_erase(struct fatfs *fs, struct fnode *dir, u32 slot, u32 slots);
-int dir_empty(struct fatfs *fs, struct fnode *dir);             /* 0 or -ENOTEMPTY */
-int entry_store(struct fatfs *fs, const struct fnode *fn);      /* fn->de to the disk */
-int entry_write(struct fatfs *fs, u64 pos, const struct fat_dirent *de);
+int fat_dir_erase(struct fatfs *fs, struct fnode *dir, u32 slot, u32 slots);
+int fat_dir_empty(struct fatfs *fs, struct fnode *dir);             /* 0 or -ENOTEMPTY */
+int fat_entry_store(struct fatfs *fs, const struct fnode *fn);      /* fn->de to the disk */
+int fat_entry_write(struct fatfs *fs, u64 pos, const struct fat_dirent *de);
 int fat_find_label(struct fatfs *fs, struct fnode *root, char *out, size_t size);
 /* A fake directory node to walk any directory by its first cluster. */
-void node_for_dir(struct fatfs *fs, struct fnode *fn, u32 first);
+void fat_node_for_dir(struct fatfs *fs, struct fnode *fn, u32 first);
 
 /* node.c */
 extern const struct vnode_ops fat_dir_ops, fat_file_ops;
