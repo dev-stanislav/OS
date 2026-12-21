@@ -232,14 +232,19 @@ class VM:
     def send_serial(self, text):
         self.serial_socket.sendall(text.encode())
 
-    def run(self, command, timeout=30, prompt=r"[$#] $"):
+    runs = 0
+    status = 0                          # exit status of the last run()
+
+    def run(self, command, timeout=30, check=False):
         """Type a shell command on the serial console and return its output."""
-        start = len(self.serial)
-        self.send_serial(command + "\n")
-        self.wait_serial(re.escape(command[-20:]) + r"[^\n]*\n(?:.*\n)*?.*" + prompt, timeout, start)
-        text = self.serial[start:]
-        lines = text.split("\n")
-        return "\n".join(lines[1:-1])
+        self.runs += 1
+        mark, start = self.runs, len(self.serial)
+        self.send_serial("echo '@<%d'; %s; echo \"@>%d $?\"\n" % (mark, command, mark))
+        match = self.wait_serial(r"(?s)\n@<%d\n(.*?)@>%d (\d+)\n" % (mark, mark), timeout, start)
+        self.status = int(match.group(2))
+        if check and self.status:
+            raise AssertionError("%s: status %d\n%s" % (command, self.status, match.group(1)))
+        return match.group(1).rstrip("\n")
 
     # -- keyboard ------------------------------------------------------------------
     def _key(self, code, down):
@@ -264,9 +269,17 @@ class VM:
             self.key(*(("shift", code) if shift else (code,)), hold=0.01)
 
     # -- mouse -----------------------------------------------------------------------
-    # The PS/2 mouse is relative: tests first call home_pointer(), which pushes
+    # A plain PS/2 mouse is relative: tests first call home_pointer(), which pushes
     # the pointer into the top-left corner, and then positions are tracked here.
     pointer_x = pointer_y = 0
+    screen = (1280, 800)
+    _absolute = False
+
+    def absolute(self):
+        """True once the guest uses a pointer that reports positions."""
+        if not self._absolute:
+            self._absolute = any(m["absolute"] and m["current"] for m in self.command("query-mice"))
+        return self._absolute
 
     def _relative(self, dx, dy):
         self.command("input-send-event", events=[
@@ -274,21 +287,26 @@ class VM:
             {"type": "rel", "data": {"axis": "y", "value": dy}}])
 
     def home_pointer(self):
+        if self.absolute():
+            return self.move(0, 0)
         for _ in range(20):
             self._relative(-200, -200)
             time.sleep(0.01)
         self.pointer_x = self.pointer_y = 0
 
-    def move(self, x, y, steps=None, screen=(1280, 800)):
+    def move(self, x, y, steps=None):
         """Move to absolute screen coordinates (in guest pixels)."""
-        if self.pointer != "ps2":
-            self.command("input-send-event", events=[
-                {"type": "abs", "data": {"axis": "x", "value": int(x * 32767 / (screen[0] - 1))}},
-                {"type": "abs", "data": {"axis": "y", "value": int(y * 32767 / (screen[1] - 1))}}])
+        dx, dy = x - self.pointer_x, y - self.pointer_y
+        if self.absolute():
+            for step in range(1, (steps or 1) + 1):
+                at = (self.pointer_x + dx * step / (steps or 1), self.pointer_y + dy * step / (steps or 1))
+                self.command("input-send-event", events=[
+                    {"type": "abs", "data": {"axis": axis, "value": round(value * 32767 / (size - 1))}}
+                    for axis, value, size in zip("xy", at, self.screen)])
+                time.sleep(0.012)
             self.pointer_x, self.pointer_y = x, y
             time.sleep(0.03)
             return
-        dx, dy = x - self.pointer_x, y - self.pointer_y
         steps = steps or max(1, (max(abs(dx), abs(dy)) + 99) // 100)
         for step in range(1, steps + 1):
             tx, ty = self.pointer_x + dx * step // steps, self.pointer_y + dy * step // steps
