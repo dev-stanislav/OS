@@ -11,7 +11,7 @@ double acosh(double x)
 	union {double f; uint64_t i;} u = {.f = x};
 	unsigned e = u.i >> 52 & 0x7ff;
 
-	/* x < 1 domain error is handled in the called functions */
+	if (x < 1) return (x - x) / 0.0;	/* the formulas below fail for large negative x */
 
 	if (e < 0x3ff + 1)
 		/* |x| < 2, up to 2ulp error in [1,1.125] */
