@@ -10,6 +10,7 @@
 #include "kernel/drivers/usb/usb_core.h"
 
 #include <kernel/time.h>
+#include <kernel/vfs.h>
 
 struct sim_device;
 struct sim_port {
@@ -60,6 +61,17 @@ void sim_hub(struct sim_device *d, enum usb_speed speed, unsigned ports);
 
 /* The registered sysinfo provider, for anything the core exports. */
 ssize_t sim_sysinfo(int what, void *buf, size_t size);
+
+/* What drivers have put into /dev. */
+struct sim_node {
+    char name[32];
+    const struct file_ops *fops;
+    void *priv;
+};
+struct sim_node *sim_devfs(const char *name);
+struct sim_file { struct vnode vn; struct file f; };
+int sim_open(const char *name, u32 flags, struct sim_file *o);
+void sim_close(struct sim_file *o);
 
 /* A vendor-specific device with a loop-back pipe: bulk endpoints 1 IN and 2
  * OUT, interrupt endpoint 3 IN. */

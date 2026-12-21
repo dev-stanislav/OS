@@ -70,7 +70,7 @@ static const char *hub_path(const struct usb_hub *hub, char *buf, size_t size, u
     return buf;
 }
 
-/* --- Ports ---------------------------------------------------------------------------- */
+/* --- Ports ----------------------------------------------------------------------- */
 static int port_feature(struct usb_hub *hub, unsigned port, u8 request, u16 feature)
 {
     int n = usb_control(hub->dev, PORT_OUT, request, feature, (u16)port, NULL, 0, HUB_TIMEOUT);
@@ -224,7 +224,7 @@ static void check_port(struct usb_hub *hub, unsigned port)
     if (st.connected && !p->dev && !p->failed) attach(hub, port);
 }
 
-/* --- All hubs ------------------------------------------------------------------------------ */
+/* --- All hubs -------------------------------------------------------------------- */
 static struct usb_hub *hub_alloc(struct usb_hcd *hc, unsigned ports)
 {
     struct usb_hub *hub = kzalloc(sizeof(*hub) + (ports + 1) * sizeof(hub->port[0]));
@@ -295,7 +295,7 @@ u64 usb_hubs_work(void)
     return wait;
 }
 
-/* --- Root hubs ------------------------------------------------------------------------------ */
+/* --- Root hubs ------------------------------------------------------------------- */
 int usb_root_hub_create(struct usb_hcd *hc)
 {
     struct usb_hub *hub = hub_alloc(hc, hc->ports);
@@ -323,7 +323,7 @@ void usb_root_changed(struct usb_hcd *hc)
     usb_wake_thread();
 }
 
-/* --- External hubs ---------------------------------------------------------------------------- */
+/* --- External hubs --------------------------------------------------------------- */
 static void status_complete(struct usb_xfer *x)
 {
     struct usb_hub *hub = x->ctx;

@@ -23,7 +23,7 @@ struct sim_ep {
     bool toggle;                        /* the host's idea of it */
 };
 
-/* --- The rest of the kernel --------------------------------------------------- */
+/* --- The rest of the kernel ------------------------------------------------------ */
 extern const struct initcall __start_initcall_host[], __stop_initcall_host[];
 static sysinfo_fn providers[64];
 int sysinfo_register(int what, sysinfo_fn fn)
@@ -48,7 +48,7 @@ u32 sim_random(u32 *seed)
     return *seed;
 }
 
-/* --- Ports ------------------------------------------------------------------------ */
+/* --- Ports ----------------------------------------------------------------------- */
 static bool is_super(const struct sim_device *d) { return d->speed >= USB_SPEED_SUPER; }
 static void device_reset(struct sim_device *d)
 {
@@ -94,7 +94,7 @@ void sim_plug(struct sim_hc *sim, struct sim_port *port, struct sim_device *dev)
 }
 void sim_unplug(struct sim_hc *sim, struct sim_port *port) { sim_plug(sim, port, NULL); }
 
-/* --- Devices ------------------------------------------------------------------------ */
+/* --- Devices --------------------------------------------------------------------- */
 static struct sim_device *by_address(struct sim_port *ports, unsigned n, u8 address,
                                      unsigned *found)
 {
@@ -172,7 +172,7 @@ static int control(struct sim_device *d, const struct usb_setup *s, u8 *data)
     return d->control ? d->control(d, s, data) : -EPIPE;
 }
 
-/* --- Hubs ------------------------------------------------------------------------------ */
+/* --- Hubs ------------------------------------------------------------------------ */
 static const u8 hub_desc[18] = {18, 1, 0, 2, 9, 0, 1, 64, 0x34, 0x12, 1, 0, 0, 1, 0, 1, 0, 1};
 static const u8 hub3_desc[18] = {18, 1, 0, 3, 9, 0, 3, 9, 0x34, 0x12, 2, 0, 0, 1, 0, 1, 0, 1};
 static const u8 hub_config[25] = {9, 2, 25, 0, 1, 1, 0, 0xe0, 0, 9, 4, 0, 0, 1, 9, 0, 0, 0,
@@ -240,7 +240,7 @@ void sim_hub(struct sim_device *d, enum usb_speed speed, unsigned ports)
     d->transfer = hub_transfer;
 }
 
-/* --- A device with a loop-back pipe ------------------------------------------------------- */
+/* --- A device with a loop-back pipe ---------------------------------------------- */
 static const u8 widget_config[] = {
     9, 2, 55, 0, 1, 1, 0, 0x80, 50,
     9, 4, 0, 0, 3, 0xff, 1, 2, 0,
@@ -288,7 +288,7 @@ void sim_widget(struct sim_widget *w, enum usb_speed speed)
     w->d.transfer = widget_transfer;
 }
 
-/* --- Transfers -------------------------------------------------------------------------------- */
+/* --- Transfers ------------------------------------------------------------------- */
 static struct sim_hc *to_sim(struct usb_hcd *hc) { return container_of(hc, struct sim_hc, hc); }
 
 static bool is_super_dev(const struct usb_device *dev) { return dev->speed >= USB_SPEED_SUPER; }
@@ -366,7 +366,7 @@ static void tick(struct ktimer *timer)
     usb_giveback(&sim->hc);
 }
 
-/* --- Operations of the host controller ------------------------------------------------- */
+/* --- Operations of the host controller ------------------------------------------- */
 static int port_state(struct usb_hcd *hc, unsigned n, struct usb_port_state *out)
 {
     struct sim_port *port = &to_sim(hc)->port[n - 1];
@@ -491,8 +491,7 @@ struct sim_hc *sim_create(bool assigns, unsigned poll_ms)
     assigning_ops.device_address = device_address;
     list_init(&sim->endpoints);
     ktimer_init(&sim->timer, tick);
-    sim->hc.name = "sim";
-    sim->hc.ops = assigns ? &assigning_ops : &ops;
+    usb_hcd_init(&sim->hc, "sim", assigns ? &assigning_ops : &ops, sim);
     sim->hc.ports = ARRAY_SIZE(sim->port);
     sim->hc.poll_ms = poll_ms;
     sim->hc.dma64 = true;
