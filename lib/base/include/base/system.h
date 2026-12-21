@@ -58,7 +58,9 @@ public:
     AdminConnection();
     ~AdminConnection();
     bool connected() const { return fd_ >= 0; }
-    // Blocks (use a worker thread for slow operations).
+    // Blocks (use a worker thread for slow operations).  Always returns an
+    // answer with "ok"; messages without it go to onProgress.  After a timeout
+    // the connection is closed.
     Json request(const Json& message, int timeoutMs = 30000,
                  const std::function<void(const Json&)>& onProgress = {});
 private:
@@ -108,7 +110,12 @@ struct Notification {
     std::vector<std::pair<std::string, std::string>> actions;   // id, title
     bool sound = false, urgent = false;
 };
+// Never blocks; false when no shell took it.
 bool postNotification(const std::string& appId, const Notification& n);
+// Reactions: a descriptor to poll (-1 before the first notification or when the
+// shell has gone), and the next reaction that has arrived.
+int notificationFd();
+bool nextNotificationAction(std::string* id, std::string* action);
 
 // --- Logging ---------------------------------------------------------------------------
 // To stderr as "name: text"; init stores the output of services and the shell
