@@ -46,8 +46,14 @@ def tracked_files():
 
 def vendored_directories(files):
     """A directory with its own licence file holds third-party code."""
-    names = {"LICENSE", "LICENCE", "COPYING", "LICENSE.txt", "LICENCE.txt", "LICENSE.md"}
-    return tuple(os.path.dirname(f) + "/" for f in files if os.path.basename(f) in names and "/" in f)
+    found = {os.path.dirname(f) + "/" for f in files
+             if re.match(r"(LICEN[SC]E|COPYING|COPYRIGHT)([.-].*)?$", os.path.basename(f)) and "/" in f}
+    recorded = read("THIRD_PARTY.md").decode("utf-8")
+    for directory in sorted(found):
+        parts = directory.rstrip("/").split("/")
+        if not any("`%s`" % "/".join(parts[:n]) in recorded for n in range(1, len(parts) + 1)):
+            report(directory, 0, "third-party code missing from THIRD_PARTY.md")
+    return tuple(found)
 
 
 def read(path):
@@ -83,6 +89,8 @@ def check_files(files, vendored):
             continue
         if text and not text.endswith("\n"):
             report(path, 0, "no newline at the end")
+        if re.search(r"origin: |From musl |Copyright \(c\)", text):
+            continue                                    # adapted from another project
         code = path.endswith(SOURCE)
         wide = "enerated by" in text[:400] or path.startswith("tools/assets/")      # data tables
         for number, line in enumerate(text.split("\n"), 1):
