@@ -357,6 +357,14 @@ KTEST(net_sim_unconfigured)
     memcpy(f + 42, "offer", 5);
     sim_inject(sim_hosts[0], f, n);
     KEXPECT_EQ(t_recv(c, got, 100, 0), 5);
+    /* Drivers may receive all the time; an interface that is down is deaf. */
+    none.flags = 0;
+    KEXPECT_EQ(netif_configure(&sim_hosts[0]->nif, &none), 0);
+    u64 before = sim_hosts[0]->nif.stats.rx_packets;
+    sim_inject(sim_hosts[0], f, n);
+    host_run_for(10 * NSEC_PER_MSEC);
+    KEXPECT_EQ(sim_hosts[0]->nif.stats.rx_packets, before);
+    KEXPECT_EQ(t_recv(c, got, 100, MSG_DONTWAIT), -EAGAIN);
     t_close(c);
     t_close(s);
     KEXPECT(sim_stop());

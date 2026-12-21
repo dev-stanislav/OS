@@ -154,7 +154,7 @@ bool ratelimit_ok(struct ratelimit *r, u32 per_second)
 void netif_rx(struct netif *nif, struct pbuf *p)
 {
     struct net *net = nif->net;
-    if (!net) {                 /* interrupt before registration finished */
+    if (!net || !nif->up) {     /* not registered yet, or administratively down */
         pbuf_free(p);
         return;
     }
