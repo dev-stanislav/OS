@@ -9,7 +9,6 @@
 #include <cerrno>
 #include <cstring>
 #include <unordered_map>
-#include <unordered_set>
 
 namespace pkg {
 
@@ -108,7 +107,7 @@ bool parseManifest(const Json& j, bool withFiles, Manifest* m, std::string* erro
 
     std::unordered_map<std::string, uint32_t> modes;    // by path
     if (withFiles) {
-        std::unordered_set<std::string> folders;
+        std::unordered_map<std::string, bool> folders;
         if (j["files"].items().empty()) return set(error, m->id + ": has no files");
         m->installedSize = 0;
         for (const Json& f : j["files"].items()) {
@@ -129,7 +128,7 @@ bool parseManifest(const Json& j, bool withFiles, Manifest* m, std::string* erro
             if (!modes.emplace(file.path, file.mode).second)
                 return set(error, m->id + ": " + file.path + " appears twice");
             for (size_t slash = clean.find('/'); slash != std::string::npos; slash = clean.find('/', slash + 1))
-                folders.insert(clean.substr(0, slash));
+                folders.emplace(clean.substr(0, slash), true);
             if (m->installedSize > INT64_MAX / 2) return set(error, m->id + ": invalid size");
             m->installedSize += file.size;
             m->files.push_back(std::move(file));
@@ -236,10 +235,10 @@ bool openPackage(const std::string& path, Package* out, std::string* error)
     // The archive holds exactly what the manifest lists.
     std::unordered_map<std::string, const PackageFile*> listed;
     for (const PackageFile& f : out->manifest.files) listed["Payload/" + f.path] = &f;
-    std::unordered_set<std::string> seen;
+    std::unordered_map<std::string, bool> seen;
     for (const archive::Entry& e : zip.entries()) {
         if (e.type == archive::Entry::Directory) continue;
-        if (!seen.insert(e.name).second) return set(error, path + ": " + e.name + " appears twice");
+        if (!seen.emplace(e.name, true).second) return set(error, path + ": " + e.name + " appears twice");
         if (e.name == "META/manifest.json" || e.name == "META/signature.json") continue;
         auto f = listed.find(e.name);
         if (e.type != archive::Entry::File || f == listed.end())

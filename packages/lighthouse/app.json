@@ -1,0 +1,14 @@
+{
+ "id": "lighthouse",
+ "name": "Harrow Point Light",
+ "names": {"uk": "Маяк Гарроу"},
+ "version": "1.0.0",
+ "developer": "MiniOS",
+ "category": "games",
+ "description": "A short text adventure on a stormy evening",
+ "descriptions": {"uk": "Коротка текстова пригода штормового вечора (англійською)"},
+ "icon": "icon.svg",
+ "executable": "lighthouse",
+ "keywords": ["adventure", "text", "story", "game"],
+ "terminal": true
+}

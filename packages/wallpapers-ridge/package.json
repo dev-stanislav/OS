@@ -1,0 +1,17 @@
+{
+ "id": "wallpapers-ridge",
+ "name": "Ridge Wallpapers",
+ "names": {"uk": "Шпалери «Хребти»"},
+ "version": "1.0.0",
+ "type": "data",
+ "architecture": "any",
+ "minimumSystem": "0.2.0",
+ "summary": "Two calm landscapes for day and night",
+ "summaries": {"uk": "Два спокійні краєвиди для дня і ночі"},
+ "description": "\"Ridge\" shows mountain ranges fading into morning haze, \"Drift\" long folds of sand and water. Both come in a light and a dark version that follow the appearance of the desktop. The pictures are drawn for 1920x1200 by a small program that is part of the MiniOS sources.",
+ "developer": "MiniOS",
+ "licence": "MIT",
+ "category": "personalization",
+ "keywords": ["wallpaper", "background", "desktop", "picture", "theme"],
+ "icon": "icon.svg"
+}
