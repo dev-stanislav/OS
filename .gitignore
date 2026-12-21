@@ -11,3 +11,11 @@ kernel/minios.img
 *.log
 Thumbs.db
 Desktop.ini
+
+# Build system output
+/build/
+/images/
+__pycache__/
+*.pyc
+*.o
+/tests/out/

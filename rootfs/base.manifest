@@ -1,0 +1,33 @@
+# Directories, symlinks and permission rules of a fresh system.
+# type  path                     mode uid gid [target]
+#
+# uid 0 = root (system administrator), 1000 = first user ("user"),
+# gid 0 = wheel, 100 = users.
+dir     /System                  0755 0 0
+dir     /System/Commands         0755 0 0
+dir     /System/Services         0755 0 0
+dir     /System/Config           0755 0 0
+dir     /System/Library          0755 0 0
+dir     /Applications            0775 0 0
+dir     /Library                 0755 0 0
+dir     /Library/Preferences     0755 0 0
+dir     /Library/Logs            0755 0 0
+dir     /Library/Packages        0755 0 0
+dir     /Users                   0755 0 0
+dir     /Users/Shared            1777 0 0
+dir     /Volumes                 0755 0 0
+dir     /Temporary               1777 0 0
+dir     /Developer               0755 0 0
+dir     /Recovery                0700 0 0
+dir     /dev                     0755 0 0
+
+# Traditional names used by portable software and by MiniOS 0.1.
+link    /bin                     0777 0 0 /System/Commands
+link    /etc                     0777 0 0 /System/Config
+link    /tmp                     0777 0 0 /Temporary
+link    /home                    0777 0 0 /Users
+link    /apps                    0777 0 0 /Applications
+link    /system                  0777 0 0 /System
+
+# perm applies to a file or to everything below a directory.
+perm    /System/Config/shadow    0600 0 0
