@@ -27,7 +27,10 @@ static inline unsigned to256(unsigned a) { return a + (a >> 7); }      // 0..255
 static inline uint32_t overPx(uint32_t d, uint32_t s) { return s + scalePx(d, 256 - to256(s >> 24)); }
 static inline uint32_t mixPx(uint32_t a, uint32_t b, unsigned t256)    // t = 0: a
 {
-    return scalePx(a, 256 - t256) + scalePx(b, t256);
+    // Both products are added before the division, so equal colours stay equal.
+    uint32_t rb = (((a & 0x00ff00ffu) * (256 - t256) + (b & 0x00ff00ffu) * t256) >> 8) & 0x00ff00ffu;
+    uint32_t ag = (((a >> 8) & 0x00ff00ffu) * (256 - t256) + ((b >> 8) & 0x00ff00ffu) * t256) & 0xff00ff00u;
+    return rb | ag;
 }
 
 static inline uint32_t premul(uint32_t argb)             // 0xAARRGGBB, straight -> premultiplied

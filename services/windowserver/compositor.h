@@ -46,6 +46,7 @@ public:
     double lastMs = 0, averageMs = 0;   // composition time of the last frames
     uint64_t frames = 0;
     long lastArea = 0;                  // pixels composed by the last frame
+    uint64_t blurUpdates = 0;           // backdrop caches brought up to date (tests)
     std::vector<float> history;         // composition times in ms, newest last (at most 4096)
 
 private:

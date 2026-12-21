@@ -44,7 +44,7 @@ void Server::onHello(Client* c, const luma_hello& m)
         bool known = false;
         for (int i = 0; i < 3; i++)
             if (constantTimeEqual(m.token, tokens[i], 16)) c->rights = kTokenRights[i], known = true;
-        if (!known) base::logError("client %u: unknown token, no rights granted", c->id);
+        if (!known) info("client %u: unknown token, no rights granted", c->id);
     }
     c->appId = fieldString(m.app_id, sizeof(m.app_id));
     c->appName = fieldString(m.app_name, sizeof(m.app_name));
@@ -317,7 +317,9 @@ void Server::onCommit(Client* c, Window* w, const luma_commit& m, size_t)
     // The window takes the size of the buffer once the client has caught up
     // with the newest size we asked for; until then our rectangle stands and
     // the picture is clipped or extended.
-    bool caught = w->ackSerial >= w->sizeSerial || (b->w == w->cfgRect.w && b->h == w->cfgRect.h);
+    // A newer size that is still waiting to be sent counts as not caught up.
+    bool caught = !w->cfgPending &&
+                  (w->ackSerial >= w->sizeSerial || (b->w == w->cfgRect.w && b->h == w->cfgRect.h));
     Rect before = w->rect;
     if (caught && (b->w != w->rect.w || b->h != w->rect.h)) {
         Rect r(w->rect.x, w->rect.y, b->w, b->h);

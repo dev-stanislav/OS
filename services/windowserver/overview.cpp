@@ -216,6 +216,7 @@ void Server::overviewScene(std::vector<Node>& out, Nanos t, bool below)
         auto mini = [&](Window* w, const Rect& frame) {
             Node n;
             n.key = kKeyMini | (uint64_t)i << 40 | w->gid;
+            n.source = w->gid;
             n.img = w->buffer->image();
             n.natW = w->rect.w;
             n.natH = w->rect.h;

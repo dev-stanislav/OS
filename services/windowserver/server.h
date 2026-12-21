@@ -239,6 +239,7 @@ bool keyForChar(int layout, uint32_t cp, uint32_t* code, bool* shift, bool* altg
 struct Node {
     enum Kind : uint8_t { Content, Solid };
     uint64_t key = 0;
+    uint64_t source = 0;                // global id of the window whose pixels these are
     Kind kind = Content;
     Rect frame;                         // where it is drawn
     int natW = 0, natH = 0;             // size the content was made for

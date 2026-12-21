@@ -39,7 +39,7 @@ bool Server::isShown(const Window* w) const
         if (!p->mapped || !p->buffer || p->dismissed || (p->state & LUMA_STATE_MINIMIZED)) return false;
         root = p;
     }
-    if (locked) return root->kind == LUMA_KIND_LOCK;
+    if (locked || root->kind == LUMA_KIND_LOCK) return locked && root->kind == LUMA_KIND_LOCK;
     if (isShellKind(root->kind)) return true;
     if (showDesktop) return false;
     return root->workspace == workspace || (root->flags & LUMA_WF_ALL_WORKSPACES);
@@ -997,7 +997,7 @@ void Server::buildScene(std::vector<Node>& out, Nanos t)
         emitGhosts(layer - 1);
         Present p = presentation(w, t);
         Node n;
-        n.key = w->gid;
+        n.key = n.source = w->gid;
         n.win = w;
         n.img = w->buffer->image();
         n.natW = w->rect.w;
