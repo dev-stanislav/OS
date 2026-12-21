@@ -9,7 +9,7 @@ namespace mk {
 
 // Overlay scroll bars: 6 units wide while scrolling, 10 in a track under the pointer.
 static constexpr float barWidth = 6, barWide = 10, barMargin = 3, trackWidth = 16, minThumb = 28;
-static constexpr int barDelay = 900, barFade = 250;
+static constexpr int barDelay = 800, barFade = 250;
 
 ScrollView::ScrollView(std::unique_ptr<View> content)
 {

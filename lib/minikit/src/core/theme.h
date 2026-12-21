@@ -13,6 +13,7 @@ struct ThemeSettings {
 void applyTheme(const ThemeSettings& settings);         // replaces theme()
 // Reads the "appearance" preferences; true when something changed.
 bool reloadTheme();
+bool sidebarMaterial();                                 // effects = high
 int themeWatchFd();                                     // -1 = none
 int msUntilThemeChange();                               // for mode = auto, -1 = never
 

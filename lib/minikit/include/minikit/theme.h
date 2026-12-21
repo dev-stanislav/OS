@@ -41,7 +41,7 @@ struct Theme {
     Color shadow;
     // Accent for text and symbols on window, content and card (`accent` itself is
     // for filled shapes under onAccent).
-    Color accentText;
+    Color accentText;                   // also focus rings and the caret
     Color dangerFill, dangerFillHover, dangerFillPressed;   // with onAccent
     Color toolbarInactive;              // title bar and toolbar of inactive windows
     Color separatorStrong;              // between title bar, sidebar and content

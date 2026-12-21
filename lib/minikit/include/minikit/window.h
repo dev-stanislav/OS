@@ -37,6 +37,8 @@ public:
     bool empty() const { return items.empty(); }
     // Opens at a point of the view; runs the chosen action.
     void popup(View* view, Point at, std::function<void()> closed = {}) const;
+    // Opens below (or above) a rectangle of the view, at least `minWidth` wide.
+    void popupBelow(View* view, Rect anchor, float minWidth = 0, std::function<void()> closed = {}) const;
 };
 // Menus with the usual actions for the focused text view.
 std::vector<MenuItem> standardEditItems();              // undo ... select all
@@ -51,7 +53,7 @@ enum class WindowStyle {
 };
 struct WindowOptions {
     std::string title;
-    Size size{800, 560};
+    Size size{800, 560};        // with the title bar; 0 = as the content needs
     Size minSize{320, 200};
     WindowStyle style = WindowStyle::Standard;
     bool resizable = true;
@@ -107,6 +109,9 @@ public:
     std::function<bool(const KeyEvent&)> onKey;         // unhandled keys
     void addShortcut(Shortcut s, std::function<void()> action);
 
+    // Buttons pressed by Enter and Escape (when the focused view ignores them).
+    void setDefaultButton(Button* button);
+    void setCancelButton(Button* button);
     // A modal dialog attached to this window.
     void presentSheet(Window* dialog);
     View* focusedView() const;

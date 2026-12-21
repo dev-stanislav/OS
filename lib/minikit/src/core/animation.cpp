@@ -48,7 +48,7 @@ float ease(Easing e, float t)
     if (t >= 1) return 1;
     switch (e) {
     case Easing::Linear: return t;
-    case Easing::EaseOut: return bezier(0.2f, 0.0f, 0.0f, 1.0f, t);
+    case Easing::EaseOut: return bezier(0.16f, 1, 0.3f, 1, t);
     case Easing::EaseInOut: return bezier(0.4f, 0.0f, 0.2f, 1.0f, t);
     case Easing::Spring: {
         // Slightly underdamped: one overshoot of about 5%, at rest at t = 1.

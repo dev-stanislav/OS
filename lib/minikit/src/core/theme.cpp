@@ -154,8 +154,8 @@ void build(const ThemeSettings& s, bool dark, Theme& t)
     t.selectionInactive = role(kSelectionInactive);
     t.danger = role(kDanger);
     t.dangerFill = role(kDangerFill);
-    t.dangerFillHover = gfx_mix(t.dangerFill, dark ? 0xffffffff : 0xff000000, 0.08f);
-    t.dangerFillPressed = gfx_mix(t.dangerFill, 0xff000000, 0.2f);
+    t.dangerFillHover = gfx_mix(t.dangerFill, 0xffffffff, 0.08f);
+    t.dangerFillPressed = gfx_mix(t.dangerFill, 0xff000000, 0.12f);
     t.warning = role(kWarning);
     t.success = role(kSuccess);
     t.lumen = role(kLumen);
@@ -168,9 +168,9 @@ void build(const ThemeSettings& s, bool dark, Theme& t)
     t.onAccent = role(kOnAccent);
     t.selection = tone.fill;
     t.selectionText = t.onAccent;
-    t.textSelection = gfx_with_alpha(tone.fill, dark ? 0.55f : 0.24f);
+    t.textSelection = gfx_with_alpha(tone.fill, dark ? 0.45f : 0.25f);
     t.focusRing = tone.text;
-    t.shadow = dark ? 0x73000000 : 0x33261f14;
+    t.shadow = dark ? 0x76000000 : 0x3818120a;
 
     if (s.highContrast) {
         t.text = dark ? 0xffffffff : 0xff000000;
@@ -245,6 +245,7 @@ bool reloadTheme()
     if (!same) applyTheme(s);
     return !same;
 }
+bool sidebarMaterial() { return prefs && prefs->get("effects") == "high"; }
 int themeWatchFd() { return prefs ? prefs->watchFd() : -1; }
 int msUntilThemeChange()
 {
