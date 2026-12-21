@@ -6,7 +6,7 @@
  * without a Linux counterpart fail with ENOSYS.
  *
  * Paths: /System/Commands -> /bin, /Temporary -> /tmp; everything else is used
- * as it is.  MINIOS_DNS=a.b.c.d is reported as name server of the interface. */
+ * as it is.  MINIOS_DNS=a.b.c.d[,e.f.g.h] are reported as name servers. */
 #include <minios/errno.h>
 #include <minios/fs.h>
 #include <minios/process.h>
@@ -334,7 +334,7 @@ static long set_tls(uintptr_t base)
 
 /* --- System information -------------------------------------------------- */
 extern char **environ;
-static int parse_dns(uint8_t out[4])
+static int parse_dns(struct si_netif *net)      /* one interface for each server */
 {
     static const char name[] = "MINIOS_DNS=";
     for (char **e = environ; e && *e; e++) {
@@ -342,19 +342,24 @@ static int parse_dns(uint8_t out[4])
         while (name[k] && (*e)[k] == name[k]) k++;
         if (name[k]) continue;
         const char *s = *e + k;
-        for (int i = 0; i < 4; i++) {
-            unsigned v = 0;
-            while (*s >= '0' && *s <= '9') v = v * 10 + (unsigned)(*s++ - '0');
-            out[i] = (uint8_t)v;
-            if (*s == '.') s++;
+        int count = 0;
+        for (; *s && count < 2; count++, net++) {
+            put_string(net->name, count ? "eth1" : "eth0", sizeof(net->name));
+            net->up = net->running = 1;
+            for (int i = 0; i < 4; i++) {
+                unsigned v = 0;
+                while (*s >= '0' && *s <= '9') v = v * 10 + (unsigned)(*s++ - '0');
+                net->dns[i] = (uint8_t)v;
+                if (*s == '.' || *s == ',') s++;
+            }
         }
-        return 1;
+        return count;
     }
     return 0;
 }
 static long do_sysinfo(int what, void *buf, unsigned long size)
 {
-    union { struct si_system sys; struct si_memory mem; struct si_netif net; } u;
+    union { struct si_system sys; struct si_memory mem; struct si_netif net[2]; } u;
     unsigned long n;
     struct { char f[6][65]; } name;
     struct timespec up;
@@ -378,10 +383,7 @@ static long do_sysinfo(int what, void *buf, unsigned long size)
         u.mem.free = 128u << 20;
         break;
     case SYSINFO_NETIFS:
-        if (!parse_dns(u.net.dns)) return 0;
-        n = sizeof(u.net);
-        put_string(u.net.name, "eth0", sizeof(u.net.name));
-        u.net.up = u.net.running = 1;
+        n = (unsigned long)parse_dns(u.net) * sizeof(u.net[0]);
         break;
     default:
         return -ENOSYS;
