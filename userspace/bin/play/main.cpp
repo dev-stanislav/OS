@@ -138,7 +138,7 @@ int main(int argc, char** argv)
                 printf("  %s%s%s%s%s\n", tags.title.c_str(), tags.artist.empty() ? "" : " - ", tags.artist.c_str(),
                        tags.album.empty() ? "" : ", ", tags.album.c_str());
             printf("  %s", info.format.c_str());
-            if (info.codec != info.format) printf(", %s", info.codec.c_str());
+            if (info.format.find(info.codec) == std::string::npos) printf(", %s", info.codec.c_str());
             printf(", %d Hz, %d channel%s", info.rate, info.sourceChannels, info.sourceChannels == 1 ? "" : "s");
             if (info.bits) printf(", %d bit", info.bits);
             printf(", %d kbit/s, %s\n", info.bitrate, clockText(info.duration()).c_str());

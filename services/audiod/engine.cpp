@@ -134,7 +134,7 @@ void Engine::run()
     std::vector<int16_t> samples;
     uint32_t reported = 0;
     uint64_t lastActive = 0, movedAt = 0;
-    int lastDelay = -1;
+    int lastDelay = -1, extra = 0, steady = 0;
     pthread_mutex_lock(&mutex_);
     while (!quit_) {
         uint64_t now = nowNs();
@@ -148,7 +148,7 @@ void Engine::run()
             }
             pthread_mutex_unlock(&mutex_);
             openOutput();
-            lastDelay = -1;
+            lastDelay = -1, extra = steady = 0;
             pthread_mutex_lock(&mutex_);
             continue;
         }
@@ -172,7 +172,7 @@ void Engine::run()
         Output& out = *output_;
         int quantum = out.rate / 100;
         quantum = std::min((quantum + out.period - 1) / out.period * out.period, out.buffer);
-        int target = std::max(out.rate * options_.targetMs / 1000, 2 * quantum);
+        int target = std::max(out.rate * options_.targetMs / 1000, out.lead + 2 * quantum + extra);
         target = std::max(std::min(target, out.buffer), quantum);
         pthread_mutex_unlock(&mutex_);
         int delay = out.delay();
@@ -184,10 +184,19 @@ void Engine::run()
             // Room for the next block opens after `excess` frames.
             uint64_t excess = uint64_t(delay + quantum - target);
             uint64_t ns = std::clamp<uint64_t>(excess * 1000000000u / uint64_t(out.rate), 500000u, 100000000u);
+            // Drivers count whole periods, so the right moment must be watched for.
+            if (out.lead) ns = std::min<uint64_t>(ns, 3000000u);
             pthread_mutex_lock(&mutex_);
             if (!quit_) waitLocked(ns);
             continue;
         }
+        if (good && out.lead && delay > 0 && delay <= out.lead && steady > 20 && extra < 4 * quantum) {
+            // The machine was busy for too long: be more careful from now on.
+            extra += quantum;
+            base::logInfo("late, now %d ms ahead", (target + quantum) * 1000 / out.rate);
+            steady = 0;
+        }
+        steady++;
         pthread_mutex_lock(&mutex_);
         if (good) {
             mix.resize(size_t(quantum) * 2);

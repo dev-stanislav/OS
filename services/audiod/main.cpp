@@ -39,7 +39,7 @@ int main(int argc, char** argv)
                     "usage: audiod [--device /dev/audio0] [--wav FILE [--rate HZ]]\n"
                     "              [--latency MS] [--idle MS] [--socket PATH]\n"
                     "  --wav      write what would be heard to a file instead of the device\n"
-                    "  --latency  sound queued in the device, default 40\n"
+                    "  --latency  least sound queued in the device, default 40\n"
                     "  --idle     silence before the device is switched off, default 5000\n");
             return 2;
         }
