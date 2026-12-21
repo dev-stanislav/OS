@@ -7,7 +7,7 @@
 
 #define LOG_RING_SIZE (256 * 1024)
 #define LOG_LINE_MAX 512
-#define LOG_SINKS 4
+#define LOG_SINKS 8
 
 static char ring[LOG_RING_SIZE];
 static u64 ring_written;                /* total bytes ever stored */

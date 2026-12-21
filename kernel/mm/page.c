@@ -131,9 +131,6 @@ void page_init(void)
     }
     managed_pages = buddy.free_pages;
     direct_map_end = MAX(top, BOOT_MAPPED);
-    kinfo("%llu MiB RAM, %llu MiB free, kernel image %lu KiB",
-          (unsigned long long)(ram_pages >> 8), (unsigned long long)(buddy.free_pages >> 8),
-          (unsigned long)((virt_to_phys(__kernel_end) - (uintptr_t)__kernel_phys_start) >> 10));
 }
 
 /* After paging_init() extended the direct map over all RAM. */
@@ -145,10 +142,13 @@ void page_init_late(void)
         buddy_add_range(&buddy, late.r[i].start / PAGE_SIZE, late.r[i].end / PAGE_SIZE);
     managed_pages += buddy.free_pages - before;
     spin_unlock(&lock, flags);
+    kinfo("%llu MiB RAM, %llu MiB free, kernel image %lu KiB",
+          (unsigned long long)(ram_pages >> 8), (unsigned long long)(buddy.free_pages >> 8),
+          (unsigned long)((virt_to_phys(__kernel_end) - (uintptr_t)__kernel_phys_start) >> 10));
 }
 
 /* --- Reclaim --------------------------------------------------------------- */
-#define MAX_SHRINKERS 8
+#define MAX_SHRINKERS 16
 static size_t (*shrinkers[MAX_SHRINKERS])(size_t);
 static struct waitq reclaim_wait = WAITQ_INIT(reclaim_wait);
 static bool reclaim_wanted;
@@ -203,7 +203,7 @@ struct page *page_alloc(unsigned order, unsigned gfp)
     if (page) {
         page->refcount = 1;
         page->priv = NULL;
-        page->flags = (page->flags & PG_RAM) | (gfp & GFP_USER ? PG_USER : 0);
+        page->flags = (page->flags & (PG_RAM | PG_HEAD)) | (gfp & GFP_USER ? PG_USER : 0);
         if (gfp & GFP_USER) user_pages += 1ull << order;
     }
     bool low = buddy.free_pages < low_water() && !reclaim_wanted && shrinkers[0];

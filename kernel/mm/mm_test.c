@@ -485,3 +485,64 @@ KTEST(mm_kernel_image_is_write_protected)
     pte_t *null = pt_walk(&kernel_space, 0x1000, false);
     KEXPECT(!null || !(*null & PTE_P));
 }
+
+/* --- Shrinkers -------------------------------------------------------------------- */
+static struct page *cache[96];
+static unsigned cached, shrink_calls;
+static size_t test_shrinker(size_t want)
+{
+    size_t freed = 0;
+    shrink_calls++;
+    while (cached && freed < want) {
+        page_free(cache[--cached], 0);
+        freed++;
+    }
+    return freed;
+}
+
+KTEST(mm_shrinkers_give_memory_back)
+{
+    mm_register_shrinker(test_shrinker);
+    mm_register_shrinker(test_shrinker);        /* registering twice: once */
+    for (cached = 0; cached < ARRAY_SIZE(cache); cached++) {
+        cache[cached] = page_alloc(0, 0);
+        if (!cache[cached]) break;
+    }
+    KEXPECT_EQ(cached, ARRAY_SIZE(cache));
+    u64 before = free_pages();
+    shrink_calls = 0;
+    KEXPECT_EQ(mm_reclaim(10), 10);
+    KEXPECT_EQ(shrink_calls, 1);
+    KEXPECT_EQ(free_pages(), before + 10);
+    KEXPECT_EQ(mm_reclaim(0), 0);
+    KEXPECT_EQ(cached, 86);
+
+    /* Memory runs low: the reclaim thread asks the caches by itself, without
+     * the allocating thread ever blocking. */
+    struct chain {
+        struct chain *next;
+        struct page *page;
+    } *taken = NULL;
+    struct mm_stats st;
+    mm_get_stats(&st);
+    u64 keep = 32;                              /* far below the low-water mark */
+    while (free_pages() > keep) {
+        struct page *page = page_alloc(0, 0);
+        if (!page) break;
+        struct chain *link = page_address(page);
+        link->page = page;
+        link->next = taken;
+        taken = link;
+    }
+    unsigned held = cached;
+    for (int i = 0; i < 50 && cached == held; i++) msleep(4);
+    KEXPECT(cached < held);
+    while (taken) {
+        struct chain *next = taken->next;
+        page_free(taken->page, 0);
+        taken = next;
+    }
+    KEXPECT_EQ(mm_reclaim(1000), cached ? cached : 0);
+    KEXPECT_EQ(cached, 0);
+    KEXPECT(mm_reclaim(5) == 0);                /* nothing left to give */
+}
