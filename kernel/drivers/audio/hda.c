@@ -247,7 +247,9 @@ static int controller_reset(struct hda *h)
     mmio_write16(r + RINTCNT, 1);
     h->rirb_read = 0;
     mmio_write8(r + CORBCTL, 2);
-    mmio_write8(r + RIRBCTL, 2);                /* DMA without interrupts */
+    /* RIRBSTS only reports responses with the interrupt enabled here, and the
+     * controller waits for it to be cleared.  INTCTL keeps the line quiet. */
+    mmio_write8(r + RIRBCTL, 3);
     return 0;
 }
 

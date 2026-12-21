@@ -288,8 +288,6 @@ static int port_probe(struct ahci *hba, unsigned index)
     p->regs = hba->regs + 0x100 + 0x80 * index;
     waitq_init(&p->wait);
     int error = -ENODEV;
-    wr(p->regs, PORT_CMD, rd(p->regs, PORT_CMD) | CMD_SPIN_UP | CMD_POWER_ON);
-    for (int i = 0; i < 50 && !link_up(p); i++) msleep(1);
     if (!link_up(p)) goto fail;
     error = -EIO;
     if (!port_stop(p)) goto fail;
@@ -353,9 +351,17 @@ static int ahci_probe(struct pci_device *pdev, const struct pci_id *id)
     wr(hba->regs, HBA_IS, 0xffffffffu);
     wr(hba->regs, HBA_GHC, GHC_AHCI | GHC_INTERRUPTS);
     u32 implemented = rd(hba->regs, HBA_PI);
+    for (unsigned i = 0; i < 32; i++)
+        if (0x100 + 0x80 * (i + 1) > pdev->bar[5].size) implemented &= ~BIT(i);
+    for (unsigned i = 0; i < 32; i++) {
+        u8 *port = hba->regs + 0x100 + 0x80 * i;
+        if (implemented & BIT(i))
+            wr(port, PORT_CMD, rd(port, PORT_CMD) | CMD_SPIN_UP | CMD_POWER_ON);
+    }
+    msleep(50);                         /* all links are negotiated meanwhile */
     unsigned disks = 0;
     for (unsigned i = 0; i < 32; i++) {
-        if (!(implemented & BIT(i)) || 0x100 + 0x80 * (i + 1) > pdev->bar[5].size) continue;
+        if (!(implemented & BIT(i))) continue;
         int result = port_probe(hba, i);
         if (!result) disks++;
         else if (result != -ENODEV) kwarn("port %u: error %d", i, -result);
