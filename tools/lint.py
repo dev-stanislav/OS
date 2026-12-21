@@ -84,6 +84,7 @@ def check_files(files, vendored):
         if text and not text.endswith("\n"):
             report(path, 0, "no newline at the end")
         code = path.endswith(SOURCE)
+        wide = "enerated by" in text[:400] or path.startswith("tools/assets/")      # data tables
         for number, line in enumerate(text.split("\n"), 1):
             if re.match(r"(<{7}|>{7}) ", line):
                 report(path, number, "merge conflict mark")
@@ -93,7 +94,7 @@ def check_files(files, vendored):
                 report(path, number, "tab character")
             if line != line.rstrip():
                 report(path, number, "trailing blanks")
-            if len(line) > 130:
+            if len(line) > 130 and not wide:
                 report(path, number, "line longer than 130 characters")
             found = WORDS.search(line)
             if found:
