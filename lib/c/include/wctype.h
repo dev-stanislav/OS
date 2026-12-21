@@ -6,8 +6,7 @@
 typedef unsigned wctype_t;
 typedef unsigned wctrans_t;
 
-/* Letters and case cover Latin, Greek, Cyrillic, Armenian and Georgian
- * exactly; other scripts are classified as letters without case. */
+/* Classes and simple case mapping of all of Unicode. */
 __BEGIN_DECLS
 int iswalnum(wint_t c);
 int iswalpha(wint_t c);
