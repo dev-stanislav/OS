@@ -1,0 +1,44 @@
+#ifndef _CXX_UNORDERED_MAP
+#define _CXX_UNORDERED_MAP
+
+#include <__table>
+
+namespace std {
+
+template <class K, class M, class H = hash<K>, class E = equal_to<K>> class unordered_map : public __cxx::table<K, M, H, E> {
+    using base = __cxx::table<K, M, H, E>;
+
+public:
+    using mapped_type = M;
+    using typename base::iterator;
+    using base::base;
+    unordered_map() = default;
+    M &operator[](const K &k) { return this->obtain(k).first->second; }
+    M &operator[](K &&k) { return this->obtain(std::move(k)).first->second; }
+    M &at(const K &k)
+    {
+        auto i = this->find(k);
+        if (i == this->end()) __cxx_fatal("unordered_map::at");
+        return i->second;
+    }
+    const M &at(const K &k) const { return const_cast<unordered_map *>(this)->at(k); }
+    template <class... A> pair<iterator, bool> try_emplace(const K &k, A &&...a) { return this->obtain(k, std::forward<A>(a)...); }
+    template <class... A> pair<iterator, bool> try_emplace(K &&k, A &&...a) { return this->obtain(std::move(k), std::forward<A>(a)...); }
+    template <class V> pair<iterator, bool> insert_or_assign(const K &k, V &&v)
+    {
+        auto r = this->obtain(k, std::forward<V>(v));
+        if (!r.second) r.first->second = std::forward<V>(v);
+        return r;
+    }
+    template <class V> pair<iterator, bool> insert_or_assign(K &&k, V &&v)
+    {
+        auto r = this->obtain(std::move(k), std::forward<V>(v));
+        if (!r.second) r.first->second = std::forward<V>(v);
+        return r;
+    }
+};
+template <class K, class M, class H, class E> void swap(unordered_map<K, M, H, E> &a, unordered_map<K, M, H, E> &b) noexcept { a.swap(b); }
+template <class K, class M, class H, class E, class F> size_t erase_if(unordered_map<K, M, H, E> &m, F f) { return __cxx::erase_items(m, f); }
+
+} // namespace std
+#endif

@@ -7,7 +7,7 @@
 
 struct pci_bar {
     paddr_t base;
-    u64 size;                   /* 0 = not implemented */
+    u64 size;                   /* 0 = BAR absent */
     bool io, prefetch, is64;
 };
 struct pci_device {

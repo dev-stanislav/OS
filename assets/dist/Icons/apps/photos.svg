@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="g1" gradientUnits="userSpaceOnUse" x1="0" y1="4" x2="0" y2="57.5"><stop offset="0" stop-color="#1F5468"/><stop offset="1" stop-color="#10303F"/></linearGradient>
+    <linearGradient id="g2" gradientUnits="userSpaceOnUse" x1="0" y1="4" x2="0" y2="30"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.38"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>
+    <linearGradient id="g3" gradientUnits="userSpaceOnUse" x1="0" y1="4" x2="0" y2="44"><stop offset="0" stop-color="#6FB7CC"/><stop offset="0.62" stop-color="#F7DDB0"/><stop offset="1" stop-color="#F9C879"/></linearGradient>
+    <linearGradient id="g4" gradientUnits="userSpaceOnUse" x1="0" y1="30" x2="0" y2="58"><stop offset="0" stop-color="#2F8A9D"/><stop offset="1" stop-color="#0C5B70"/></linearGradient>
+    <linearGradient id="g5" gradientUnits="userSpaceOnUse" x1="0" y1="43" x2="0" y2="58"><stop offset="0" stop-color="#123F4E"/><stop offset="1" stop-color="#0B2A36"/></linearGradient>
+    <linearGradient id="g6" gradientUnits="userSpaceOnUse" x1="0" y1="4" x2="0" y2="30"><stop offset="0" stop-color="#FFFFFF" stop-opacity="0.6"/><stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient>
+  </defs>
+  <rect x="5" y="6.5" width="54" height="53.5" rx="15" fill="#081A23"/>
+  <rect x="5" y="4" width="54" height="53.5" rx="15" fill="url(#g1)"/>
+  <rect x="5.5" y="4.5" width="53" height="52.5" rx="14.5" fill="none" stroke="url(#g2)" stroke-width="1"/>
+  <rect x="5" y="4" width="54" height="53.5" rx="15" fill="url(#g3)"/>
+  <circle cx="32" cy="33" r="9.5" fill="#FFF1CC"/>
+  <path d="M5 40C13 31 20 29.5 27 34.5S41 43 59 32.5V42.5a15 15 0 0 1-15 15H20A15 15 0 0 1 5 42.5z" fill="url(#g4)"/>
+  <path d="M5 47.5c9-5.5 17-6 25-2S47 49.5 58.6 43.5A15 15 0 0 1 44 57.5H20A15 15 0 0 1 5 47.5z" fill="url(#g5)"/>
+  <rect x="5.5" y="4.5" width="53" height="52.5" rx="14.5" fill="none" stroke="url(#g6)" stroke-width="1"/>
+</svg>

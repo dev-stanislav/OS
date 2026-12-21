@@ -1,0 +1,79 @@
+#ifndef _CXX_COMPARE
+#define _CXX_COMPARE
+
+#include <type_traits>
+
+namespace std {
+
+class partial_ordering;
+class weak_ordering;
+class strong_ordering;
+namespace __cxx {
+struct zero {                           // only the literal 0 converts to it
+    consteval zero(int v) { if (v) __builtin_unreachable(); }
+};
+template <class O> struct ordering {     // O::v: -1, 0, 1 or 2 = unordered
+    friend constexpr bool operator==(O a, zero) noexcept { return a.v == 0; }
+    friend constexpr bool operator==(O a, O b) noexcept { return a.v == b.v; }
+    friend constexpr bool operator<(O a, zero) noexcept { return a.v == -1; }
+    friend constexpr bool operator>(O a, zero) noexcept { return a.v == 1; }
+    friend constexpr bool operator<=(O a, zero) noexcept { return a.v == -1 || !a.v; }
+    friend constexpr bool operator>=(O a, zero) noexcept { return a.v == 1 || !a.v; }
+    friend constexpr bool operator<(zero, O a) noexcept { return a.v == 1; }
+    friend constexpr bool operator>(zero, O a) noexcept { return a.v == -1; }
+    friend constexpr bool operator<=(zero, O a) noexcept { return a.v == 1 || !a.v; }
+    friend constexpr bool operator>=(zero, O a) noexcept { return a.v == -1 || !a.v; }
+    friend constexpr O operator<=>(O a, zero) noexcept { return a; }
+    friend constexpr O operator<=>(zero, O a) noexcept { return O(a.v == 2 ? 2 : -a.v); }
+};
+} // namespace __cxx
+
+class partial_ordering : public __cxx::ordering<partial_ordering> {
+    friend __cxx::ordering<partial_ordering>;
+    signed char v;
+
+public:
+    constexpr explicit partial_ordering(int x) noexcept : v((signed char)x) {}
+    static const partial_ordering less, equivalent, greater, unordered;
+};
+class weak_ordering : public __cxx::ordering<weak_ordering> {
+    friend __cxx::ordering<weak_ordering>;
+    signed char v;
+
+public:
+    constexpr explicit weak_ordering(int x) noexcept : v((signed char)x) {}
+    constexpr operator partial_ordering() const noexcept { return partial_ordering(v); }
+    static const weak_ordering less, equivalent, greater;
+};
+class strong_ordering : public __cxx::ordering<strong_ordering> {
+    friend __cxx::ordering<strong_ordering>;
+    signed char v;
+
+public:
+    constexpr explicit strong_ordering(int x) noexcept : v((signed char)x) {}
+    constexpr operator partial_ordering() const noexcept { return partial_ordering(v); }
+    constexpr operator weak_ordering() const noexcept { return weak_ordering(v); }
+    static const strong_ordering less, equal, equivalent, greater;
+};
+inline constexpr partial_ordering partial_ordering::less(-1), partial_ordering::equivalent(0),
+    partial_ordering::greater(1), partial_ordering::unordered(2);
+inline constexpr weak_ordering weak_ordering::less(-1), weak_ordering::equivalent(0), weak_ordering::greater(1);
+inline constexpr strong_ordering strong_ordering::less(-1), strong_ordering::equal(0),
+    strong_ordering::equivalent(0), strong_ordering::greater(1);
+
+template <class T, class U = T> using compare_three_way_result_t = decltype(declval<const T &>() <=> declval<const U &>());
+
+namespace __cxx {
+// a <=> b, or made from operator< where the type has no <=>.
+struct three_way {
+    template <class T, class U> constexpr auto operator()(const T &a, const U &b) const
+    {
+        if constexpr (requires { a <=> b; }) return a <=> b;
+        else return a < b ? weak_ordering::less : b < a ? weak_ordering::greater : weak_ordering::equivalent;
+    }
+};
+template <class T> using three_way_t = decltype(three_way()(declval<const T &>(), declval<const T &>()));
+} // namespace __cxx
+
+} // namespace std
+#endif

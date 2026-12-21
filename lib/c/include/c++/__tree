@@ -1,0 +1,278 @@
+// The red-black tree below map, set, multimap and multiset.
+#ifndef _CXX_TREE
+#define _CXX_TREE
+
+#include <algorithm>
+#include <functional>
+#include <initializer_list>
+#include <iterator>
+#include <memory>
+#include <utility>
+
+namespace std {
+namespace __cxx {
+
+struct tree_node {
+    tree_node *up, *left, *right;
+    bool red;
+};
+// The head is end(): up = root, left = first, right = last node.
+tree_node *tree_next(tree_node *n) noexcept;            // cxx/tree.cpp
+tree_node *tree_previous(tree_node *n) noexcept;
+void tree_insert(tree_node *n, tree_node *parent, bool left, tree_node &head) noexcept;
+void tree_remove(tree_node *n, tree_node &head) noexcept;
+
+template <class V> struct tree_item : tree_node {
+    V v;
+    template <class... A> explicit tree_item(A &&...a) : v(std::forward<A>(a)...) {}
+};
+template <class V, bool constant> struct tree_iterator {
+    tree_node *n = nullptr;
+
+    using iterator_category = bidirectional_iterator_tag;
+    using value_type = V;
+    using difference_type = ptrdiff_t;
+    using reference = conditional_t<constant, const V &, V &>;
+    using pointer = conditional_t<constant, const V *, V *>;
+    tree_iterator() = default;
+    explicit tree_iterator(tree_node *x) : n(x) {}
+    template <bool c> requires(constant && !c)
+    tree_iterator(const tree_iterator<V, c> &i) : n(i.n) {}
+    reference operator*() const { return static_cast<tree_item<V> *>(n)->v; }
+    pointer operator->() const { return addressof(static_cast<tree_item<V> *>(n)->v); }
+    tree_iterator &operator++() { n = tree_next(n); return *this; }
+    tree_iterator operator++(int) { auto t = *this; n = tree_next(n); return t; }
+    tree_iterator &operator--() { n = tree_previous(n); return *this; }
+    tree_iterator operator--(int) { auto t = *this; n = tree_previous(n); return t; }
+    template <bool c> bool operator==(const tree_iterator<V, c> &i) const { return n == i.n; }
+};
+
+// M is void for sets.  `multi` allows equal keys.
+template <class K, class M, class C, bool multi> class tree {
+public:
+    static constexpr bool is_set = is_void_v<M>;
+    using key_type = K;
+    using value_type = typename conditional_t<is_set, type_identity<K>, type_identity<pair<const K, M>>>::type;
+    using size_type = size_t;
+    using difference_type = ptrdiff_t;
+    using key_compare = C;
+    using reference = value_type &;
+    using const_reference = const value_type &;
+    using iterator = tree_iterator<value_type, is_set>;
+    using const_iterator = tree_iterator<value_type, true>;
+    using reverse_iterator = std::reverse_iterator<iterator>;
+    using const_reverse_iterator = std::reverse_iterator<const_iterator>;
+
+private:
+    using item = tree_item<value_type>;
+    mutable tree_node head{ nullptr, &head, &head, true };
+    size_t count_ = 0;
+    [[no_unique_address]] C less;
+
+    static const K &key(const tree_node *n)
+    {
+        const value_type &v = static_cast<const item *>(n)->v;
+        if constexpr (is_set) return v;
+        else return v.first;
+    }
+    struct place { tree_node *parent; bool left; tree_node *same; };
+    template <class Q> place locate(const Q &k) const
+    {
+        place r{ &head, true, nullptr };
+        tree_node *candidate = nullptr;         // the last node that is not less than k
+        for (tree_node *n = head.up; n;) {
+            r.parent = n;
+            if constexpr (multi) r.left = less(k, key(n));
+            else if ((r.left = !less(key(n), k))) candidate = n;
+            n = r.left ? n->left : n->right;
+        }
+        if (candidate && !less(k, key(candidate))) r.same = candidate;
+        return r;
+    }
+    iterator link(item *n, const place &at)
+    {
+        tree_insert(n, at.parent, at.left, head);
+        count_++;
+        return iterator(n);
+    }
+    pair<iterator, bool> insert_item(item *n)
+    {
+        place at = locate(key(n));
+        if (at.same) {
+            delete n;
+            return { iterator(at.same), false };
+        }
+        return { link(n, at), true };
+    }
+    auto result(pair<iterator, bool> r)
+    {
+        if constexpr (multi) return r.first;
+        else return r;
+    }
+    void adopt(tree &t) noexcept
+    {
+        if (!t.head.up) return;
+        head = t.head;
+        head.up->up = &head;
+        count_ = t.count_;
+        t.reset();
+    }
+    void reset() noexcept { head = { nullptr, &head, &head, true }, count_ = 0; }
+    static void destroy(tree_node *n) noexcept
+    {
+        while (n) {
+            destroy(n->right);
+            tree_node *left = n->left;
+            delete static_cast<item *>(n);
+            n = left;
+        }
+    }
+    template <class Q> static constexpr bool lookup = is_same_v<Q, K> || requires { typename C::is_transparent; };
+
+public:
+    tree() = default;
+    explicit tree(const C &c) : less(c) {}
+    template <class I> requires(input_iterator<I>)
+    tree(I first, I last, const C &c = C()) : less(c) { insert(first, last); }
+    tree(initializer_list<value_type> l, const C &c = C()) : less(c) { insert(l.begin(), l.end()); }
+    tree(const tree &t) : less(t.less) { insert(t.begin(), t.end()); }
+    tree(tree &&t) noexcept : less(t.less) { adopt(t); }
+    ~tree() { destroy(head.up); }
+    tree &operator=(const tree &t)
+    {
+        if (this != &t) clear(), less = t.less, insert(t.begin(), t.end());
+        return *this;
+    }
+    tree &operator=(tree &&t) noexcept
+    {
+        if (this != &t) clear(), less = t.less, adopt(t);
+        return *this;
+    }
+    tree &operator=(initializer_list<value_type> l) { clear(); insert(l.begin(), l.end()); return *this; }
+    void swap(tree &t) noexcept { tree x(std::move(t)); t = std::move(*this); *this = std::move(x); }
+
+    iterator begin() noexcept { return iterator(head.left); }
+    iterator end() noexcept { return iterator(&head); }
+    const_iterator begin() const noexcept { return const_iterator(head.left); }
+    const_iterator end() const noexcept { return const_iterator(&head); }
+    const_iterator cbegin() const noexcept { return begin(); }
+    const_iterator cend() const noexcept { return end(); }
+    reverse_iterator rbegin() noexcept { return reverse_iterator(end()); }
+    reverse_iterator rend() noexcept { return reverse_iterator(begin()); }
+    const_reverse_iterator rbegin() const noexcept { return const_reverse_iterator(end()); }
+    const_reverse_iterator rend() const noexcept { return const_reverse_iterator(begin()); }
+    size_t size() const noexcept { return count_; }
+    bool empty() const noexcept { return !count_; }
+    key_compare key_comp() const { return less; }
+    void clear() noexcept { destroy(head.up); reset(); }
+
+    template <class... A> auto emplace(A &&...a) { return result(insert_item(new item(std::forward<A>(a)...))); }
+    template <class... A> iterator emplace_hint(const_iterator, A &&...a) { return insert_item(new item(std::forward<A>(a)...)).first; }
+    auto insert(const value_type &v) { return emplace(v); }
+    auto insert(value_type &&v) { return emplace(std::move(v)); }
+    template <class P> requires(!is_set && is_constructible_v<value_type, P>)
+    auto insert(P &&v) { return emplace(std::forward<P>(v)); }
+    iterator insert(const_iterator, const value_type &v) { return insert_item(new item(v)).first; }
+    template <class I> requires(input_iterator<I>)
+    void insert(I first, I last) { for (; first != last; ++first) emplace(*first); }
+    void insert(initializer_list<value_type> l) { insert(l.begin(), l.end()); }
+    iterator erase(const_iterator i)
+    {
+        tree_node *n = i.n, *next = tree_next(n);
+        tree_remove(n, head);
+        count_--;
+        delete static_cast<item *>(n);
+        return iterator(next);
+    }
+    iterator erase(iterator i) requires(!is_set) { return erase(const_iterator(i)); }
+    iterator erase(const_iterator first, const_iterator last)
+    {
+        while (first != last) first = erase(first);
+        return iterator(last.n);
+    }
+    size_t erase(const K &k)
+    {
+        size_t old = count_;
+        auto r = equal_range(k);
+        erase(r.first, r.second);
+        return old - count_;
+    }
+
+    tree_node *bound(const auto &k, bool upper) const
+    {
+        tree_node *found = &head;
+        for (tree_node *n = head.up; n;) {
+            if (upper ? less(k, key(n)) : !less(key(n), k)) found = n, n = n->left;
+            else n = n->right;
+        }
+        return found;
+    }
+    tree_node *search(const auto &k) const
+    {
+        tree_node *n = bound(k, false);
+        return n == &head || less(k, key(n)) ? &head : n;
+    }
+#define _CXX_LOOKUP(Q, condition)                                              \
+    condition iterator find(const Q &k) { return iterator(search(k)); }        \
+    condition const_iterator find(const Q &k) const { return const_iterator(search(k)); } \
+    condition iterator lower_bound(const Q &k) { return iterator(bound(k, false)); }      \
+    condition const_iterator lower_bound(const Q &k) const { return const_iterator(bound(k, false)); } \
+    condition iterator upper_bound(const Q &k) { return iterator(bound(k, true)); }       \
+    condition const_iterator upper_bound(const Q &k) const { return const_iterator(bound(k, true)); }  \
+    condition pair<iterator, iterator> equal_range(const Q &k) { return { lower_bound(k), upper_bound(k) }; } \
+    condition pair<const_iterator, const_iterator> equal_range(const Q &k) const { return { lower_bound(k), upper_bound(k) }; } \
+    condition bool contains(const Q &k) const { return search(k) != &head; }   \
+    condition size_t count(const Q &k) const                                   \
+    {                                                                          \
+        if constexpr (!multi) return contains(k);                              \
+        else return size_t(std::distance(lower_bound(k), upper_bound(k)));     \
+    }
+    _CXX_LOOKUP(K, )
+    _CXX_LOOKUP(Q, template <class Q> requires(!is_same_v<Q, K> && lookup<Q>))
+#undef _CXX_LOOKUP
+
+protected:
+    // The value for k; a new one is made from `a`.
+    template <class Q, class... A> pair<iterator, bool> obtain(Q &&k, A &&...a)
+    {
+        place at = locate(k);
+        if (at.same) return { iterator(at.same), false };
+        return { link(new item(piecewise_construct, std::forward<Q>(k), std::forward<A>(a)...), at), true };
+    }
+};
+// pair<const K, M> from a key and the arguments for M.
+template <class K, class M> struct tree_item<pair<const K, M>> : tree_node {
+    union { pair<const K, M> v; };
+    template <class... A> explicit tree_item(A &&...a) { ::new (static_cast<void *>(addressof(v))) pair<const K, M>(std::forward<A>(a)...); }
+    template <class Q, class... A> tree_item(piecewise_construct_t, Q &&k, A &&...a)
+    {
+        ::new (static_cast<void *>(const_cast<remove_const_t<K> *>(addressof(v.first)))) K(std::forward<Q>(k));
+        ::new (static_cast<void *>(addressof(v.second))) M(std::forward<A>(a)...);
+    }
+    ~tree_item() { v.~pair(); }
+};
+
+template <class K, class M, class C, bool multi>
+bool operator==(const tree<K, M, C, multi> &a, const tree<K, M, C, multi> &b)
+{ return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin()); }
+template <class K, class M, class C, bool multi>
+auto operator<=>(const tree<K, M, C, multi> &a, const tree<K, M, C, multi> &b)
+{
+    using result = three_way_t<typename tree<K, M, C, multi>::value_type>;
+    auto i = a.begin(), j = b.begin();
+    for (; i != a.end() && j != b.end(); ++i, ++j) if (auto c = three_way()(*i, *j); c != 0) return result(c);
+    return result(i != a.end() ? strong_ordering::greater : j != b.end() ? strong_ordering::less : strong_ordering::equal);
+}
+template <class T, class F> size_t erase_nodes(T &t, F &f)
+{
+    size_t old = t.size();
+    for (auto i = t.begin(); i != t.end();) {
+        if (f(*i)) i = t.erase(i);
+        else ++i;
+    }
+    return old - t.size();
+}
+
+} // namespace __cxx
+} // namespace std
+#endif

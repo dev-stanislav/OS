@@ -60,11 +60,15 @@ public:
     Rect frameInWindow() const;
     // Natural size when at most `available` can be used.  Override measure()
     // and arrange() for custom containers; use the wrappers to call them.
+    // Results of measure() are cached until relayout(); margins are not included
+    // (the container adds them).
     virtual Size measure(Size available);
     virtual void arrange();                             // place children in bounds()
     Size measured(Size available);                      // applies `layout` limits
-    void setFrame(Rect frame);
+    void setFrame(Rect frame);                          // rounded to whole pixels
     void relayout();                                    // sizes may have changed
+    // Scrolls the containers around the view so that `r` can be seen.
+    virtual void reveal(Rect r);
 
     // --- Painting --------------------------------------------------------------------
     virtual void paint(Painter& p) {}                   // before the children
@@ -95,12 +99,17 @@ public:
     virtual Cursor cursorAt(Point p) { return cursor; }
     Cursor cursor = Cursor::Arrow;
     virtual bool hitTest(Point p) const { return bounds().contains(p); }
+    // True where the view wants the pointer although a child is below it (scroll
+    // bars, dividers).
+    virtual bool interceptsAt(Point p) const { return false; }
     bool hovered() const { return hovered_; }           // pointer inside, maybe over a child
 
     // --- Focus --------------------------------------------------------------------------------
     bool focusable = false;                             // Tab stops here
     void focus();
+    bool clickFocus = true;                             // a handled click focuses it too
     bool focused() const;                               // key window and focused view
+    bool focusRingVisible() const;                      // focused with the keyboard
     virtual void focusChanged(bool focused) { invalidate(); }
 
     // --- Drag and drop -----------------------------------------------------------------------------
@@ -113,9 +122,19 @@ public:
     virtual int dropped(const DragEvent& e) { return DropNone; }    // action performed
 
     // --- Description ----------------------------------------------------------------------------------
+    // Read by tests and assistive programs (see docs/TESTING.md, "uitree").
     std::string tooltip;
-    std::string name;                                   // for tests and accessibility
+    std::string name;
     virtual std::string accessibleText() const { return name; }
+    virtual const char* role() const { return ""; }     // "button"; "" = only holds others
+    virtual std::string accessibleValue() const { return {}; }      // "on", "42"
+    struct Part {                                       // drawn by the view itself: a row, a tab
+        const char* role = "";
+        std::string text;
+        Rect rect;
+        bool selected = false, enabled = true;
+    };
+    virtual std::vector<Part> accessibleParts() const { return {}; }    // visible ones
     View* find(const std::string& name);                // depth first
 
     virtual void attached() {}                          // now in a window
@@ -125,12 +144,18 @@ public:
 private:
     friend class Window;
     friend struct WindowPrivate;
+    struct Measured { Size available{-1, -1}, size; };
+    void attachTree();
+    void detachTree();
     View* parent_ = nullptr;
     Window* window_ = nullptr;                          // root view only
     std::vector<std::unique_ptr<View>> children_;
     Rect frame_;
     float opacity_ = 1;
     bool visible_ = true, enabled_ = true, hovered_ = false, needsLayout_ = true;
+    bool attached_ = false;
+    uint8_t cached_ = 0, cacheNext_ = 0;
+    Measured cache_[3];
 };
 
 // Draws with a function; for charts, previews and games.
@@ -160,5 +185,12 @@ enum class Easing { Linear, EaseOut, EaseInOut, Spring };
 // replaces the running animation.  Stops silently when `owner` is destroyed.
 void animate(View* owner, int ms, Easing easing, std::function<void(float)> step,
              std::function<void()> done = {}, const char* key = nullptr);
+
+// Stops the animation with this key (no further step or done calls).
+void stopAnimation(View* owner, const char* key);
+
+// Lays out a detached tree at `size` (0 = natural) and draws it into an image of
+// size * scale pixels.
+Image renderView(View& root, Size size, float scale = 1, Color background = 0);
 
 }  // namespace mk
