@@ -148,7 +148,7 @@ const Known* byExtension(std::string_view extension)
     for (const Known& type : kTypes)
         for (const char* p = type.extensions; *p;) {
             size_t n = std::strcspn(p, " ");
-            if (n == extension.size() && !extension.compare(0, n, p, n)) return &type;
+            if (extension == std::string_view(p, n)) return &type;
             p += n + (p[n] == ' ');
         }
     return nullptr;
