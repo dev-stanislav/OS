@@ -425,7 +425,7 @@ float SplitView::first() const
     if (collapsed) return 0;
     float total = axis == Axis::Horizontal ? bounds().w : bounds().h;
     // A window that is too small takes from the second pane first.
-    return std::max(std::min(minFirst, total), std::min(firstSize, total - minSecond));
+    return std::max(std::min(minFirst, total), std::min(firstSize, total - minSecond - 1 / layoutScale));
 }
 Size SplitView::measure(Size available)
 {
