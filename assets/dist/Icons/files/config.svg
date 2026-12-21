@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="g1" gradientUnits="userSpaceOnUse" x1="0" y1="4" x2="0" y2="58"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#EFECE6"/></linearGradient>
+  </defs>
+  <path d="M16 5.5h21.5L52 20v36a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4V9.5a4 4 0 0 1 4-4z" fill="#000000" fill-opacity="0.12"/>
+  <path d="M16 4h21.5L52 18.5V54.5a4 4 0 0 1-4 4H16a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4z" fill="url(#g1)" stroke="#B9B3A8" stroke-width="1"/>
+  <path d="M37.5 4L52 18.5H41.5a4 4 0 0 1-4-4z" fill="#D8D3C9"/>
+  <path d="M29.99 28.64L30.29 25.63L33.71 25.63L34.01 28.64L36.49 29.67L38.83 27.75L41.25 30.17L39.33 32.51L40.36 34.99L43.37 35.29L43.37 38.71L40.36 39.01L39.33 41.49L41.25 43.83L38.83 46.25L36.49 44.33L34.01 45.36L33.71 48.37L30.29 48.37L29.99 45.36L27.51 44.33L25.17 46.25L22.75 43.83L24.67 41.49L23.64 39.01L20.63 38.71L20.63 35.29L23.64 34.99L24.67 32.51L22.75 30.17L25.17 27.75L27.51 29.67z" fill="#6B665C" stroke="#6B665C" stroke-width="1.6" stroke-linejoin="round"/>
+  <circle cx="32" cy="37" r="4.2" fill="#F6F4EF"/>
+</svg>
