@@ -34,7 +34,8 @@ const char *state_name(const struct service *s)
 
 char *describe_status(char out[64], int status)
 {
-    if (WIFSIGNALED(status)) snprintf(out, 64, "killed by %s", strsignal(WTERMSIG(status)));
+    const char *name = WIFSIGNALED(status) ? cmd_signal_name(WTERMSIG(status)) : NULL;
+    if (WIFSIGNALED(status)) snprintf(out, 64, "ended by signal %s", name ? name : "?");
     else snprintf(out, 64, "exit status %d", WEXITSTATUS(status));
     return out;
 }
@@ -208,7 +209,8 @@ void service_exited(pid_t pid, int status)
     struct service *s = NULL;
     for (int i = 0; i < service_count; i++) if (services[i].pid == pid) s = &services[i];
     if (!s) return;                             /* an orphan */
-    if (s->out >= 0) service_output(s);
+    /* What it said last comes before the news of its end. */
+    for (int i = 0; i < 16 && s->out >= 0; i++) service_output(s);
     int64_t now = now_ms();
     bool failed = !WIFEXITED(status) || WEXITSTATUS(status), stopping = s->state == STOPPING;
     s->pid = 0;
@@ -249,7 +251,7 @@ void service_exited(pid_t pid, int status)
         }
         return;
     }
-    int delay = s->failures ? 250 << (s->failures > 7 ? 7 : s->failures) : 0;
+    int delay = s->failures ? 100 << (s->failures > 8 ? 8 : s->failures) : 0;
     s->restarts++;
     s->state = WAITING;
     s->deadline = now + delay;

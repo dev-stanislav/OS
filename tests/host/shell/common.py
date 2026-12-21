@@ -86,7 +86,7 @@ class Suite:
                 print("ok      " + name)
         else:
             self.failed += 1
-            print("FAILED  %s\n%s" % (name, detail))
+            print("FAILED  %s\n%s" % (name, detail[:4000]))
         return good
 
     def expect(self, name, result, out=None, status=0, err=None):
