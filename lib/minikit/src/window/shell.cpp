@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "../core/theme.h"
 #include "private.h"
 
 namespace mk::shell {
