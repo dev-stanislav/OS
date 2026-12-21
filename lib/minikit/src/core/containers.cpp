@@ -412,7 +412,7 @@ void Card::paint(Painter& p)
     bool first = true;
     for (const auto& c : children()) {
         if (!c->visible()) continue;
-        if (!first) p.hline(cardPadding, c->frame().y, bounds().w - cardPadding, t.separator);
+        if (!first) p.hline(cardPadding, c->frame().y, bounds().w - cardPadding - 1 / layoutScale, t.separator);
         first = false;
     }
 }
