@@ -1,6 +1,7 @@
-# The command line of MiniOS on the build machine.  bin/ gets every program of
-# userspace/bin and services/init, linked with lib/cmd and with fake.c instead
-# of the kernel; the test binary checks lib/cmd and then starts run.py.
+# The command line of MiniOS on the build machine.  bin/ gets the programs of
+# userspace/bin that are a single C file, the shell and init, linked with
+# lib/cmd and with fake.c instead of the kernel; the test binary checks lib/cmd
+# and then starts run.py.
 HOST_SUITES += shell
 .DEFAULT_GOAL := all
 
@@ -9,7 +10,7 @@ shell_CFLAGS := -D_GNU_SOURCE -I$(ROOT)/lib/cmd/include -I$(ROOT)/tests/host/she
 shell_ARGS := build/host/shell/bin
 
 SHELL_BIN := $(OUT)/shell/bin
-SHELL_DIRS := $(sort $(patsubst $(ROOT)/%/,%,$(dir $(wildcard $(ROOT)/userspace/bin/*/*.c $(ROOT)/services/init/*.c))))
+SHELL_DIRS := userspace/bin/sh services/init
 SHELL_FILES := $(sort $(patsubst $(ROOT)/%,%,$(wildcard $(ROOT)/userspace/bin/*.c)))
 SHELL_LIB := $(patsubst %,$(OUT)/shell/%.o,$(filter lib/%,$(shell_SRC)) tests/host/shell/fake.c)
 SHELL_PROGRAMS :=
