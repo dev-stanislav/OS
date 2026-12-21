@@ -772,6 +772,44 @@ TEST(socket_directory)
     EQ(errno, EPERM);
 }
 
+// The real platform against a socket that behaves like init.
+TEST(platform_init)
+{
+    Fixture f;
+    Platform* system = systemPlatform();
+    std::string path = testRoot + "/Temporary/run/init.sock";
+    base::makeDirs(testRoot + "/Temporary/run");
+    unlink(path.c_str());
+    EQ(system->init("reboot"), "");
+    struct sockaddr_un a = {};
+    a.sun_family = AF_UNIX;
+    snprintf(a.sun_path, sizeof(a.sun_path), "%s", path.c_str());
+    int listener = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
+    CHECK(bind(listener, reinterpret_cast<struct sockaddr*>(&a), sizeof(a)) == 0 && listen(listener, 4) == 0);
+    pid_t pid = fork();
+    if (!pid) {
+        prctl(PR_SET_PDEATHSIG, SIGKILL);
+        for (;;) {
+            int fd = accept(listener, nullptr, nullptr);
+            char text[256];
+            ssize_t n = recv(fd, text, sizeof(text), 0);
+            std::string request(text, n > 0 ? static_cast<size_t>(n) : 0);
+            std::string answer = request == "restart networkd" ? "ok" : "error no such service";
+            send(fd, answer.data(), answer.size(), MSG_NOSIGNAL);
+            close(fd);
+        }
+    }
+    close(listener);
+    EQ(system->init("restart networkd"), "ok");
+    EQ(system->init("restart x"), "error no such service");
+    kill(pid, SIGKILL);
+    waitpid(pid, nullptr, 0);
+    unlink(path.c_str());
+    bool self = false;
+    for (const struct si_proc& p : system->processes()) self = self || p.pid == getpid();
+    CHECK(self);
+}
+
 // Runs last (tests are called in the order of this file).
 TEST(zz_log_has_no_secrets)
 {

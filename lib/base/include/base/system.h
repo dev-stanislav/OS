@@ -49,9 +49,12 @@ CommandResult runCommand(const std::vector<std::string>& argv, const CommandOpti
 //   {"op": "package_install", "path" | "id": s}  {"op": "package_remove", "id": s}
 //   {"op": "update_apply", "path": s}  {"op": "service", "name": s, "action": s}
 //   {"op": "mount" | "unmount" | "format" | "check", "device": s, ...}
+//   {"op": "user_full_name", "name": s, "full_name": s}
+//   {"op": "status"} -> "user", "admin", "authorized"  {"op": "deauthorize"}
 //   {"op": "prefs_set", "domain": s, "key": s, "value": s}     machine-wide
 // Answer: {"ok": true, ...} or {"ok": false, "error": text,
 //          "code": "auth_required" | "denied" | "failed" | "throttled"}
+// "error" is translated already.  All fields and rules: docs/AUTHD.md.
 #define AUTHD_SOCKET "/Temporary/run/auth.sock"
 class AdminConnection {
 public:
