@@ -120,6 +120,15 @@ static void crash_test(void)
         void *p = kmalloc(32);
         kfree(p);
         kfree(p);
+    } else if (!strcmp(kind, "overflow")) {
+        volatile char *p = kmalloc(100);
+        p[100] = 1;                     /* one byte too far */
+        kfree((void *)p);
+    } else if (!strcmp(kind, "stale")) {
+        volatile char *p = kmalloc(100);
+        kfree((void *)p);
+        p[20] = 1;                      /* use after free */
+        p = kmalloc(100);               /* the same object comes back */
     }
 }
 #endif

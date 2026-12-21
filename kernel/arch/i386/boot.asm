@@ -145,7 +145,7 @@ _start:
     hlt
     jmp .halt
 
-section .boot.data progbits alloc noexec write align=4
+section .boot.data progbits alloc noexec nowrite align=4
 old_cpu_message:
     db "MiniOS needs a CPU with PAE (Pentium Pro or newer).", 0
 

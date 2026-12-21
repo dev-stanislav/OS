@@ -148,7 +148,7 @@ void page_init_late(void)
 }
 
 /* --- Reclaim --------------------------------------------------------------- */
-#define MAX_SHRINKERS 8
+#define MAX_SHRINKERS 16
 static size_t (*shrinkers[MAX_SHRINKERS])(size_t);
 static struct waitq reclaim_wait = WAITQ_INIT(reclaim_wait);
 static bool reclaim_wanted;
