@@ -19,12 +19,32 @@ typedef struct tls tls;
 /* Performs the handshake on a connected TCP socket (which it then owns).
  * NULL on failure; the reason is copied to error. */
 tls *tls_connect(int fd, const char *host, int timeout_ms, char *error, size_t error_size);
-ssize_t tls_read(tls *t, void *buf, size_t n);          /* 0 = end, -1 + errno */
+/* The same with a callback that is asked about five times per second while
+ * waiting for the network; when it returns false the operation fails with
+ * ECANCELED.  timeout_ms limits the whole handshake and later every wait
+ * without progress (0 or less = 30 seconds).
+ * errno after a failure: EACCES = the certificate was not accepted, ETIMEDOUT,
+ * ECANCELED, ECONNRESET = connection lost, ENOENT = no usable trust store,
+ * EPROTO = everything else. */
+struct tls_options {
+    int timeout_ms;
+    bool (*keep_waiting)(void *context);
+    void *context;
+};
+tls *tls_connect_with(int fd, const char *host, const struct tls_options *options,
+                      char *error, size_t error_size);
+/* Replaces timeout and callback, for a connection that is used again. */
+void tls_set_options(tls *t, const struct tls_options *options);
+/* Ready for another request: still open and nothing left to read. */
+bool tls_idle(tls *t);
+/* 0 = the peer closed the stream properly.  A connection that just breaks off
+ * gives -1 with ECONNRESET, because the data may have been cut by an attacker. */
+ssize_t tls_read(tls *t, void *buf, size_t n);
 ssize_t tls_write(tls *t, const void *buf, size_t n);   /* writes and flushes all */
 void tls_close(tls *t);
 /* Negotiated parameters, for the browser's page information. */
-const char *tls_cipher(const tls *t);
-const char *tls_subject(const tls *t);                  /* server certificate */
+const char *tls_cipher(const tls *t);                   /* "TLS 1.2, ECDHE-RSA-…" */
+const char *tls_subject(const tls *t);                  /* server certificate, "CN=…, O=…" */
 const char *tls_issuer(const tls *t);
 
 /* Hashes and signatures for packages and updates. */
