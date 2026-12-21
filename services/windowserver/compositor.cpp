@@ -1,6 +1,8 @@
 #include "compositor.h"
 
 #include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 
 #include <base/system.h>
 
@@ -178,8 +180,6 @@ bool Compositor::frame(Nanos t)
 
     std::vector<Record> records;
     Rect scr(0, 0, back_.width, back_.height);
-    std::unordered_map<uint64_t, int> index;
-    for (size_t i = 0; i < scene_.size(); i++) index[scene_[i].key] = (int)i;
     bool reordered = false;
     if (full_) {
         records.push_back({scr, -1});
@@ -222,24 +222,27 @@ bool Compositor::frame(Nanos t)
                 }
         }
         for (const Content& c : content_) {
-            auto it = index.find(c.key);
-            if (it == index.end()) continue;
-            const Node& n = scene_[(size_t)it->second];
-            Rect l = c.local;
-            // The last column and row are repeated when the frame is larger.
-            if (l.right() >= n.img.w) l.w = std::max(l.w, n.natW - l.x);
-            if (l.bottom() >= n.img.h) l.h = std::max(l.h, n.natH - l.y);
-            Rect r;
-            if (n.frame.w == n.natW && n.frame.h == n.natH) {
-                r = l.moved(n.frame.x, n.frame.y);
-            } else {
-                double sx = (double)n.frame.w / std::max(1, n.natW), sy = (double)n.frame.h / std::max(1, n.natH);
-                int x0 = n.frame.x + (int)floor(l.x * sx) - 2, y0 = n.frame.y + (int)floor(l.y * sy) - 2;
-                int x1 = n.frame.x + (int)ceil(l.right() * sx) + 2, y1 = n.frame.y + (int)ceil(l.bottom() * sy) + 2;
-                r = Rect(x0, y0, x1 - x0, y1 - y0);
+            // Usually one node shows a window; the overview adds small copies.
+            for (size_t i = 0; i < scene_.size(); i++) {
+                const Node& n = scene_[i];
+                if (n.source != c.key || n.kind != Node::Content) continue;
+                Rect l = c.local;
+                // The last column and row are repeated when the frame is larger.
+                if (l.right() >= n.img.w) l.w = std::max(l.w, n.natW - l.x);
+                if (l.bottom() >= n.img.h) l.h = std::max(l.h, n.natH - l.y);
+                Rect r;
+                if (n.frame.w == n.natW && n.frame.h == n.natH) {
+                    r = l.moved(n.frame.x, n.frame.y);
+                } else {
+                    double sx = (double)n.frame.w / std::max(1, n.natW), sy = (double)n.frame.h / std::max(1, n.natH);
+                    int x0 = n.frame.x + (int)floor(l.x * sx) - 2, y0 = n.frame.y + (int)floor(l.y * sy) - 2;
+                    int x1 = n.frame.x + (int)ceil(l.right() * sx) + 2, y1 = n.frame.y + (int)ceil(l.bottom() * sy) + 2;
+                    r = Rect(x0, y0, x1 - x0, y1 - y0);
+                }
+                r = r.intersect(n.frame);
+                if (!n.clip.empty()) r = r.intersect(n.clip);
+                if (!r.empty()) records.push_back({r, reordered ? -1 : (int)i});
             }
-            r = r.intersect(n.frame);
-            if (!r.empty()) records.push_back({r, reordered ? -1 : it->second});
         }
     }
     content_.clear();
@@ -366,6 +369,7 @@ void Compositor::updateCaches(const Node& n)
 {
     for (MaterialCache& c : n.win->caches) {
         if (!c.valid || c.dirty.empty()) continue;
+        blurUpdates++;
         const design::MaterialStyle& st = styleOf(c.kind);
         uint32_t tint = s_.settings.dark ? st.tintDark : st.tintLight;
         int sat = (int)lroundf(st.saturation * 256);
@@ -541,7 +545,7 @@ Surface Compositor::snapshot(Window* w)
     Surface out = makeSurface(w->rect.w, w->rect.h, false);
     if (!out.pixels || !w->buffer) return out;
     Node n;
-    n.key = w->gid;
+    n.key = n.source = w->gid;
     n.win = w;
     n.img = w->buffer->image();
     n.natW = w->rect.w;
@@ -627,6 +631,7 @@ void Compositor::copyScreen(Surface& out, bool withCursor) const
 bool Compositor::verify()
 {
     if (!back_.pixels) return true;
+    frame(s_.now());                    // the scene as it is now, brought up to date incrementally
     size_t bytes = (size_t)back_.width * back_.height * 4;
     std::vector<uint32_t> saved(back_.pixels, back_.pixels + bytes / 4);
     for (Window* w : s_.stack) dropCaches(w);
@@ -641,6 +646,17 @@ bool Compositor::verify()
                 base::logError("compositor: incremental and full composition differ at %d,%d: %08x != %08x",
                                (int)(i % (size_t)back_.width), (int)(i / (size_t)back_.width), saved[i],
                                back_.pixels[i]);
+                if (getenv("WS_DEBUG_VERIFY")) {
+                    int x = (int)(i % (size_t)back_.width), y = (int)(i / (size_t)back_.width);
+                    for (size_t k = 0; k < scene_.size(); k++) {
+                        const Node& n = scene_[k];
+                        if (!n.bounds.contains(x, y)) continue;
+                        fprintf(stderr, "  node %zu key %llx kind %d frame %d,%d %dx%d nat %dx%d alpha %d shadow %d flat %d radius %d opaque %d mats %zu caches %zu\n",
+                                k, (unsigned long long)n.key, n.kind, n.frame.x, n.frame.y, n.frame.w, n.frame.h, n.natW, n.natH, n.alpha, n.shadow, n.flat, n.radius, n.img.opaque,
+                                n.win ? n.win->materials.size() : 0, n.win ? n.win->caches.size() : 0);
+                        if (n.win) for (auto& m : n.win->materials) fprintf(stderr, "     material %d,%d %dx%d r%d kind %u\n", m.rect.x, m.rect.y, m.rect.w, m.rect.h, m.radius, m.kind);
+                    }
+                }
                 break;
             }
     }

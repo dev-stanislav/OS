@@ -61,11 +61,14 @@ static void put_pixel(struct lzw *z, unsigned index)
     while (z->y >= z->fh && z->pass < 3) z->y = start[++z->pass];
 }
 
+/* The code table: 16 KiB, kept off the stack. */
+struct lzw_table { uint16_t prefix[4096]; uint8_t suffix[4096], stack[4100]; };
+
 /* Decodes the image data that follows the minimum code size byte. */
-static void lzw_decode(struct lzw *z, int min_bits)
+static void lzw_decode(struct lzw *z, int min_bits, struct lzw_table *t)
 {
-    uint16_t prefix[4096];
-    uint8_t suffix[4096], stack[4100];
+    uint16_t *prefix = t->prefix;
+    uint8_t *suffix = t->suffix, *stack = t->stack;
     int clear = 1 << min_bits, end = clear + 1, next = clear + 2, width = min_bits + 1;
     int prev = -1, first = 0;
     for (int i = 0; i < clear; i++) prefix[i] = 0xffff, suffix[i] = (uint8_t)i;
@@ -151,7 +154,9 @@ int gfx_gif_decode(const uint8_t *data, size_t size, gfx_frame **out, int max_fr
     if (!gfx_image_size_ok(g.w, g.h, size, 1400)) return -1;
     read_palette(&g, global, data[10] & 0x80 ? 2 << (data[10] & 7) : 0);
     size_t pixels = (size_t)g.w * (size_t)g.h;
-    if (!(g.canvas = malloc(pixels * 4))) {
+    struct lzw_table *table = malloc(sizeof(*table));
+    if (!table || !(g.canvas = malloc(pixels * 4))) {
+        free(table);
         gfx_fail("out of memory");
         return -1;
     }
@@ -194,7 +199,7 @@ int gfx_gif_decode(const uint8_t *data, size_t size, gfx_frame **out, int max_fr
             if (!backup) backup = malloc(pixels * 4);
             if (backup) memcpy(backup, g.canvas, pixels * 4);
         }
-        if (min_bits >= 1 && min_bits <= 8 && z.fw > 0 && z.fh > 0) lzw_decode(&z, min_bits);
+        if (min_bits >= 1 && min_bits <= 8 && z.fw > 0 && z.fh > 0) lzw_decode(&z, min_bits, table);
         if (!z.ended) {                         /* the decoder stopped early: skip the rest */
             g.pos += (size_t)z.block_left;
             skip_blocks(&g);
@@ -225,6 +230,7 @@ int gfx_gif_decode(const uint8_t *data, size_t size, gfx_frame **out, int max_fr
     }
     free(g.canvas);
     free(backup);
+    free(table);
     if (!count) {
         free_frames(frames, 0);
         gfx_fail("GIF without image");

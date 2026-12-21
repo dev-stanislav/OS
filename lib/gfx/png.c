@@ -71,6 +71,16 @@ static void convert(const struct png *p, const uint8_t *row, int n, uint32_t *ds
 {
     int depth = p->depth, shift = depth == 16 ? 8 : 0;
     unsigned scale = depth < 8 ? 255u / ((1u << depth) - 1) : 1;
+    /* the two formats nearly every file uses */
+    if (depth == 8 && p->type == 6) {
+        for (int i = 0; i < n; i++, row += 4) dst[x0 + i * step] = premul(row[0], row[1], row[2], row[3]);
+        return;
+    }
+    if (depth == 8 && p->type == 2 && !p->has_key) {
+        for (int i = 0; i < n; i++, row += 3)
+            dst[x0 + i * step] = 0xff000000u | (uint32_t)row[0] << 16 | (uint32_t)row[1] << 8 | row[2];
+        return;
+    }
     for (int i = 0; i < n; i++) {
         size_t s = (size_t)i * (size_t)p->channels;
         unsigned r, g, b, a = 255;
@@ -256,6 +266,40 @@ static void chunk(struct sink *s, const char *type, const uint8_t *body, size_t 
     sink_put(s, tail, 4);
 }
 
+static inline uint32_t magnitude(uint8_t v) { return v < 128 ? v : 256u - v; }
+
+/* Writes the residuals of one filter type and returns the sum of their
+ * magnitudes, the usual guess at how well the row will compress.  One plain
+ * loop per type, so the compiler can vectorise them. */
+static uint32_t filter_row(int type, uint8_t *o, const uint8_t *cur, const uint8_t *prev, size_t n, size_t bpp)
+{
+    uint32_t sum = 0;
+    size_t head = n < bpp ? n : bpp;
+    switch (type) {
+    case 0:
+        for (size_t i = 0; i < n; i++) sum += magnitude(o[i] = cur[i]);
+        break;
+    case 1:
+        for (size_t i = 0; i < head; i++) sum += magnitude(o[i] = cur[i]);
+        for (size_t i = bpp; i < n; i++) sum += magnitude(o[i] = (uint8_t)(cur[i] - cur[i - bpp]));
+        break;
+    case 2:
+        for (size_t i = 0; i < n; i++) sum += magnitude(o[i] = (uint8_t)(cur[i] - prev[i]));
+        break;
+    case 3:
+        for (size_t i = 0; i < head; i++) sum += magnitude(o[i] = (uint8_t)(cur[i] - (prev[i] >> 1)));
+        for (size_t i = bpp; i < n; i++)
+            sum += magnitude(o[i] = (uint8_t)(cur[i] - ((cur[i - bpp] + prev[i]) >> 1)));
+        break;
+    default:
+        for (size_t i = 0; i < head; i++) sum += magnitude(o[i] = (uint8_t)(cur[i] - prev[i]));
+        for (size_t i = bpp; i < n; i++)
+            sum += magnitude(o[i] = (uint8_t)(cur[i] - paeth(cur[i - bpp], prev[i], prev[i - bpp])));
+        break;
+    }
+    return sum;
+}
+
 bool gfx_image_encode_png(const gfx_surface *s, void **out, size_t *size)
 {
     if (!s || !s->pixels || s->width <= 0 || s->height <= 0 || !out || !size) return false;
@@ -288,20 +332,7 @@ bool gfx_image_encode_png(const gfx_surface *s, void **out, size_t *size)
         int best = 0;
         uint32_t best_sum = 0xffffffffu;
         for (int f = 0; f < 5; f++) {
-            uint8_t *o = cand + (size_t)f * row;
-            uint32_t sum = 0;
-            for (size_t i = 0; i < row; i++) {
-                int a = i >= bpp ? cur[i - bpp] : 0, b = prev[i], c = i >= bpp ? prev[i - bpp] : 0;
-                int v = cur[i];
-                switch (f) {
-                case 1: v -= a; break;
-                case 2: v -= b; break;
-                case 3: v -= (a + b) >> 1; break;
-                case 4: v -= paeth(a, b, c); break;
-                }
-                o[i] = (uint8_t)v;
-                sum += (uint32_t)((int8_t)o[i] < 0 ? -(int8_t)o[i] : (int8_t)o[i]);
-            }
+            uint32_t sum = filter_row(f, cand + (size_t)f * row, cur, prev, row, bpp);
             if (sum < best_sum) best_sum = sum, best = f;
         }
         uint8_t *dst = raw + (size_t)y * (row + 1);

@@ -325,7 +325,18 @@ static int find_match(const struct matcher *m, size_t pos, int best, int *dist)
         const uint8_t *p = data + cand;
         if (best >= MIN_MATCH && p[best] != cur[best]) continue;
         int len = 0;
+        while (len + 8 <= limit) {              /* eight bytes at a time (little endian) */
+            uint64_t a, b;
+            memcpy(&a, p + len, 8);
+            memcpy(&b, cur + len, 8);
+            if (a != b) {
+                len += __builtin_ctzll(a ^ b) >> 3;
+                goto compared;
+            }
+            len += 8;
+        }
         while (len < limit && p[len] == cur[len]) len++;
+    compared:
         if (len > best) {
             best = len;
             *dist = (int)(pos - cand);

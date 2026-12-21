@@ -111,38 +111,107 @@ static void box_columns(const uint32_t *src, int sstride, uint32_t *dst, int dst
 #undef ROW
 }
 
-void gfx_blur(gfx_surface *s, gfx_rect rect, int radius)
+/* Three box passes per axis over a block of pixels, in place. */
+static bool blur_block(uint32_t *base, int stride, int w, int h, float sigma)
 {
     int boxes[3];
-    if (!s || !s->pixels || radius <= 0) return;
-    rect = gfx_rect_intersect(rect, gfx_rect_make(0, 0, s->width, s->height));
-    if (gfx_rect_empty(rect)) return;
-    gfx_blur_boxes((float)radius * 0.5f, boxes);
-    if (boxes[2] <= 1) return;
-
-    int w = rect.w, h = rect.h;
-    uint32_t *base = s->pixels + (size_t)rect.y * (size_t)s->stride + rect.x;
+    gfx_blur_boxes(sigma, boxes);
+    if (boxes[2] <= 1) return true;
     uint32_t *tmp = malloc((size_t)w * (size_t)h * 4);
     uint32_t *sums = malloc((size_t)w * 16), *line = malloc((size_t)w * 4);
-    if (tmp && sums && line) {
-        if (s->opaque)
-            for (int y = 0; y < h; y++) {
-                uint32_t *p = base + (size_t)y * (size_t)s->stride;
-                gfx_row_copy_opaque(p, p, w);
-            }
+    bool ok = tmp && sums && line;
+    if (ok) {
         for (int y = 0; y < h; y++) {
-            uint32_t *p = base + (size_t)y * (size_t)s->stride, *t = tmp + (size_t)y * (size_t)w;
+            uint32_t *p = base + (size_t)y * (size_t)stride, *t = tmp + (size_t)y * (size_t)w;
             box_row(p, t, w, boxes[0] / 2, recip_of(boxes[0]));
             box_row(t, line, w, boxes[1] / 2, recip_of(boxes[1]));
             box_row(line, t, w, boxes[2] / 2, recip_of(boxes[2]));
         }
-        box_columns(tmp, w, base, s->stride, w, h, boxes[0] / 2, recip_of(boxes[0]), sums);
-        box_columns(base, s->stride, tmp, w, w, h, boxes[1] / 2, recip_of(boxes[1]), sums);
-        box_columns(tmp, w, base, s->stride, w, h, boxes[2] / 2, recip_of(boxes[2]), sums);
+        box_columns(tmp, w, base, stride, w, h, boxes[0] / 2, recip_of(boxes[0]), sums);
+        box_columns(base, stride, tmp, w, w, h, boxes[1] / 2, recip_of(boxes[1]), sums);
+        box_columns(tmp, w, base, stride, w, h, boxes[2] / 2, recip_of(boxes[2]), sums);
     }
     free(tmp);
     free(sums);
     free(line);
+    return ok;
+}
+
+/* Half size in both directions: the mean of each 2 x 2 block (the last
+ * column and row repeat when the size is odd). */
+static void halve(const uint32_t *src, int sstride, int w, int h, uint32_t *dst, int dw, int dh)
+{
+    for (int y = 0; y < dh; y++) {
+        const uint32_t *r0 = src + (size_t)(2 * y) * (size_t)sstride;
+        const uint32_t *r1 = 2 * y + 1 < h ? r0 + sstride : r0;
+        uint32_t *d = dst + (size_t)y * (size_t)dw;
+        int x = 0;
+#ifdef GFX_SSE2
+        const __m128i zero = _mm_setzero_si128(), two = _mm_set1_epi16(2);
+        for (; x + 2 <= dw && 2 * x + 4 <= w; x += 2) {
+            __m128i a = _mm_loadu_si128((const __m128i *)(r0 + 2 * x));
+            __m128i b = _mm_loadu_si128((const __m128i *)(r1 + 2 * x));
+            __m128i lo = _mm_add_epi16(_mm_unpacklo_epi8(a, zero), _mm_unpacklo_epi8(b, zero));
+            __m128i hi = _mm_add_epi16(_mm_unpackhi_epi8(a, zero), _mm_unpackhi_epi8(b, zero));
+            lo = _mm_add_epi16(lo, _mm_srli_si128(lo, 8));
+            hi = _mm_add_epi16(hi, _mm_srli_si128(hi, 8));
+            lo = _mm_srli_epi16(_mm_add_epi16(_mm_unpacklo_epi64(lo, hi), two), 2);
+            _mm_storel_epi64((__m128i *)(d + x), _mm_packus_epi16(lo, lo));
+        }
+#endif
+        for (; x < dw; x++) {
+            int x0 = 2 * x, x1 = x0 + 1 < w ? x0 + 1 : x0;
+            uint32_t p[4] = {r0[x0], r0[x1], r1[x0], r1[x1]}, out = 0;
+            for (int k = 0; k < 32; k += 8)
+                out |= (((p[0] >> k & 255) + (p[1] >> k & 255) + (p[2] >> k & 255) + (p[3] >> k & 255) + 2) >> 2) << k;
+            d[x] = out;
+        }
+    }
+}
+
+/* A wide blur removes all fine detail, so it is computed at a half or a
+ * quarter of the resolution and enlarged again: the cost falls by 4 or 16.
+ * The smoothing of shrinking and enlarging is taken off the blur itself. */
+void gfx_blur(gfx_surface *s, gfx_rect rect, int radius)
+{
+    if (!s || !s->pixels || radius <= 0) return;
+    rect = gfx_rect_intersect(rect, gfx_rect_make(0, 0, s->width, s->height));
+    if (gfx_rect_empty(rect)) return;
+    int w = rect.w, h = rect.h;
+    uint32_t *base = s->pixels + (size_t)rect.y * (size_t)s->stride + rect.x;
+    float sigma = GFX_MIN((float)radius * 0.5f, 2000.0f);
+    int shift = sigma >= 12 ? 2 : sigma >= 5 ? 1 : 0;
+    if (s->opaque)
+        for (int y = 0; y < h; y++) {
+            uint32_t *p = base + (size_t)y * (size_t)s->stride;
+            gfx_row_copy_opaque(p, p, w);
+        }
+    if (shift && w >= 16 && h >= 16) {
+        int k = 1 << shift, hw = (w + 1) / 2, hh = (h + 1) / 2;
+        int sw = shift == 2 ? (hw + 1) / 2 : hw, sh = shift == 2 ? (hh + 1) / 2 : hh;
+        uint32_t *half = malloc((size_t)hw * (size_t)hh * 4);
+        uint32_t *small = shift == 2 ? malloc((size_t)sw * (size_t)sh * 4) : half;
+        /* variance added by the box (k^2 - 1) / 12 and by the bilinear
+         * enlargement k^2 / 6, in full resolution pixels */
+        float extra = ((float)(k * k) - 1) / 12 + (float)(k * k) / 6;
+        float rest = gfx_sqrt(GFX_MAX(sigma * sigma - extra, 0.25f)) / (float)k;
+        if (half && small) {
+            halve(base, s->stride, w, h, half, hw, hh);
+            if (shift == 2) halve(half, hw, hw, hh, small, sw, sh);
+            if (blur_block(small, sw, sw, sh, rest)) {
+                gfx_surface from = gfx_surface_wrap(small, sw, sh, sw, false);
+                gfx_surface to = gfx_surface_wrap(base, w, h, s->stride, false);
+                gfx_scale(&to, gfx_rect_make(0, 0, sw * k, sh * k), &from, gfx_rect_make(0, 0, sw, sh));
+                if (small != half) free(small);
+                free(half);
+                return;
+            }
+        }
+        if (small != half) free(small);
+        free(half);
+        return;                 /* out of memory: leave the picture as it is */
+    }
+    blur_block(base, s->stride, w, h, sigma);
 }
 
 /* The same for one channel; used for shadow masks, which are small and cached. */

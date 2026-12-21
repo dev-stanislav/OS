@@ -414,6 +414,12 @@ TEST(draw_shapes)
     gfx_stroke_rrect(&c, gfx_rectf_make(10, 10, 40, 30), 8, 4, 0xffffffff);
     double outer = 44 * 34 - (4 - 3.14159265) * 100, inner = 36 * 26 - (4 - 3.14159265) * 36;
     CHECK_NEAR(test_alpha_area(s), outer - inner, 1.0);
+    /* thinner than a pixel: both borders of the ring share one pixel column */
+    gfx_clear(s, gfx_rect_make(0, 0, 64, 64), 0);
+    gfx_stroke_rrect(&c, gfx_rectf_make(8.5f, 8.5f, 39, 29), 0, 0.5f, 0xffffffff);
+    CHECK_EQ(alpha_at(&c, 8, 20), 128);
+    CHECK_EQ(alpha_at(&c, 20, 8), 128);
+    CHECK_NEAR(test_alpha_area(s), 0.5 * 2 * (39 + 29), 0.3);
     /* wider than the shape: solid */
     gfx_clear(s, gfx_rect_make(0, 0, 64, 64), 0);
     gfx_stroke_rrect(&c, gfx_rectf_make(20, 20, 10, 10), 0, 20, 0xffffffff);

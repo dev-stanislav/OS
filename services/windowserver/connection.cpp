@@ -157,8 +157,7 @@ void Server::send(Client* c, const void* msg, size_t size, int fd)
     if (c->out.size() - c->outHead >= kMaxOutMessages || c->outBytes + size > kMaxOutBytes) {
         if (fd >= 0) close(fd);
         if (!c->dead) {
-            base::logError("client %u (%s) does not read its events, disconnecting", c->id,
-                           c->appId.c_str());
+            info("client %u (%s) does not read its events, disconnecting", c->id, c->appId.c_str());
             dropClient(c);
         }
         return;
@@ -185,7 +184,7 @@ void Server::fail(Client* c, uint16_t request, int code, const char* text)
     m.request = request;
     m.code = (uint32_t)code;
     setField(m.text, sizeof(m.text), text);
-    base::logError("client %u (%s): request %u: %s", c->id, c->appId.c_str(), request, text);
+    info("client %u (%s) disconnected: request %u: %s", c->id, c->appId.c_str(), request, text);
     c->dead = true;                     // send() still lets the error through
     sendMsg(c, m, LUMA_ERROR, 0);
 }
