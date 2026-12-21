@@ -17,7 +17,7 @@ from PIL import Image
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "..", "assets", "dist", "Wallpapers")
 W, H, SS = 1920, 1200, 1.5
-QUALITY = 90
+QUALITY, LIMIT = 96, 390_000        # start here, go down until the file fits
 
 
 def color(text):
@@ -83,10 +83,14 @@ def finish(image, name, seed=1, grain=1.1):
     os.makedirs(os.path.join(OUT, "thumbnails"), exist_ok=True)
     path = os.path.join(OUT, name + ".jpg")
     picture = Image.fromarray(pixels)
-    picture.save(path, quality=QUALITY, subsampling=2, optimize=True)
+    # Low qualities quantise the chroma of dark gradients into visible steps.
+    for quality in range(QUALITY, 80, -1):
+        picture.save(path, quality=quality, subsampling=2, optimize=True)
+        if os.path.getsize(path) <= LIMIT:
+            break
     picture.resize((320, 200), Image.LANCZOS).save(
         os.path.join(OUT, "thumbnails", name + ".jpg"), quality=88, optimize=True)
-    print("%-18s %4d KB" % (name, os.path.getsize(path) // 1024))
+    print("%-18s quality %d, %4d KB" % (name, quality, os.path.getsize(path) // 1024))
 
 
 def glow(x, y, cx, cy, radius):
