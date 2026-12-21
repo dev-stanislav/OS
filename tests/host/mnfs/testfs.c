@@ -170,6 +170,8 @@ struct mount *t_mount(struct fs_type *type, struct disk *d, u32 flags, int *erro
 {
     struct mount *mnt = kzalloc(sizeof(*mnt));
     struct vnode *root = NULL;
+    *error = -ENOMEM;
+    if (!mnt) return NULL;
     mnt->type = type;
     mnt->bdev = &d->bd;
     mnt->flags = flags;
