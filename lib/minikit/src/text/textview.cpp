@@ -8,6 +8,7 @@
 #include <minikit/window.h>
 
 #include <cmath>
+#include <cstdio>
 #include <unordered_map>
 
 #include "../lists/scroller.h"
