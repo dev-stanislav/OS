@@ -26,7 +26,7 @@ struct __file {
     int owner, depth;
 };
 enum {
-    F_CANREAD = 1, F_CANWRITE = 2, F_WRITING = 4, F_EOF = 8, F_ERR = 16,
+    F_APPEND = 1 << 20, F_CANREAD = 1, F_CANWRITE = 2, F_WRITING = 4, F_EOF = 8, F_ERR = 16,
     F_LINE = 32, F_UNBUF = 64,
     F_DETECT = 128,                     /* line buffered if it is a terminal */
     F_OWNBUF = 256,                     /* allocate / free the buffer */
@@ -42,7 +42,7 @@ hidden int64_t __stdio_tell(FILE *f);
 hidden int __stdio_seek(FILE *f, int64_t off, int whence);
 hidden FILE *__stdio_new(unsigned flags, size_t extra);  /* cookie = extra bytes */
 hidden void __stdio_link(FILE *f);
-hidden int __stdio_mode(const char *mode, int *open_flags);  /* F_CAN* or 0 */
+hidden int __stdio_mode(const char *mode, int *open_flags);  /* F_CAN* | F_APPEND or 0 */
 hidden int __stdio_overflow(FILE *f, int c);
 
 /* Streams need no locking until a second thread exists. */
