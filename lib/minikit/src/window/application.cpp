@@ -525,7 +525,6 @@ void Application::Private::buildMenuBar()
         bar.push_back(MenuItem(tr("Help"), std::move(help)));
     }
     menuBar = std::move(bar);
-    menuDirty = false;
 }
 
 std::string serializeMenus(std::vector<MenuItem>& items, uint32_t firstId,
@@ -569,6 +568,7 @@ std::string serializeMenus(std::vector<MenuItem>& items, uint32_t firstId,
 void Application::Private::sendMenuBar(bool force)
 {
     buildMenuBar();
+    menuDirty = false;
     menus::refresh(menuBar);
     SentMenu next;
     next.firstId = sentMenu.firstId;
