@@ -226,6 +226,17 @@ bool cmd_read_password(const char *prompt, char *out, size_t size);
 /* Switches the process to the user (groups, gid, uid) and sets USER, HOME,
  * SHELL, PATH.  Root only. */
 bool cmd_become(const struct cmd_user *u, bool clean_environment);
+/* Makes a missing home directory: skel, Desktop, Documents, ... */
+bool cmd_create_home(const struct cmd_user *u, const char *home);
+
+/* --- mount options and fstab (mounts.c) --------------------------------------------------------- */
+/* Splits "ro,nosuid,size=1M" into MS_* flags and the rest; "defaults",
+ * "auto" and "noauto" mean nothing here. */
+void cmd_mount_options(const char *text, uint32_t *flags, struct cbuf *rest);
+struct cmd_fstab {
+    char source[128], target[128], fstype[32], options[128];
+};
+bool cmd_fstab_next(FILE *f, struct cmd_fstab *entry);
 
 #ifdef __cplusplus
 }
