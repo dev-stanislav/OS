@@ -31,6 +31,8 @@ link    /apps                    0777 0 0 /Applications
 link    /system                  0777 0 0 /System
 
 # perm applies to a file or to everything below a directory.
+perm    /System/Commands/su      4755 0 0
+perm    /System/Commands/passwd  4755 0 0
 perm    /System/Config/shadow    0600 0 0
 perm    /System/Config/keys      0644 0 0
 perm    /System/Library/Repository 0644 0 0

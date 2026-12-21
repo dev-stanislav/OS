@@ -81,7 +81,7 @@ def answer(vm, command, password, times):
     begin = start = len(vm.serial)
     vm.send_serial(command + "\n")
     for _ in range(times):
-        vm.wait_serial(r"(?i)password[^\n]*: ?$", 20, start)
+        vm.wait_serial(r"(?i)(password|repeat)[^\n]*: ?$", 20, start)
         start = len(vm.serial)
         vm.send_serial(password + "\n")
     vm.wait_serial(PROMPT, 30, start)
@@ -142,11 +142,14 @@ def test_users(context):
         shell(vm)
         assert vm.run("su user -c 'id -un; id -gn'") == "user\nusers"
         for command in ("cat /System/Config/shadow", "ls /Users/root", "echo x > /System/x",
-                        "kill -9 1", "rm /System/Commands/sh", "mount none /Volumes -t tmpfs",
+                        "kill -9 1", "rm -f /System/Commands/sh", "mount none /Volumes -t tmpfs",
                         "chown user /System/Config/passwd", "date -s '2001-01-01'"):
             output = vm.run("su user -c '%s'" % command.replace("'", "'\\''"))
             assert re.search(r"(?i)permission denied|not permitted|only root|must be root", output), \
                 "%s: %r" % (command, output)
+        # A set-uid program: an ordinary user changes to another account.
+        start = answer(vm, "su user -c 'su user -c whoami'", "user", 1)
+        assert "\nuser\n" in vm.serial[start:], vm.serial[start:]
         assert vm.run("su user -c 'cd; echo mine > note; cat note; ls -l note'").startswith("mine\n-rw-")
         vm.run("useradd -c 'Alice Example' alice", check=True)
         start = answer(vm, "passwd alice", "correct horse 7", 2)
