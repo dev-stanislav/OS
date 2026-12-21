@@ -330,15 +330,13 @@ bool Decoder::seek(int64_t frame)
     return true;
 }
 
-const std::vector<Decoder::FormatName>& Decoder::formats()
-{
-    static const std::vector<FormatName> list = {
-        {"WAV (PCM 8 to 32 bit, float, IMA ADPCM, A-law, u-law)", "wav"},
-        {"AIFF, AIFF-C (PCM, float, A-law, u-law)", "aif aiff aifc"},
-        {"MP3 (MPEG-1, 2, 2.5; Layer I, II, III)", "mp3 mp2 mp1"},
-        {"FLAC (native and Ogg)", "flac oga"},
-        {"Ogg Vorbis", "ogg oga"}};
-    return list;
-}
+// Not a local static: MiniOS builds without thread-safe initialisation of those.
+static const std::vector<Decoder::FormatName> formatList = {
+    {"WAV (PCM 8 to 32 bit, float, IMA ADPCM, A-law, u-law)", "wav"},
+    {"AIFF, AIFF-C (PCM, float, A-law, u-law)", "aif aiff aifc"},
+    {"MP3 (MPEG-1, 2, 2.5; Layer I, II, III)", "mp3 mp2 mp1"},
+    {"FLAC (native and Ogg)", "flac oga"},
+    {"Ogg Vorbis", "ogg oga"}};
+const std::vector<Decoder::FormatName>& Decoder::formats() { return formatList; }
 
 }  // namespace audio

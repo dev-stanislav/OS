@@ -112,10 +112,11 @@ bool masterMuted() { return base::Prefs("sound").getBool("muted", false); }
 bool setMasterVolume(int percent, bool store)
 {
     static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
-    static Connection connection;
     percent = std::clamp(percent, 0, 100);
     if (store) return base::Prefs("sound").set("volume", percent);
     pthread_mutex_lock(&mutex);
+    // Under the lock: MiniOS builds without thread-safe local statics.
+    static Connection connection;
     bool done = false;
     for (int tries = 0; tries < 2 && !done; tries++) {
         if (connection.fd() < 0 && !connection.open(nullptr)) break;
