@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <memory>
 #include <unordered_map>
 
 #include "internal.h"
@@ -25,6 +26,7 @@ struct Catalogue {
     // tr() hands out pointers for ever, so texts are never freed or changed;
     // loading another catalogue only makes newer ones win.
     std::unordered_map<std::string_view, const char*> texts;
+    std::vector<std::unique_ptr<char[]>> kept;  // all of them, also the replaced ones
     std::vector<std::string> files;             // of applications, for setLanguage()
 };
 Catalogue& catalogue()
@@ -34,11 +36,11 @@ Catalogue& catalogue()
 }
 [[maybe_unused]] Catalogue& createdBeforeMain = catalogue();
 
-const char* keep(const std::string& text)
+const char* keep(Catalogue& c, const std::string& text)
 {
-    char* copy = new char[text.size() + 1];
-    std::memcpy(copy, text.c_str(), text.size() + 1);
-    return copy;
+    c.kept.emplace_back(new char[text.size() + 1]);
+    std::memcpy(c.kept.back().get(), text.c_str(), text.size() + 1);
+    return c.kept.back().get();
 }
 
 // "English = Translation" with \n \t \\ \= \# and "\ " for a blank at the end.
@@ -89,8 +91,8 @@ void loadFile(Catalogue& c, const std::string& file)
     for (const std::string& line : split(text, '\n')) {
         if (!parseEntry(line, &key, &value)) continue;
         auto it = c.texts.find(key);
-        if (it != c.texts.end()) it->second = keep(value);
-        else c.texts.emplace(std::string_view(keep(key), key.size()), keep(value));
+        if (it != c.texts.end()) it->second = keep(c, value);
+        else c.texts.emplace(std::string_view(keep(c, key), key.size()), keep(c, value));
     }
 }
 
