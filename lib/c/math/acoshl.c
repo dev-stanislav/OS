@@ -12,6 +12,7 @@ long double acoshl(long double x)
 	union ldshape u = {x};
 	int e = u.i.se & 0x7fff;
 
+	if (x < 1) return (x - x) / 0.0L;
 	if (e < 0x3fff + 1)
 		/* |x| < 2, invalid if x < 1 or nan */
 		return log1pl(x-1 + sqrtl((x-1)*(x-1)+2*(x-1)));

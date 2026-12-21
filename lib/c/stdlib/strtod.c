@@ -13,8 +13,16 @@ static long double convert(const char *str, char **end, int prec)
     if (errno != ERANGE) errno = saved;
     return v;
 }
-float strtof(const char *restrict s, char **restrict end) { return (float)convert(s, end, 0); }
-double strtod(const char *restrict s, char **restrict end) { return (double)convert(s, end, 1); }
+/* The cast can overflow or vanish where the wider type did not. */
+#define NARROW(type, prec)                                                     \
+    {                                                                          \
+        long double v = convert(s, end, prec);                                 \
+        type r = (type)v;                                                      \
+        if (__builtin_isinf(r) ? !__builtin_isinf(v) : !r && v) errno = ERANGE; \
+        return r;                                                              \
+    }
+float strtof(const char *restrict s, char **restrict end) NARROW(float, 0)
+double strtod(const char *restrict s, char **restrict end) NARROW(double, 1)
 long double strtold(const char *restrict s, char **restrict end) { return convert(s, end, 2); }
 double atof(const char *s) { return strtod(s, 0); }
 
