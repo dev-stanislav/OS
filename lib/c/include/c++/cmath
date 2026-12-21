@@ -1,0 +1,138 @@
+#ifndef _CXX_CMATH
+#define _CXX_CMATH
+
+#include_next <math.h>
+#include <cstdlib>
+#include <type_traits>
+
+// These are macros in C.
+#undef fpclassify
+#undef isfinite
+#undef isinf
+#undef isnan
+#undef isnormal
+#undef signbit
+#undef isgreater
+#undef isgreaterequal
+#undef isless
+#undef islessequal
+#undef islessgreater
+#undef isunordered
+
+namespace std {
+
+using ::double_t;
+using ::float_t;
+
+namespace __cxx {
+template <class T> concept integer = is_integral_v<T>;
+template <class T> concept number = is_arithmetic_v<T>;
+// Integers count as double.
+template <class T> using real = conditional_t<is_integral_v<T>, double, T>;
+template <class T, class U> using real2 = decltype(real<T>() + real<U>());
+}
+
+#define _CXX_MATH1(name, result, fresult, lresult)                             \
+    using ::name;                                                              \
+    inline fresult name(float x) noexcept { return ::name##f(x); }             \
+    inline lresult name(long double x) noexcept { return ::name##l(x); }       \
+    template <__cxx::integer T> result name(T x) noexcept { return ::name(double(x)); }
+#define _CXX_MATH2(name)                                                       \
+    using ::name;                                                              \
+    inline float name(float x, float y) noexcept { return ::name##f(x, y); }   \
+    inline long double name(long double x, long double y) noexcept { return ::name##l(x, y); } \
+    template <__cxx::number T, __cxx::number U> requires(!is_same_v<T, U> || is_integral_v<T>) \
+    __cxx::real2<T, U> name(T x, U y) noexcept { using R = __cxx::real2<T, U>; return name(R(x), R(y)); }
+_CXX_MATH1(acos, double, float, long double)
+_CXX_MATH1(acosh, double, float, long double)
+_CXX_MATH1(asin, double, float, long double)
+_CXX_MATH1(asinh, double, float, long double)
+_CXX_MATH1(atan, double, float, long double)
+_CXX_MATH1(atanh, double, float, long double)
+_CXX_MATH1(cbrt, double, float, long double)
+_CXX_MATH1(ceil, double, float, long double)
+_CXX_MATH1(cos, double, float, long double)
+_CXX_MATH1(cosh, double, float, long double)
+_CXX_MATH1(erf, double, float, long double)
+_CXX_MATH1(erfc, double, float, long double)
+_CXX_MATH1(exp, double, float, long double)
+_CXX_MATH1(exp2, double, float, long double)
+_CXX_MATH1(expm1, double, float, long double)
+_CXX_MATH1(fabs, double, float, long double)
+_CXX_MATH1(floor, double, float, long double)
+_CXX_MATH1(lgamma, double, float, long double)
+_CXX_MATH1(log, double, float, long double)
+_CXX_MATH1(log10, double, float, long double)
+_CXX_MATH1(log1p, double, float, long double)
+_CXX_MATH1(log2, double, float, long double)
+_CXX_MATH1(logb, double, float, long double)
+_CXX_MATH1(nearbyint, double, float, long double)
+_CXX_MATH1(rint, double, float, long double)
+_CXX_MATH1(round, double, float, long double)
+_CXX_MATH1(sin, double, float, long double)
+_CXX_MATH1(sinh, double, float, long double)
+_CXX_MATH1(sqrt, double, float, long double)
+_CXX_MATH1(tan, double, float, long double)
+_CXX_MATH1(tanh, double, float, long double)
+_CXX_MATH1(tgamma, double, float, long double)
+_CXX_MATH1(trunc, double, float, long double)
+_CXX_MATH1(ilogb, int, int, int)
+_CXX_MATH1(llrint, long long, long long, long long)
+_CXX_MATH1(llround, long long, long long, long long)
+_CXX_MATH1(lrint, long, long, long)
+_CXX_MATH1(lround, long, long, long)
+_CXX_MATH2(atan2)
+_CXX_MATH2(copysign)
+_CXX_MATH2(fdim)
+_CXX_MATH2(fmax)
+_CXX_MATH2(fmin)
+_CXX_MATH2(fmod)
+_CXX_MATH2(hypot)
+_CXX_MATH2(nextafter)
+_CXX_MATH2(pow)
+_CXX_MATH2(remainder)
+#undef _CXX_MATH1
+#undef _CXX_MATH2
+
+using ::fma;
+inline float fma(float x, float y, float z) noexcept { return ::fmaf(x, y, z); }
+inline long double fma(long double x, long double y, long double z) noexcept { return ::fmal(x, y, z); }
+using ::frexp;
+inline float frexp(float x, int *e) noexcept { return ::frexpf(x, e); }
+inline long double frexp(long double x, int *e) noexcept { return ::frexpl(x, e); }
+using ::ldexp;
+inline float ldexp(float x, int e) noexcept { return ::ldexpf(x, e); }
+inline long double ldexp(long double x, int e) noexcept { return ::ldexpl(x, e); }
+using ::scalbn;
+inline float scalbn(float x, int e) noexcept { return ::scalbnf(x, e); }
+inline long double scalbn(long double x, int e) noexcept { return ::scalbnl(x, e); }
+using ::modf;
+inline float modf(float x, float *i) noexcept { return ::modff(x, i); }
+inline long double modf(long double x, long double *i) noexcept { return ::modfl(x, i); }
+using ::remquo;
+inline float remquo(float x, float y, int *q) noexcept { return ::remquof(x, y, q); }
+using ::nan;
+using ::nanf;
+using ::nanl;
+template <__cxx::number T> constexpr __cxx::real<T> lerp(T a, T b, T t) noexcept { return a + t * (b - a); }
+
+template <__cxx::number T> constexpr bool isnan(T x) noexcept { return __builtin_isnan(__cxx::real<T>(x)); }
+template <__cxx::number T> constexpr bool isinf(T x) noexcept { return __builtin_isinf(__cxx::real<T>(x)); }
+template <__cxx::number T> constexpr bool isfinite(T x) noexcept { return __builtin_isfinite(__cxx::real<T>(x)); }
+template <__cxx::number T> constexpr bool isnormal(T x) noexcept { return __builtin_isnormal(__cxx::real<T>(x)); }
+template <__cxx::number T> constexpr bool signbit(T x) noexcept { return __builtin_signbit(__cxx::real<T>(x)); }
+template <__cxx::number T> constexpr int fpclassify(T x) noexcept
+{ return __builtin_fpclassify(FP_NAN, FP_INFINITE, FP_NORMAL, FP_SUBNORMAL, FP_ZERO, __cxx::real<T>(x)); }
+#define _CXX_COMPARE_REAL(name)                                                \
+    template <__cxx::number T, __cxx::number U> constexpr bool name(T x, U y) noexcept \
+    { using R = __cxx::real2<T, U>; return __builtin_##name(R(x), R(y)); }
+_CXX_COMPARE_REAL(isgreater)
+_CXX_COMPARE_REAL(isgreaterequal)
+_CXX_COMPARE_REAL(isless)
+_CXX_COMPARE_REAL(islessequal)
+_CXX_COMPARE_REAL(islessgreater)
+_CXX_COMPARE_REAL(isunordered)
+#undef _CXX_COMPARE_REAL
+
+} // namespace std
+#endif

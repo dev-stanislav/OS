@@ -5,8 +5,9 @@ Inputs, later ones override earlier ones:
     rootfs/base.manifest   directories, symlinks, ownership and modes
     rootfs/files/**        static files, installed at the same path
     assets/dist/**         fonts, icons, wallpapers -> /System/Library/**
-    apps/<n>/app.json, apps/<n>/resources/**  -> /Applications/<n>.miniapp/**
-    <stage>/**             compiled programs (mode 0755)
+    apps/<n>/app.json, apps/<n>/*.lang, apps/<n>/resources/**
+                           -> /Applications/<n>.miniapp/**
+    <stage>/**             compiled programs (mode 0755) and other built files
 
 Manifest lines (tab separated; paths may contain spaces):
     dir   PATH  MODE  UID  GID
@@ -24,6 +25,13 @@ def walk(root):
         for name in sorted(files):
             source = os.path.join(directory, name)
             yield os.path.relpath(source, root).replace(os.sep, "/"), source
+
+
+def is_program(path):
+    """The build machine's file system may not know execute permission."""
+    with open(path, "rb") as file:
+        start = file.read(18)
+    return start[:2] == b"#!" or (start[:4] == b"\x7fELF" and start[16:17] in (b"\2", b"\3"))
 
 
 class Manifest:
@@ -102,11 +110,14 @@ def main():
         if os.path.exists(info):
             bundle = "/Applications/%s.miniapp/" % app
             manifest.add_file(bundle + "app.json", info)
+            for name in sorted(os.listdir("apps/%s" % app)):
+                if name.endswith(".lang"):
+                    manifest.add_file(bundle + name, "apps/%s/%s" % (app, name))
             for path, source in walk("apps/%s/resources" % app):
                 manifest.add_file(bundle + path, source)
     if os.path.isdir(args.stage):
         for path, source in walk(args.stage):
-            manifest.add_file("/" + path, source, 0o755)
+            manifest.add_file("/" + path, source, 0o755 if is_program(source) else 0o644)
 
     release = os.path.join(os.path.dirname(args.output), "system-release")
     with open(release, "w", newline="\n") as out:

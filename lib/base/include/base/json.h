@@ -2,6 +2,7 @@
 #pragma once
 
 #include <initializer_list>
+#include <cstdint>
 #include <map>
 #include <string>
 #include <string_view>
@@ -62,6 +63,7 @@ public:
     size_t size() const { return type_ == Object ? members_.size() : items_.size(); }
     void push(Json value);
     std::vector<std::string> strings() const;                   // of an array
+    void wipe();        // overwrites every text in it (passwords), then becomes null
 
 private:
     Type type_ = Null;

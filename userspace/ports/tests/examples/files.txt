@@ -1,0 +1,13 @@
+files:
+  inside       directory 0
+  link         link 0
+  one.txt      file 48
+  three.txt    file 1692
+one.txt, line 1
+one.txt, line 2
+one.txt, line 3
+position 41, rest: line 3
+ONE.txt
+link to one.txt
+missing.txt: No such file or directory
+removed

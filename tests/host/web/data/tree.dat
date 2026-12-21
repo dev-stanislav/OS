@@ -1,0 +1,2818 @@
+#data
+<!DOCTYPE html><title>Hello</title><p>Welcome to this example.</p>
+#document
+| <!DOCTYPE html>
+| <html>
+|   <head>
+|     <title>
+|       "Hello"
+|   <body>
+|     <p>
+|       "Welcome to this example."
+
+#data
+<!DOCTYPE html>
+<html lang="en">
+ <head>
+  <title>Sample page</title>
+ </head>
+ <body>
+  <h1>Sample page</h1>
+  <p>This is a <a href="demo.html">simple</a> sample.</p>
+  <!-- this is a comment -->
+ </body>
+</html>
+#document
+| <!DOCTYPE html>
+| <html>
+|   lang="en"
+|   <head>
+|     "
+  "
+|     <title>
+|       "Sample page"
+|     "
+ "
+|   "
+ "
+|   <body>
+|     "
+  "
+|     <h1>
+|       "Sample page"
+|     "
+  "
+|     <p>
+|       "This is a "
+|       <a>
+|         href="demo.html"
+|         "simple"
+|       " sample."
+|     "
+  "
+|     <!--  this is a comment  -->
+|     "
+ 
+"
+
+#data
+<p>1<b>2<i>3</b>4</i>5</p>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       "1"
+|       <b>
+|         "2"
+|         <i>
+|           "3"
+|       <i>
+|         "4"
+|       "5"
+
+#data
+<b>1<p>2</b>3</p>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <b>
+|       "1"
+|     <p>
+|       <b>
+|         "2"
+|       "3"
+
+#data
+<!DOCTYPE html><p><b class=x><b class=x><b><b class=x><b class=x><b>X<p>X<p><b><b class=x><b>X<p></b></b></b></b></b></b>X
+#document
+| <!DOCTYPE html>
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       <b>
+|         class="x"
+|         <b>
+|           class="x"
+|           <b>
+|             <b>
+|               class="x"
+|               <b>
+|                 class="x"
+|                 <b>
+|                   "X"
+|     <p>
+|       <b>
+|         class="x"
+|         <b>
+|           <b>
+|             class="x"
+|             <b>
+|               class="x"
+|               <b>
+|                 "X"
+|     <p>
+|       <b>
+|         class="x"
+|         <b>
+|           <b>
+|             class="x"
+|             <b>
+|               class="x"
+|               <b>
+|                 <b>
+|                   <b>
+|                     class="x"
+|                     <b>
+|                       "X"
+|     <p>
+|       "X"
+
+#data
+<table><b><tr><td>aaa</td></tr>bbb</table>ccc
+#document
+| <html>
+|   <head>
+|   <body>
+|     <b>
+|     <b>
+|       "bbb"
+|     <table>
+|       <tbody>
+|         <tr>
+|           <td>
+|             "aaa"
+|     <b>
+|       "ccc"
+
+#data
+<a href="a">a<table><a href="b">b</table>x
+#document
+| <html>
+|   <head>
+|   <body>
+|     <a>
+|       href="a"
+|       "a"
+|       <a>
+|         href="b"
+|         "b"
+|       <table>
+|     <a>
+|       href="b"
+|       "x"
+
+#data
+<!DOCTYPE html><html><head></head><body><table><tr><td>x</td></tr></table></body></html>
+#document
+| <!DOCTYPE html>
+| <html>
+|   <head>
+|   <body>
+|     <table>
+|       <tbody>
+|         <tr>
+|           <td>
+|             "x"
+
+#data
+<table><td>1<td>2<tr><td>3
+#document
+| <html>
+|   <head>
+|   <body>
+|     <table>
+|       <tbody>
+|         <tr>
+|           <td>
+|             "1"
+|           <td>
+|             "2"
+|         <tr>
+|           <td>
+|             "3"
+
+#data
+<table><caption>Title<tr><td>x
+#document
+| <html>
+|   <head>
+|   <body>
+|     <table>
+|       <caption>
+|         "Title"
+|       <tbody>
+|         <tr>
+|           <td>
+|             "x"
+
+#data
+<table><colgroup><col><col span=2><tbody><tr><td>a</table>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <table>
+|       <colgroup>
+|         <col>
+|         <col>
+|           span="2"
+|       <tbody>
+|         <tr>
+|           <td>
+|             "a"
+
+#data
+<table><col><tr><td>a</table>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <table>
+|       <colgroup>
+|         <col>
+|       <tbody>
+|         <tr>
+|           <td>
+|             "a"
+
+#data
+<table><thead><tr><th>H<tbody><tr><td>B<tfoot><tr><td>F</table>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <table>
+|       <thead>
+|         <tr>
+|           <th>
+|             "H"
+|       <tbody>
+|         <tr>
+|           <td>
+|             "B"
+|       <tfoot>
+|         <tr>
+|           <td>
+|             "F"
+
+#data
+<table>text<tr><td>cell</table>
+#document
+| <html>
+|   <head>
+|   <body>
+|     "text"
+|     <table>
+|       <tbody>
+|         <tr>
+|           <td>
+|             "cell"
+
+#data
+<table> <tr> <td> a </td> </tr> </table>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <table>
+|       " "
+|       <tbody>
+|         <tr>
+|           " "
+|           <td>
+|             " a "
+|           " "
+|         " "
+
+#data
+<table><tr><td><table><tr><td>inner</td></tr></table></td></tr></table>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <table>
+|       <tbody>
+|         <tr>
+|           <td>
+|             <table>
+|               <tbody>
+|                 <tr>
+|                   <td>
+|                     "inner"
+
+#data
+<table><div>foster</div><tr><td>x</td></tr></table>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       "foster"
+|     <table>
+|       <tbody>
+|         <tr>
+|           <td>
+|             "x"
+
+#data
+<table><tr><p>para<td>x</table>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       "para"
+|     <table>
+|       <tbody>
+|         <tr>
+|           <td>
+|             "x"
+
+#data
+<table><form><input type=hidden name=a><tr><td><input name=b></table>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <table>
+|       <form>
+|       <input>
+|         name="a"
+|         type="hidden"
+|       <tbody>
+|         <tr>
+|           <td>
+|             <input>
+|               name="b"
+
+#data
+<table><input type=text><tr><td>x</table>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <input>
+|       type="text"
+|     <table>
+|       <tbody>
+|         <tr>
+|           <td>
+|             "x"
+
+#data
+<table><tbody><tr><td>a</td></tr></tbody><tbody><tr><td>b</td></tr></tbody></table>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <table>
+|       <tbody>
+|         <tr>
+|           <td>
+|             "a"
+|       <tbody>
+|         <tr>
+|           <td>
+|             "b"
+
+#data
+<table><tr><td>a</td></tr></table></td></tr></table>after
+#document
+| <html>
+|   <head>
+|   <body>
+|     <table>
+|       <tbody>
+|         <tr>
+|           <td>
+|             "a"
+|     "after"
+
+#data
+<table><tr><td>a<table><tr><td>b</table>c</table>d
+#document
+| <html>
+|   <head>
+|   <body>
+|     <table>
+|       <tbody>
+|         <tr>
+|           <td>
+|             "a"
+|             <table>
+|               <tbody>
+|                 <tr>
+|                   <td>
+|                     "b"
+|             "c"
+|     "d"
+
+#data
+<table><caption>a<table><tr><td>b</table>c</caption><tr><td>d</table>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <table>
+|       <caption>
+|         "a"
+|         <table>
+|           <tbody>
+|             <tr>
+|               <td>
+|                 "b"
+|         "c"
+|       <tbody>
+|         <tr>
+|           <td>
+|             "d"
+
+#data
+<ul><li>one<li>two<ul><li>nested</ul><li>three</ul>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <ul>
+|       <li>
+|         "one"
+|       <li>
+|         "two"
+|         <ul>
+|           <li>
+|             "nested"
+|       <li>
+|         "three"
+
+#data
+<dl><dt>term<dd>def<dt>term2<dd>def2</dl>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <dl>
+|       <dt>
+|         "term"
+|       <dd>
+|         "def"
+|       <dt>
+|         "term2"
+|       <dd>
+|         "def2"
+
+#data
+<p>one<p>two<div>three</div><p>four
+#document
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       "one"
+|     <p>
+|       "two"
+|     <div>
+|       "three"
+|     <p>
+|       "four"
+
+#data
+<p>para<h1>heading</h1>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       "para"
+|     <h1>
+|       "heading"
+
+#data
+<h1>one<h2>two</h1>three
+#document
+| <html>
+|   <head>
+|   <body>
+|     <h1>
+|       "one"
+|     <h2>
+|       "two"
+|     "three"
+
+#data
+<p>a<ul><li>b</ul>c
+#document
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       "a"
+|     <ul>
+|       <li>
+|         "b"
+|     "c"
+
+#data
+<p><table><tr><td>x</table>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       <table>
+|         <tbody>
+|           <tr>
+|             <td>
+|               "x"
+
+#data
+<!DOCTYPE html><p><table><tr><td>x</table>
+#document
+| <!DOCTYPE html>
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|     <table>
+|       <tbody>
+|         <tr>
+|           <td>
+|             "x"
+
+#data
+<div><span>a</div>b
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       <span>
+|         "a"
+|     "b"
+
+#data
+<div><p>a</div>b</p>c
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       <p>
+|         "a"
+|     "b"
+|     <p>
+|     "c"
+
+#data
+</p>
+#document
+| <html>
+|   <head>
+|   <body>
+
+#data
+<br></br></p>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <br>
+|     <br>
+|     <p>
+
+#data
+<p>a</span>b</p>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       "ab"
+
+#data
+<b><i>bi</b>i</i>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <b>
+|       <i>
+|         "bi"
+|     <i>
+|       "i"
+
+#data
+<i><b>one<div>two</i>three</b>four</div>five
+#document
+| <html>
+|   <head>
+|   <body>
+|     <i>
+|       <b>
+|         "one"
+|     <b>
+|     <div>
+|       <b>
+|         <i>
+|           "two"
+|         "three"
+|       "four"
+|     "five"
+
+#data
+<a>1<a>2</a>3</a>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <a>
+|       "1"
+|     <a>
+|       "2"
+|     "3"
+
+#data
+<a><div><a>x</a></div></a>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <a>
+|     <div>
+|       <a>
+|       <a>
+|         "x"
+
+#data
+<a href=1><p>a<a href=2>b</p>c
+#document
+| <html>
+|   <head>
+|   <body>
+|     <a>
+|       href="1"
+|     <p>
+|       <a>
+|         href="1"
+|         "a"
+|       <a>
+|         href="2"
+|         "b"
+|     <a>
+|       href="2"
+|       "c"
+
+#data
+<nobr>a<nobr>b</nobr>c</nobr>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <nobr>
+|       "a"
+|     <nobr>
+|       "b"
+|     "c"
+
+#data
+<b><table><tr><td>x</td></tr></table>y</b>z
+#document
+| <html>
+|   <head>
+|   <body>
+|     <b>
+|       <table>
+|         <tbody>
+|           <tr>
+|             <td>
+|               "x"
+|       "y"
+|     "z"
+
+#data
+<b>bold<p>para</p>still</b>not
+#document
+| <html>
+|   <head>
+|   <body>
+|     <b>
+|       "bold"
+|       <p>
+|         "para"
+|       "still"
+|     "not"
+
+#data
+<font color=red><p>a</font>b</p>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <font>
+|       color="red"
+|     <p>
+|       <font>
+|         color="red"
+|         "a"
+|       "b"
+
+#data
+<em><strong><p>x</em>y</strong>z
+#document
+| <html>
+|   <head>
+|   <body>
+|     <em>
+|       <strong>
+|     <strong>
+|     <p>
+|       <strong>
+|         <em>
+|           "x"
+|         "y"
+|       "z"
+
+#data
+<s><p>1</s>2<p>3
+#document
+| <html>
+|   <head>
+|   <body>
+|     <s>
+|     <p>
+|       <s>
+|         "1"
+|       "2"
+|     <p>
+|       "3"
+
+#data
+<b><b><b><b>x</b></b></b></b>y
+#document
+| <html>
+|   <head>
+|   <body>
+|     <b>
+|       <b>
+|         <b>
+|           <b>
+|             "x"
+|     "y"
+
+#data
+<b><p></b><i>x
+#document
+| <html>
+|   <head>
+|   <body>
+|     <b>
+|     <p>
+|       <b>
+|       <i>
+|         "x"
+
+#data
+<small><big><p>a</small>b</big>c
+#document
+| <html>
+|   <head>
+|   <body>
+|     <small>
+|       <big>
+|     <big>
+|     <p>
+|       <big>
+|         <small>
+|           "a"
+|         "b"
+|       "c"
+
+#data
+<u><div><div>a</u>b</div>c</div>d
+#document
+| <html>
+|   <head>
+|   <body>
+|     <u>
+|     <div>
+|       <u>
+|       <div>
+|         <u>
+|           "a"
+|         "b"
+|       "c"
+|     "d"
+
+#data
+<code><pre>x</code>y</pre>z
+#document
+| <html>
+|   <head>
+|   <body>
+|     <code>
+|     <pre>
+|       <code>
+|         "x"
+|       "y"
+|     "z"
+
+#data
+<b id=a><i id=b><p>x</b>y</i>z
+#document
+| <html>
+|   <head>
+|   <body>
+|     <b>
+|       id="a"
+|       <i>
+|         id="b"
+|     <i>
+|       id="b"
+|     <p>
+|       <i>
+|         id="b"
+|         <b>
+|           id="a"
+|           "x"
+|         "y"
+|       "z"
+
+#data
+<tt><div>1<tt>2</tt>3</div>4</tt>5
+#document
+| <html>
+|   <head>
+|   <body>
+|     <tt>
+|       <div>
+|         "1"
+|         <tt>
+|           "2"
+|         "3"
+|       "4"
+|     "5"
+
+#data
+<strike><h1>a</strike>b</h1>c
+#document
+| <html>
+|   <head>
+|   <body>
+|     <strike>
+|     <h1>
+|       <strike>
+|         "a"
+|       "b"
+|     "c"
+
+#data
+<button>a<button>b</button>c
+#document
+| <html>
+|   <head>
+|   <body>
+|     <button>
+|       "a"
+|     <button>
+|       "b"
+|     "c"
+
+#data
+<p><button><p>inner</button>after
+#document
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       <button>
+|         <p>
+|           "inner"
+|       "after"
+
+#data
+<form><form><input></form></form><input>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <form>
+|       <input>
+|     <input>
+
+#data
+<form><div></form><input></div>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <form>
+|       <div>
+|         <input>
+
+#data
+<select><option>a<option>b<optgroup label=g><option>c</select>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <select>
+|       <option>
+|         "a"
+|       <option>
+|         "b"
+|       <optgroup>
+|         label="g"
+|         <option>
+|           "c"
+
+#data
+<select><option>a</option><div>b</div><input></select>x
+#document
+| <html>
+|   <head>
+|   <body>
+|     <select>
+|       <option>
+|         "a"
+|       <div>
+|         "b"
+|     <input>
+|     "x"
+
+#data
+<select><optgroup><option>a</optgroup><option>b</select>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <select>
+|       <optgroup>
+|         <option>
+|           "a"
+|       <option>
+|         "b"
+
+#data
+<select>a<b>c</b></select>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <select>
+|       "a"
+|       <b>
+|         "c"
+
+#data
+<table><tr><td><select><option>a<td>b</table>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <table>
+|       <tbody>
+|         <tr>
+|           <td>
+|             <select>
+|               <option>
+|                 "a"
+|           <td>
+|             "b"
+
+#data
+<option>a<option>b
+#document
+| <html>
+|   <head>
+|   <body>
+|     <option>
+|       "a"
+|     <option>
+|       "b"
+
+#data
+<textarea>
+first line
+<b>not bold</b> &amp; &lt;</textarea>after
+#document
+| <html>
+|   <head>
+|   <body>
+|     <textarea>
+|       "first line
+<b>not bold</b> & <"
+|     "after"
+
+#data
+<pre>
+line1
+line2</pre>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <pre>
+|       "line1
+line2"
+
+#data
+<pre>
+
+two newlines</pre>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <pre>
+|       "
+two newlines"
+
+#data
+<listing>
+x</listing>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <listing>
+|       "x"
+
+#data
+<title>a &amp; b <b>c</b></title>x
+#document
+| <html>
+|   <head>
+|     <title>
+|       "a & b <b>c</b>"
+|   <body>
+|     "x"
+
+#data
+<style>p > b { color: red } </st</style><p>x
+#document
+| <html>
+|   <head>
+|     <style>
+|       "p > b { color: red } </st"
+|   <body>
+|     <p>
+|       "x"
+
+#data
+<script>if (a < b && c) { document.write("</p>"); }</script>x
+#document
+| <html>
+|   <head>
+|     <script>
+|       "if (a < b && c) { document.write("</p>"); }"
+|   <body>
+|     "x"
+
+#data
+<script><!-- alert("</script>"); --></script>x
+#document
+| <html>
+|   <head>
+|     <script>
+|       "<!-- alert(""
+|   <body>
+|     ""); -->x"
+
+#data
+<script><!-- <script> alert("</script>"); --></script>after
+#document
+| <html>
+|   <head>
+|     <script>
+|       "<!-- <script> alert("</script>"); -->"
+|   <body>
+|     "after"
+
+#data
+<script><!--<script></script></script>x
+#document
+| <html>
+|   <head>
+|     <script>
+|       "<!--<script></script>"
+|   <body>
+|     "x"
+
+#data
+<script><!--</script>-->x
+#document
+| <html>
+|   <head>
+|     <script>
+|       "<!--"
+|   <body>
+|     "-->x"
+
+#data
+<script>a</SCRIPT >b
+#document
+| <html>
+|   <head>
+|     <script>
+|       "a"
+|   <body>
+|     "b"
+
+#data
+<script>a</scriptx>b</script>c
+#document
+| <html>
+|   <head>
+|     <script>
+|       "a</scriptx>b"
+|   <body>
+|     "c"
+
+#data
+<xmp><b>raw</b> &amp;</xmp><b>bold</b>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <xmp>
+|       "<b>raw</b> &amp;"
+|     <b>
+|       "bold"
+
+#data
+<iframe><b>raw</b></iframe>x
+#document
+| <html>
+|   <head>
+|   <body>
+|     <iframe>
+|       "<b>raw</b>"
+|     "x"
+
+#data
+<noembed><b>raw</b></noembed>x
+#document
+| <html>
+|   <head>
+|   <body>
+|     <noembed>
+|       "<b>raw</b>"
+|     "x"
+
+#data
+<noframes><b>raw</b></noframes>x
+#document
+| <html>
+|   <head>
+|     <noframes>
+|       "<b>raw</b>"
+|   <body>
+|     "x"
+
+#data
+<plaintext><b>all</b> the </plaintext> rest
+#document
+| <html>
+|   <head>
+|   <body>
+|     <plaintext>
+|       "<b>all</b> the </plaintext> rest"
+
+#data
+<noscript><p>Enable <b>scripts</b></p></noscript>x
+#document
+| <html>
+|   <head>
+|     <noscript>
+|   <body>
+|     <p>
+|       "Enable "
+|       <b>
+|         "scripts"
+|     "x"
+
+#data
+<head><noscript><link rel=stylesheet href=a.css><style>p{}</style></noscript><title>t</title></head>
+#document
+| <html>
+|   <head>
+|     <noscript>
+|       <link>
+|         href="a.css"
+|         rel="stylesheet"
+|       <style>
+|         "p{}"
+|     <title>
+|       "t"
+|   <body>
+
+#data
+<head><noscript><p>breaks out</noscript>
+#document
+| <html>
+|   <head>
+|     <noscript>
+|   <body>
+|     <p>
+|       "breaks out"
+
+#data
+<head><noscript><!-- c --><meta name=a></noscript></head>
+#document
+| <html>
+|   <head>
+|     <noscript>
+|       <!--  c  -->
+|       <meta>
+|         name="a"
+|   <body>
+
+#data
+<!-- before --><!DOCTYPE html><!-- after --><html><!-- in html --><head><!-- in head --></head><!-- after head --><body></body><!-- after body --></html><!-- end -->
+#document
+| <!--  before  -->
+| <!DOCTYPE html>
+| <!--  after  -->
+| <html>
+|   <!--  in html  -->
+|   <head>
+|     <!--  in head  -->
+|   <!--  after head  -->
+|   <body>
+|   <!--  after body  -->
+| <!--  end  -->
+
+#data
+<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd"><p>x
+#document
+| <!DOCTYPE html "-//W3C//DTD HTML 4.01//EN" "http://www.w3.org/TR/html4/strict.dtd">
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       "x"
+
+#data
+<!DOCTYPE html SYSTEM "about:legacy-compat"><p>x
+#document
+| <!DOCTYPE html "" "about:legacy-compat">
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       "x"
+
+#data
+<!doctype HTML><p>x
+#document
+| <!DOCTYPE html>
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       "x"
+
+#data
+<!DOCTYPE><p>x
+#document
+| <!DOCTYPE >
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       "x"
+
+#data
+<!DOCTYPE potato taco "ddd><p>x
+#document
+| <!DOCTYPE potato>
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       "x"
+
+#data
+<!-->x
+#document
+| <!--  -->
+| <html>
+|   <head>
+|   <body>
+|     "x"
+
+#data
+<!--->x
+#document
+| <!--  -->
+| <html>
+|   <head>
+|   <body>
+|     "x"
+
+#data
+<!-- a -- b --!>x<!---->y<!--z
+#document
+| <!--  a -- b  -->
+| <html>
+|   <head>
+|   <body>
+|     "x"
+|     <!--  -->
+|     "y"
+|     <!-- z -->
+
+#data
+<!x></ x>y
+#document
+| <!-- x -->
+| <!--  x -->
+| <html>
+|   <head>
+|   <body>
+|     "y"
+
+#data
+</>a< b<3 <=
+#document
+| <html>
+|   <head>
+|   <body>
+|     "a< b<3 <="
+
+#data
+a<
+#document
+| <html>
+|   <head>
+|   <body>
+|     "a<"
+
+#data
+a</
+#document
+| <html>
+|   <head>
+|   <body>
+|     "a</"
+
+#data
+<div
+#document
+| <html>
+|   <head>
+|   <body>
+
+#data
+<div class="a
+#document
+| <html>
+|   <head>
+|   <body>
+
+#data
+<p title=a&amp;b title2="c&lt;d" t3='e&#65;&#x42;' t4=&copy t5="&copy=" t6="&copyx" t7="&notit;">x
+#document
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       t3="eAB"
+|       t4="©"
+|       t5="&copy="
+|       t6="&copyx"
+|       t7="&notit;"
+|       title="a&b"
+|       title2="c<d"
+|       "x"
+
+#data
+&amp; &lt; &gt; &quot; &apos; &nbsp;| &copy &copy; &notit; &notin; &ampx &#x41;&#66;&#0;&#x80;&#xD800;&#x110000; &unknown; & &# &#x &#xZ; &NotEqualTilde; &hellip;&mdash;&euro;
+#document
+| <html>
+|   <head>
+|   <body>
+|     "& < > " '  | © © ¬it; ∉ &x AB�€�� &unknown; & &# &#x &#xZ; ≂̸ …—€"
+
+#data
+I'm &notit; I tell you &notin; &not; &no
+#document
+| <html>
+|   <head>
+|   <body>
+|     "I'm ¬it; I tell you ∉ ¬ &no"
+
+#data
+<a href="?a=1&b=2&copy=3&amp;c=4&lt=5">x</a>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <a>
+|       href="?a=1&b=2&copy=3&c=4&lt=5"
+|       "x"
+
+#data
+<div a b=c d="e" f='g' A=dup a=dup2 / h>x</div>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       a=""
+|       b="c"
+|       d="e"
+|       f="g"
+|       h=""
+|       "x"
+
+#data
+<div =a=b ==c>x
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       =="c"
+|       =a="b"
+|       "x"
+
+#data
+<div a = b c="d"e="f">x
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       a="b"
+|       c="d"
+|       e="f"
+|       "x"
+
+#data
+<DIV CLASS=Up ID=Id>x</DiV>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       class="Up"
+|       id="Id"
+|       "x"
+
+#data
+<img src=a><br><hr><input><wbr>x
+#document
+| <html>
+|   <head>
+|   <body>
+|     <img>
+|       src="a"
+|     <br>
+|     <hr>
+|     <input>
+|     <wbr>
+|     "x"
+
+#data
+<img src=a/>x<br/>y<div/>z
+#document
+| <html>
+|   <head>
+|   <body>
+|     <img>
+|       src="a/"
+|     "x"
+|     <br>
+|     "y"
+|     <div>
+|       "z"
+
+#data
+<image src=x>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <img>
+|       src="x"
+
+#data
+<p>a<br>b</br>c
+#document
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       "a"
+|       <br>
+|       "b"
+|       <br>
+|       "c"
+
+#data
+<svg><circle r=1 /><g><path d="M0 0"/></g></svg>x
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg circle>
+|         r="1"
+|       <svg g>
+|         <svg path>
+|           d="M0 0"
+|     "x"
+
+#data
+<svg viewbox="0 0 1 1"><lineargradient gradientunits=a><stop/></lineargradient><foreignobject><p>html</p></foreignobject></svg>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       viewBox="0 0 1 1"
+|       <svg linearGradient>
+|         gradientUnits="a"
+|         <svg stop>
+|       <svg foreignObject>
+|         <p>
+|           "html"
+
+#data
+<svg><p>breaks out</p></svg>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|     <p>
+|       "breaks out"
+
+#data
+<svg><title>t<b>x</b></title><desc><p>d</desc></svg>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg title>
+|         "t"
+|         <b>
+|           "x"
+|       <svg desc>
+|         <p>
+|           "d"
+
+#data
+<svg><![CDATA[x<y>z]]></svg><![CDATA[a]]>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       "x<y>z"
+|     <!-- [CDATA[a]] -->
+
+#data
+<svg><b>x</b><font color=red>y</font></svg>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|     <b>
+|       "x"
+|     <font>
+|       color="red"
+|       "y"
+
+#data
+<svg><font>stay</font></svg>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg font>
+|         "stay"
+
+#data
+<svg><a><text>x</text></a></svg><a>y</a>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|       <svg a>
+|         <svg text>
+|           "x"
+|     <a>
+|       "y"
+
+#data
+<math><mi>x</mi><mo>+</mo><mn>1</mn></math>y
+#document
+| <html>
+|   <head>
+|   <body>
+|     <math math>
+|       <math mi>
+|         "x"
+|       <math mo>
+|         "+"
+|       <math mn>
+|         "1"
+|     "y"
+
+#data
+<math><mi><b>x</b></mi><mtext><p>y</mtext></math>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <math math>
+|       <math mi>
+|         <b>
+|           "x"
+|       <math mtext>
+|         <p>
+|           "y"
+
+#data
+<math><annotation-xml encoding="text/html"><p>x</annotation-xml><annotation-xml><p>y</math>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <math math>
+|       <math annotation-xml>
+|         encoding="text/html"
+|         <p>
+|           "x"
+|           <annotation-xml>
+|         <p>
+|           "y"
+
+#data
+<math><annotation-xml><svg><circle/></svg></annotation-xml></math>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <math math>
+|       <math annotation-xml>
+|         <svg svg>
+|           <svg circle>
+
+#data
+<div><svg><rect/></div>x
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       <svg svg>
+|         <svg rect>
+|     "x"
+
+#data
+<svg></p>x
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|     <p>
+|     "x"
+
+#data
+<svg></br>x
+#document
+| <html>
+|   <head>
+|   <body>
+|     <svg svg>
+|     <br>
+|     "x"
+
+#data
+<html a=1><head><body b=2><html c=3><body d=4>x
+#document
+| <html>
+|   a="1"
+|   c="3"
+|   <head>
+|   <body>
+|     b="2"
+|     d="4"
+|     "x"
+
+#data
+<head><title>t</title></head><link rel=a><meta name=b><style>c</style><body>x
+#document
+| <html>
+|   <head>
+|     <title>
+|       "t"
+|     <link>
+|       rel="a"
+|     <meta>
+|       name="b"
+|     <style>
+|       "c"
+|   <body>
+|     "x"
+
+#data
+<head></head><base href=x><script>s</script><p>x
+#document
+| <html>
+|   <head>
+|     <base>
+|       href="x"
+|     <script>
+|       "s"
+|   <body>
+|     <p>
+|       "x"
+
+#data
+  <html>  <head>  </head>  <body>  </body>  </html>  
+#document
+| <html>
+|   <head>
+|     "  "
+|   "  "
+|   <body>
+|     "      "
+
+#data
+<body>a</body>b
+#document
+| <html>
+|   <head>
+|   <body>
+|     "ab"
+
+#data
+<body>a</body> <!-- c -->b
+#document
+| <html>
+|   <head>
+|   <body>
+|     "a b"
+|   <!--  c  -->
+
+#data
+<body>a</html> b</html><!-- c -->
+#document
+| <html>
+|   <head>
+|   <body>
+|     "a b"
+| <!--  c  -->
+
+#data
+<frameset cols="50%,50%"><frame src=a><frame src=b><noframes><p>No frames</noframes></frameset>
+#document
+| <html>
+|   <head>
+|   <frameset>
+|     cols="50%,50%"
+|     <frame>
+|       src="a"
+|     <frame>
+|       src="b"
+|     <noframes>
+|       "<p>No frames"
+
+#data
+<html><frameset><frame></frameset></html> <noframes>x</noframes>
+#document
+| <html>
+|   <head>
+|   <frameset>
+|     <frame>
+|   " "
+|   <noframes>
+|     "x"
+
+#data
+<p> </p><frameset><frame></frameset>
+#document
+| <html>
+|   <head>
+|   <frameset>
+|     <frame>
+
+#data
+<p>x</p><frameset><frame></frameset>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       "x"
+
+#data
+<ruby>a<rb>b<rt>c<rp>(<rtc>d</ruby>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <ruby>
+|       "a"
+|       <rb>
+|         "b"
+|       <rt>
+|         "c"
+|       <rp>
+|         "("
+|       <rtc>
+|         "d"
+
+#data
+<object><param name=a><p>fallback</object>x
+#document
+| <html>
+|   <head>
+|   <body>
+|     <object>
+|       <param>
+|         name="a"
+|       <p>
+|         "fallback"
+|     "x"
+
+#data
+<b><object><i>x</object>y</b>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <b>
+|       <object>
+|         <i>
+|           "x"
+|       "y"
+
+#data
+<marquee><b>x</marquee>y
+#document
+| <html>
+|   <head>
+|   <body>
+|     <marquee>
+|       <b>
+|         "x"
+|     "y"
+
+#data
+<details><summary>s</summary><p>content</details>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <details>
+|       <summary>
+|         "s"
+|       <p>
+|         "content"
+
+#data
+<dialog open><p>x</dialog>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <dialog>
+|       open=""
+|       <p>
+|         "x"
+
+#data
+<main><article><header><h1>t</h1></header><section><p>x<footer>f</footer></section></article><aside>a</aside></main>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <main>
+|       <article>
+|         <header>
+|           <h1>
+|             "t"
+|         <section>
+|           <p>
+|             "x"
+|           <footer>
+|             "f"
+|       <aside>
+|         "a"
+
+#data
+<figure><img src=a><figcaption>cap</figcaption></figure>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <figure>
+|       <img>
+|         src="a"
+|       <figcaption>
+|         "cap"
+
+#data
+<address>a<p>b</address>c
+#document
+| <html>
+|   <head>
+|   <body>
+|     <address>
+|       "a"
+|       <p>
+|         "b"
+|     "c"
+
+#data
+<blockquote><p>q</blockquote>after
+#document
+| <html>
+|   <head>
+|   <body>
+|     <blockquote>
+|       <p>
+|         "q"
+|     "after"
+
+#data
+<center><font size=4>x</center>y
+#document
+| <html>
+|   <head>
+|   <body>
+|     <center>
+|       <font>
+|         size="4"
+|         "x"
+|     <font>
+|       size="4"
+|       "y"
+
+#data
+<li>a<div><li>b</div><li>c
+#document
+| <html>
+|   <head>
+|   <body>
+|     <li>
+|       "a"
+|       <div>
+|     <li>
+|       "b"
+|     <li>
+|       "c"
+
+#data
+<dd>a<dt>b<dd>c<address><dd>d
+#document
+| <html>
+|   <head>
+|   <body>
+|     <dd>
+|       "a"
+|     <dt>
+|       "b"
+|     <dd>
+|       "c"
+|       <address>
+|     <dd>
+|       "d"
+
+#data
+<ul><li><p>a<li>b</ul>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <ul>
+|       <li>
+|         <p>
+|           "a"
+|       <li>
+|         "b"
+
+#data
+<menu><li>a</menu><dir><li>b</dir>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <menu>
+|       <li>
+|         "a"
+|     <dir>
+|       <li>
+|         "b"
+
+#data
+<hgroup><h1>a</h1><h2>b</h2></hgroup>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <hgroup>
+|       <h1>
+|         "a"
+|       <h2>
+|         "b"
+
+#data
+<p>a<hr>b<pre>c</pre><p>d<listing>e</listing>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       "a"
+|     <hr>
+|     "b"
+|     <pre>
+|       "c"
+|     <p>
+|       "d"
+|     <listing>
+|       "e"
+
+#data
+<p>a<form>b<p>c</form>d
+#document
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       "a"
+|     <form>
+|       "b"
+|       <p>
+|         "c"
+|     "d"
+
+#data
+<h1><h2><h3>x</h3></h2></h1>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <h1>
+|     <h2>
+|     <h3>
+|       "x"
+
+#data
+<h1>a</h3>b
+#document
+| <html>
+|   <head>
+|   <body>
+|     <h1>
+|       "a"
+|     "b"
+
+#data
+<span><h1>a</span>b</h1>c
+#document
+| <html>
+|   <head>
+|   <body>
+|     <span>
+|       <h1>
+|         "ab"
+|       "c"
+
+#data
+<label for=a>x<input id=a><textarea>t</textarea><select><option>o</select></label>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <label>
+|       for="a"
+|       "x"
+|       <input>
+|         id="a"
+|       <textarea>
+|         "t"
+|       <select>
+|         <option>
+|           "o"
+
+#data
+<fieldset><legend>l</legend><input></fieldset>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <fieldset>
+|       <legend>
+|         "l"
+|       <input>
+
+#data
+<meter value=1></meter><progress value=1 max=2></progress><output>o</output>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <meter>
+|       value="1"
+|     <progress>
+|       max="2"
+|       value="1"
+|     <output>
+|       "o"
+
+#data
+<unknown-element attr=1>x<another>y</unknown-element>z
+#document
+| <html>
+|   <head>
+|   <body>
+|     <unknown-element>
+|       attr="1"
+|       "x"
+|       <another>
+|         "y"
+|     "z"
+
+#data
+<custom><p>a</custom>b
+#document
+| <html>
+|   <head>
+|   <body>
+|     <custom>
+|       <p>
+|         "ab"
+
+#data
+<x:y a:b="c">z</x:y>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <x:y>
+|       a:b="c"
+|       "z"
+
+#data
+<table><tr><td>a</tr><tr><td>b</tbody><tr><td>c</table>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <table>
+|       <tbody>
+|         <tr>
+|           <td>
+|             "a"
+|         <tr>
+|           <td>
+|             "b"
+|       <tbody>
+|         <tr>
+|           <td>
+|             "c"
+
+#data
+<table><tr><th>a<td>b</th>c</td>d</table>
+#document
+| <html>
+|   <head>
+|   <body>
+|     "d"
+|     <table>
+|       <tbody>
+|         <tr>
+|           <th>
+|             "a"
+|           <td>
+|             "bc"
+
+#data
+<table><td>a</td><caption>cap</caption><tr><td>b</table>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <table>
+|       <tbody>
+|         <tr>
+|           <td>
+|             "a"
+|       <caption>
+|         "cap"
+|       <tbody>
+|         <tr>
+|           <td>
+|             "b"
+
+#data
+<table></html><tr></body><td>a</table>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <table>
+|       <tbody>
+|         <tr>
+|           <td>
+|             "a"
+
+#data
+<table><tr><td><b>a<td>b</table>c
+#document
+| <html>
+|   <head>
+|   <body>
+|     <table>
+|       <tbody>
+|         <tr>
+|           <td>
+|             <b>
+|               "a"
+|           <td>
+|             "b"
+|     "c"
+
+#data
+<table><b><i><tr><td>a</table>b
+#document
+| <html>
+|   <head>
+|   <body>
+|     <b>
+|       <i>
+|     <table>
+|       <tbody>
+|         <tr>
+|           <td>
+|             "a"
+|     <b>
+|       <i>
+|         "b"
+
+#data
+<table><a href=1>x<tr><td><a href=2>y</table>z
+#document
+| <html>
+|   <head>
+|   <body>
+|     <a>
+|       href="1"
+|       "x"
+|     <table>
+|       <tbody>
+|         <tr>
+|           <td>
+|             <a>
+|               href="2"
+|               "y"
+|     <a>
+|       href="1"
+|       "z"
+
+#data
+<table><tr><td>a</td>text<td>b</td></tr></table>
+#document
+| <html>
+|   <head>
+|   <body>
+|     "text"
+|     <table>
+|       <tbody>
+|         <tr>
+|           <td>
+|             "a"
+|           <td>
+|             "b"
+
+#data
+<table><select><option>a<tr><td>b</table>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <select>
+|       <option>
+|         "a"
+|     <table>
+|       <tbody>
+|         <tr>
+|           <td>
+|             "b"
+
+#data
+<table><caption><select><option>a<td>b</table>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <table>
+|       <caption>
+|         <select>
+|           <option>
+|             "a"
+|       <tbody>
+|         <tr>
+|           <td>
+|             "b"
+
+#data
+<table><style>a</style><script>b</script><tr><td>c</table>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <table>
+|       <style>
+|         "a"
+|       <script>
+|         "b"
+|       <tbody>
+|         <tr>
+|           <td>
+|             "c"
+
+#data
+<table><colgroup> <!-- c --> <col><p>x</table>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       "x"
+|     <table>
+|       <colgroup>
+|         " "
+|         <!--  c  -->
+|         " "
+|         <col>
+
+#data
+<table><tr></table><p>after
+#document
+| <html>
+|   <head>
+|   <body>
+|     <table>
+|       <tbody>
+|         <tr>
+|     <p>
+|       "after"
+
+#data
+<table><table>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <table>
+|     <table>
+
+#data
+<tr><td>bare cells</td></tr>
+#document
+| <html>
+|   <head>
+|   <body>
+|     "bare cells"
+
+#data
+<td>a<th>b<tr>c<tbody>d<caption>e<col>f
+#document
+| <html>
+|   <head>
+|   <body>
+|     "abcdef"
+
+#data
+<p><b><i><u>deep</p>continues
+#document
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       <b>
+|         <i>
+|           <u>
+|             "deep"
+|     <b>
+|       <i>
+|         <u>
+|           "continues"
+
+#data
+<b>1<i>2<u>3</b>4<p>5</i>6</u>7
+#document
+| <html>
+|   <head>
+|   <body>
+|     <b>
+|       "1"
+|       <i>
+|         "2"
+|         <u>
+|           "3"
+|     <i>
+|       <u>
+|         "4"
+|     <u>
+|     <p>
+|       <u>
+|         <i>
+|           "5"
+|         "6"
+|       "7"
+
+#data
+<div><b><p>a</b>b<p>c</div>d
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       <b>
+|       <p>
+|         <b>
+|           "a"
+|         "b"
+|       <p>
+|         "c"
+|     "d"
+
+#data
+<a href=1>a<div>b<a href=2>c</a>d</div>e</a>f
+#document
+| <html>
+|   <head>
+|   <body>
+|     <a>
+|       href="1"
+|       "a"
+|     <div>
+|       <a>
+|         href="1"
+|         "b"
+|       <a>
+|         href="2"
+|         "c"
+|       "d"
+|     "ef"
+
+#data
+<a><b><a>x
+#document
+| <html>
+|   <head>
+|   <body>
+|     <a>
+|       <b>
+|     <b>
+|       <a>
+|         "x"
+
+#data
+<a><svg><a>x</a></svg></a>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <a>
+|       <svg svg>
+|         <svg a>
+|           "x"
+
+#data
+<p><a><p>a</a>b
+#document
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       <a>
+|     <p>
+|       <a>
+|         "a"
+|       "b"
+
+#data
+<i>a<b>b<p>c</i>d</b>e
+#document
+| <html>
+|   <head>
+|   <body>
+|     <i>
+|       "a"
+|       <b>
+|         "b"
+|     <b>
+|     <p>
+|       <b>
+|         <i>
+|           "c"
+|         "d"
+|       "e"
+
+#data
+<b><em><foo><foo><aside></b>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <b>
+|       <em>
+|         <foo>
+|           <foo>
+|     <em>
+|       <aside>
+|         <b>
+
+#data
+<b><em><foo><foo><foo><aside></b></em>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <b>
+|       <em>
+|         <foo>
+|           <foo>
+|             <foo>
+|     <aside>
+|       <b>
+
+#data
+<b><em><foo><foo><foo><foo><foo><foo><foo><foo><foo><foo><aside></b></em>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <b>
+|       <em>
+|         <foo>
+|           <foo>
+|             <foo>
+|               <foo>
+|                 <foo>
+|                   <foo>
+|                     <foo>
+|                       <foo>
+|                         <foo>
+|                           <foo>
+|     <aside>
+|       <b>
+
+#data
+<span><b>a<div>b</span>c</b>d
+#document
+| <html>
+|   <head>
+|   <body>
+|     <span>
+|       <b>
+|         "a"
+|       <div>
+|         <b>
+|           "bc"
+|         "d"
+
+#data
+<div><b></div>x<i></b>y
+#document
+| <html>
+|   <head>
+|   <body>
+|     <div>
+|       <b>
+|     <b>
+|       "x"
+|       <i>
+|     <i>
+|       "y"
+
+#data
+line1
+line2line3
+#document
+| <html>
+|   <head>
+|   <body>
+|     "line1
+line2line3"
+
+#data
+a	b &#13; c
+#document
+| <html>
+|   <head>
+|   <body>
+|     "a	b  c"
+
+#data
+<textarea></textarea><textarea>
+
+x</textarea>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <textarea>
+|     <textarea>
+|       "
+x"
+
+#data
+<title></title><style></style><script></script>
+#document
+| <html>
+|   <head>
+|     <title>
+|     <style>
+|     <script>
+|   <body>
+
+#data
+<title>a<!-- not comment --></title><textarea><!-- same --></textarea>
+#document
+| <html>
+|   <head>
+|     <title>
+|       "a<!-- not comment -->"
+|   <body>
+|     <textarea>
+|       "<!-- same -->"
+
+#data
+<title>x</TITLE >y
+#document
+| <html>
+|   <head>
+|     <title>
+|       "x"
+|   <body>
+|     "y"
+
+#data
+<title>x</titl>y</title>z
+#document
+| <html>
+|   <head>
+|     <title>
+|       "x</titl>y"
+|   <body>
+|     "z"
+
+#data
+<textarea>a</textarea
+#document
+| <html>
+|   <head>
+|   <body>
+|     <textarea>
+|       "a</textarea"
+
+#data
+<style>a
+#document
+| <html>
+|   <head>
+|     <style>
+|       "a"
+|   <body>
+
+#data
+<script>a<!--b
+#document
+| <html>
+|   <head>
+|     <script>
+|       "a<!--b"
+|   <body>
+
+#data
+<textarea>a&am
+#document
+| <html>
+|   <head>
+|   <body>
+|     <textarea>
+|       "a&am"
+
+#data
+x&am
+#document
+| <html>
+|   <head>
+|   <body>
+|     "x&am"
+
+#data
+<p>Привіт, <b>світе</b>! Їжак і ґанок — «лапки»</p>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       "Привіт, "
+|       <b>
+|         "світе"
+|       "! Їжак і ґанок — «лапки»"
+
+#data
+<p title="Україна — це &quot;ми&quot;">日本語 😀</p>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       title="Україна — це "ми""
+|       "日本語 😀"
+
+#data
+<select><option>a<select><option>b</select>c
+#document
+| <html>
+|   <head>
+|   <body>
+|     <select>
+|       <option>
+|         "a"
+|     <option>
+|       "bc"
+
+#data
+<select><option>a<hr><option>b<optgroup><option>c<optgroup><option>d</select>
+#document
+| <html>
+|   <head>
+|   <body>
+|     <select>
+|       <option>
+|         "a"
+|       <hr>
+|       <option>
+|         "b"
+|       <optgroup>
+|         <option>
+|           "c"
+|       <optgroup>
+|         <option>
+|           "d"
+
+#data
+<select><optgroup><option>a<textarea>t</textarea>x
+#document
+| <html>
+|   <head>
+|   <body>
+|     <select>
+|       <optgroup>
+|         <option>
+|           "a"
+|           <textarea>
+|             "t"
+|           "x"
+
+#data
+<p><select><option>a<p>b</select>c
+#document
+| <html>
+|   <head>
+|   <body>
+|     <p>
+|       <select>
+|         <option>
+|           "a"
+|           <p>
+|             "b"
+|       "c"
+
+#data
+<select><option><b>x</option><option>y</select>z
+#document
+| <html>
+|   <head>
+|   <body>
+|     <select>
+|       <option>
+|         <b>
+|           "x"
+|       <b>
+|         <option>
+|           "y"
+|     <b>
+|       "z"
+

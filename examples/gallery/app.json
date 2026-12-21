@@ -1,0 +1,14 @@
+{
+  "id": "gallery",
+  "name": "Controls",
+  "names": {"uk": "Елементи керування"},
+  "version": "1.0.0",
+  "developer": "MiniOS",
+  "category": "development",
+  "description": "Every control of MiniKit in every state",
+  "descriptions": {"uk": "Усі елементи MiniKit в усіх станах"},
+  "icon": "symbols/sliders",
+  "executable": "gallery",
+  "keywords": ["minikit", "widgets", "controls", "example"],
+  "singleInstance": true
+}

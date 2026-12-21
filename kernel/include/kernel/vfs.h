@@ -132,7 +132,8 @@ int fs_register(struct fs_type *type);
 /* --- Services for filesystem drivers -------------------------------------- */
 /* The in-memory vnode for (mnt, ino).  *is_new tells the driver to fill it
  * (mode, size, ops, priv...).  A new vnode is locked against concurrent
- * lookups until vnode_ready(); on failure call vnode_abort(). */
+ * lookups until vnode_ready(); on failure call vnode_abort().  ERR_PTR when
+ * out of memory. */
 struct vnode *vnode_get_or_new(struct mount *mnt, u64 ino, bool *is_new);
 void vnode_ready(struct vnode *vn);
 void vnode_abort(struct vnode *vn);

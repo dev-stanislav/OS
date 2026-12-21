@@ -1,0 +1,5 @@
+#ifndef _CXX_CERRNO
+#define _CXX_CERRNO
+
+#include <errno.h>
+#endif

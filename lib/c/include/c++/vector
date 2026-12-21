@@ -1,0 +1,219 @@
+#ifndef _CXX_VECTOR
+#define _CXX_VECTOR
+
+#include <algorithm>
+#include <initializer_list>
+#include <iterator>
+#include <memory>
+#include <type_traits>
+
+namespace std {
+
+// vector<bool> is an ordinary vector here: one byte each, real references.
+template <class T, class = allocator<T>> class vector {
+    T *p = nullptr;
+    size_t n = 0, room = 0;
+
+    // Moves everything to a larger block with a gap at `at`.
+    void grow(size_t want, size_t at, size_t gap)
+    {
+        size_t cap = room + room / 2 + 4 / (sizeof(T) / 64 + 1);
+        if (cap < want) cap = want;
+        T *q = allocator<T>().allocate(cap);
+        move_to(q, cap, at, gap);
+    }
+    void move_to(T *q, size_t cap, size_t at, size_t gap)
+    {
+        __cxx::relocate(q, p, at);
+        __cxx::relocate(q + at + gap, p + at, n - at);
+        if (p) allocator<T>().deallocate(p, room);
+        p = q, room = cap;
+    }
+    // Opens a gap of raw memory in front of `at`.
+    T *open(size_t at, size_t gap)
+    {
+        if (room - n < gap) grow(n + gap, at, gap);
+        else __cxx::relocate(p + at + gap, p + at, n - at);
+        n += gap;
+        return p + at;
+    }
+    bool inside(const T &v) const noexcept { return addressof(v) >= p && addressof(v) < p + n; }
+
+public:
+    using value_type = T;
+    using size_type = size_t;
+    using difference_type = ptrdiff_t;
+    using reference = T &;
+    using const_reference = const T &;
+    using pointer = T *;
+    using const_pointer = const T *;
+    using iterator = T *;
+    using const_iterator = const T *;
+    using reverse_iterator = std::reverse_iterator<T *>;
+    using const_reverse_iterator = std::reverse_iterator<const T *>;
+
+    constexpr vector() noexcept = default;
+    explicit vector(size_t count) { resize(count); }
+    vector(size_t count, const T &v) { resize(count, v); }
+    vector(initializer_list<T> l) { insert(end(), l.begin(), l.end()); }
+    template <class I> requires(__cxx::input_iterator<I>)
+    vector(I first, I last) { insert(end(), first, last); }
+    vector(const vector &v) { insert(end(), v.begin(), v.end()); }
+    vector(vector &&v) noexcept { swap(v); }
+    ~vector() { clear(); if (p) allocator<T>().deallocate(p, room); }
+    vector &operator=(const vector &v) { if (this != &v) assign(v.begin(), v.end()); return *this; }
+    vector &operator=(vector &&v) noexcept { vector(std::move(v)).swap(*this); return *this; }
+    vector &operator=(initializer_list<T> l) { assign(l.begin(), l.end()); return *this; }
+    template <class I> requires(__cxx::input_iterator<I>)
+    void assign(I first, I last)
+    {
+        size_t i = 0;
+        for (; i < n && first != last; ++i, ++first) p[i] = *first;
+        if (i < n) erase(p + i, p + n);
+        else insert(end(), first, last);
+    }
+    void assign(size_t count, const T &v) { vector(count, v).swap(*this); }
+    void assign(initializer_list<T> l) { assign(l.begin(), l.end()); }
+
+    iterator begin() noexcept { return p; }
+    iterator end() noexcept { return p + n; }
+    const_iterator begin() const noexcept { return p; }
+    const_iterator end() const noexcept { return p + n; }
+    const_iterator cbegin() const noexcept { return p; }
+    const_iterator cend() const noexcept { return p + n; }
+    reverse_iterator rbegin() noexcept { return reverse_iterator(end()); }
+    reverse_iterator rend() noexcept { return reverse_iterator(begin()); }
+    const_reverse_iterator rbegin() const noexcept { return const_reverse_iterator(end()); }
+    const_reverse_iterator rend() const noexcept { return const_reverse_iterator(begin()); }
+    const_reverse_iterator crbegin() const noexcept { return rbegin(); }
+    const_reverse_iterator crend() const noexcept { return rend(); }
+    size_t size() const noexcept { return n; }
+    size_t max_size() const noexcept { return size_t(-1) / 2 / sizeof(T); }
+    size_t capacity() const noexcept { return room; }
+    bool empty() const noexcept { return !n; }
+    T *data() noexcept { return p; }
+    const T *data() const noexcept { return p; }
+    T &operator[](size_t i) noexcept { _CXX_CHECK(i < n); return p[i]; }
+    const T &operator[](size_t i) const noexcept { _CXX_CHECK(i < n); return p[i]; }
+    T &at(size_t i) { if (i >= n) __cxx_fatal("vector::at"); return p[i]; }
+    const T &at(size_t i) const { if (i >= n) __cxx_fatal("vector::at"); return p[i]; }
+    T &front() noexcept { _CXX_CHECK(n); return p[0]; }
+    const T &front() const noexcept { _CXX_CHECK(n); return p[0]; }
+    T &back() noexcept { _CXX_CHECK(n); return p[n - 1]; }
+    const T &back() const noexcept { _CXX_CHECK(n); return p[n - 1]; }
+
+    void reserve(size_t want)
+    {
+        if (want > room) move_to(allocator<T>().allocate(want), want, n, 0);
+    }
+    void shrink_to_fit()
+    {
+        if (n == room) return;
+        if (n) move_to(allocator<T>().allocate(n), n, n, 0);
+        else allocator<T>().deallocate(p, room), p = nullptr, room = 0;
+    }
+    void clear() noexcept
+    {
+        size_t old = n;
+        n = 0;
+        if constexpr (!is_trivially_destructible_v<T>) for (size_t i = 0; i < old; i++) p[i].~T();
+    }
+    void resize(size_t want)
+    {
+        if (want > room) grow(want, n, 0);
+        while (n < want) ::new (static_cast<void *>(p + n)) T(), n++;
+        while (n > want) p[--n].~T();
+    }
+    void resize(size_t want, const T &v)
+    {
+        if (want > n) insert(end(), want - n, v);
+        while (n > want) p[--n].~T();
+    }
+    template <class... A> T &emplace_back(A &&...a)
+    {
+        if (n == room) {
+            // The arguments may refer to an element: construct first, then move.
+            size_t cap = room + room / 2 + 4 / (sizeof(T) / 64 + 1) + 1;
+            T *q = allocator<T>().allocate(cap);
+            ::new (static_cast<void *>(q + n)) T(std::forward<A>(a)...);
+            move_to(q, cap, n, 0);
+        } else {
+            ::new (static_cast<void *>(p + n)) T(std::forward<A>(a)...);
+        }
+        return p[n++];
+    }
+    void push_back(const T &v) { emplace_back(v); }
+    void push_back(T &&v) { emplace_back(std::move(v)); }
+    void pop_back() noexcept { _CXX_CHECK(n); p[--n].~T(); }
+
+    template <class... A> iterator emplace(const_iterator at, A &&...a)
+    {
+        size_t i = size_t(at - p);
+        if (i == n) return &emplace_back(std::forward<A>(a)...);
+        T v(std::forward<A>(a)...);
+        return ::new (static_cast<void *>(open(i, 1))) T(std::move(v));
+    }
+    iterator insert(const_iterator at, const T &v) { return emplace(at, v); }
+    iterator insert(const_iterator at, T &&v) { return emplace(at, std::move(v)); }
+    iterator insert(const_iterator at, size_t count, const T &v)
+    {
+        size_t i = size_t(at - p);
+        if (!count) return p + i;
+        if (inside(v)) return insert(at, count, T(v));
+        T *gap = open(i, count);
+        for (size_t k = 0; k < count; k++) ::new (static_cast<void *>(gap + k)) T(v);
+        return gap;
+    }
+    template <class I> requires(__cxx::input_iterator<I>)
+    iterator insert(const_iterator at, I first, I last)
+    {
+        size_t i = size_t(at - p);
+        if constexpr (__cxx::forward_iterator<I>) {
+            size_t count = size_t(std::distance(first, last));
+            if (!count) return p + i;
+            T *gap = open(i, count);
+            std::uninitialized_copy(first, last, gap);
+            return gap;
+        } else {
+            size_t old = n;
+            for (; first != last; ++first) emplace_back(*first);
+            std::rotate(p + i, p + old, p + n);
+            return p + i;
+        }
+    }
+    iterator insert(const_iterator at, initializer_list<T> l) { return insert(at, l.begin(), l.end()); }
+    iterator erase(const_iterator first, const_iterator last)
+    {
+        T *q = p + (first - p);
+        size_t count = size_t(last - first);
+        if (count) {
+            std::destroy(q, q + count);
+            __cxx::relocate(q, q + count, size_t(p + n - last));
+            n -= count;
+        }
+        return q;
+    }
+    iterator erase(const_iterator at) { return erase(at, at + 1); }
+    void swap(vector &v) noexcept { std::swap(p, v.p), std::swap(n, v.n), std::swap(room, v.room); }
+};
+template <class I> vector(I, I) -> vector<typename iterator_traits<I>::value_type>;
+template <class T> void swap(vector<T> &a, vector<T> &b) noexcept { a.swap(b); }
+template <class T> bool operator==(const vector<T> &a, const vector<T> &b)
+{ return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin()); }
+namespace __cxx {
+template <class A> constexpr auto compare_ranges(const A &a, const A &b) -> three_way_t<typename A::value_type>
+{
+    auto i = a.begin();
+    auto j = b.begin();
+    for (; i != a.end() && j != b.end(); ++i, ++j) if (auto c = three_way()(*i, *j); c != 0) return c;
+    return i != a.end() ? strong_ordering::greater : j != b.end() ? strong_ordering::less : strong_ordering::equal;
+}
+}
+template <class T> auto operator<=>(const vector<T> &a, const vector<T> &b) { return __cxx::compare_ranges(a, b); }
+template <class T, class U> size_t erase(vector<T> &v, const U &x)
+{ T *end = std::remove(v.begin(), v.end(), x); size_t k = size_t(v.end() - end); v.erase(end, v.end()); return k; }
+template <class T, class F> size_t erase_if(vector<T> &v, F f)
+{ T *end = std::remove_if(v.begin(), v.end(), f); size_t k = size_t(v.end() - end); v.erase(end, v.end()); return k; }
+
+} // namespace std
+#endif

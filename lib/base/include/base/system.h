@@ -49,16 +49,21 @@ CommandResult runCommand(const std::vector<std::string>& argv, const CommandOpti
 //   {"op": "package_install", "path" | "id": s}  {"op": "package_remove", "id": s}
 //   {"op": "update_apply", "path": s}  {"op": "service", "name": s, "action": s}
 //   {"op": "mount" | "unmount" | "format" | "check", "device": s, ...}
+//   {"op": "user_full_name", "name": s, "full_name": s}
+//   {"op": "status"} -> "user", "admin", "authorized"  {"op": "deauthorize"}
 //   {"op": "prefs_set", "domain": s, "key": s, "value": s}     machine-wide
 // Answer: {"ok": true, ...} or {"ok": false, "error": text,
 //          "code": "auth_required" | "denied" | "failed" | "throttled"}
+// "error" is translated already.  All fields and rules: docs/AUTHD.md.
 #define AUTHD_SOCKET "/Temporary/run/auth.sock"
 class AdminConnection {
 public:
     AdminConnection();
     ~AdminConnection();
     bool connected() const { return fd_ >= 0; }
-    // Blocks (use a worker thread for slow operations).
+    // Blocks (use a worker thread for slow operations).  Always returns an
+    // answer with "ok"; messages without it go to onProgress.  After a timeout
+    // the connection is closed.
     Json request(const Json& message, int timeoutMs = 30000,
                  const std::function<void(const Json&)>& onProgress = {});
 private:
@@ -108,7 +113,12 @@ struct Notification {
     std::vector<std::pair<std::string, std::string>> actions;   // id, title
     bool sound = false, urgent = false;
 };
+// Never blocks; false when no shell took it.
 bool postNotification(const std::string& appId, const Notification& n);
+// Reactions: a descriptor to poll (-1 before the first notification or when the
+// shell has gone), and the next reaction that has arrived.
+int notificationFd();
+bool nextNotificationAction(std::string* id, std::string* action);
 
 // --- Logging ---------------------------------------------------------------------------
 // To stderr as "name: text"; init stores the output of services and the shell
