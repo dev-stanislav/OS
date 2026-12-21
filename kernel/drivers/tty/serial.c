@@ -8,6 +8,8 @@
 #include <kernel/log.h>
 #include <kernel/sync.h>
 
+#include "tty_devices.h"
+
 #define COM1 0x3f8
 #define COM1_IRQ 4
 #define REG_DATA 0
@@ -24,6 +26,7 @@
 #define LSR_THR_EMPTY 0x20
 
 static struct tty *serial_tty;
+struct tty *serial_console_tty(void) { return serial_tty; }
 static char ring[1024];
 static volatile u32 head, tail;
 static u32 dropped;

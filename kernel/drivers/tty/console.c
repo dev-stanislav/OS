@@ -13,6 +13,7 @@
 #include <kernel/mm.h>
 #include <kernel/string.h>
 #include <kernel/time.h>
+#include <kernel/vfs.h>
 
 #include "../input/input_core.h"
 #include "../input/keymap.h"
@@ -20,6 +21,7 @@
 #include "../video/font.h"
 #include "../video/video.h"
 #include "../video/vt.h"
+#include "tty_devices.h"
 
 #define FOREGROUND 0xd3d8e0
 #define BACKGROUND 0x0f1217
@@ -470,3 +472,17 @@ static int console_tty_init(void)
     return 0;
 }
 INITCALL_DRIVER(console_tty_init);
+
+/* /dev/console is a second name for the terminal that init talks to: the
+ * screen, or the serial line with "console=ttyS0". */
+static int console_alias_init(void)
+{
+    char name[16];
+    struct tty *tty = console_tty;
+    if (cmdline_value("console", name, sizeof(name)) && !strcmp(name, "ttyS0")) {
+        if (serial_console_tty()) tty = serial_console_tty();
+        else kwarn("console=ttyS0, but there is no serial port");
+    }
+    return tty ? devfs_register("console", S_IFCHR | 0600, &tty_file_ops, tty) : -ENODEV;
+}
+INITCALL_LATE(console_alias_init);
