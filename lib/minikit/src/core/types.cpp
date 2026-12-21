@@ -5,6 +5,8 @@
 
 #include <cstring>
 
+#include "host.h"
+
 namespace mk {
 
 // --- Shortcuts -----------------------------------------------------------------
@@ -168,6 +170,17 @@ std::vector<std::string> DataBundle::filePaths() const
             paths.push_back(std::move(path));
     }
     return paths;
+}
+
+int keyCodeOf(uint32_t base)
+{
+    static const struct { const char* keys; int first; } rows[] = {
+        {"1234567890-=", KEY_1}, {"qwertyuiop[]", KEY_Q}, {"asdfghjkl;'`", KEY_A}, {"\\zxcvbnm,./", KEY_BACKSLASH}};
+    if (base == ' ') return KEY_SPACE;
+    if (base > 32 && base < 127)
+        for (const auto& row : rows)
+            if (const char* at = strchr(row.keys, static_cast<int>(base))) return row.first + static_cast<int>(at - row.keys);
+    return 0;
 }
 
 }  // namespace mk
