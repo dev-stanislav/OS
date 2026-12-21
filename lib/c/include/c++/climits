@@ -1,0 +1,5 @@
+#ifndef _CXX_CLIMITS
+#define _CXX_CLIMITS
+
+#include <limits.h>
+#endif

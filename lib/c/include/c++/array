@@ -1,0 +1,66 @@
+#ifndef _CXX_ARRAY
+#define _CXX_ARRAY
+
+#include <algorithm>
+#include <iterator>
+#include <utility>
+
+namespace std {
+
+template <class T, size_t n> struct array {
+    T __v[n ? n : 1];
+
+    using value_type = T;
+    using size_type = size_t;
+    using difference_type = ptrdiff_t;
+    using reference = T &;
+    using const_reference = const T &;
+    using pointer = T *;
+    using const_pointer = const T *;
+    using iterator = T *;
+    using const_iterator = const T *;
+    using reverse_iterator = std::reverse_iterator<T *>;
+    using const_reverse_iterator = std::reverse_iterator<const T *>;
+    constexpr T *begin() noexcept { return __v; }
+    constexpr T *end() noexcept { return __v + n; }
+    constexpr const T *begin() const noexcept { return __v; }
+    constexpr const T *end() const noexcept { return __v + n; }
+    constexpr const T *cbegin() const noexcept { return __v; }
+    constexpr const T *cend() const noexcept { return __v + n; }
+    constexpr reverse_iterator rbegin() noexcept { return reverse_iterator(end()); }
+    constexpr reverse_iterator rend() noexcept { return reverse_iterator(begin()); }
+    constexpr const_reverse_iterator rbegin() const noexcept { return const_reverse_iterator(end()); }
+    constexpr const_reverse_iterator rend() const noexcept { return const_reverse_iterator(begin()); }
+    constexpr size_t size() const noexcept { return n; }
+    constexpr size_t max_size() const noexcept { return n; }
+    constexpr bool empty() const noexcept { return !n; }
+    constexpr T *data() noexcept { return __v; }
+    constexpr const T *data() const noexcept { return __v; }
+    constexpr T &operator[](size_t i) noexcept { _CXX_CHECK(i < n); return __v[i]; }
+    constexpr const T &operator[](size_t i) const noexcept { _CXX_CHECK(i < n); return __v[i]; }
+    constexpr T &at(size_t i) { if (i >= n) __cxx_fatal("array::at"); return __v[i]; }
+    constexpr const T &at(size_t i) const { if (i >= n) __cxx_fatal("array::at"); return __v[i]; }
+    constexpr T &front() noexcept { return __v[0]; }
+    constexpr const T &front() const noexcept { return __v[0]; }
+    constexpr T &back() noexcept { return __v[n ? n - 1 : 0]; }
+    constexpr const T &back() const noexcept { return __v[n ? n - 1 : 0]; }
+    constexpr void fill(const T &v) { for (T &x : *this) x = v; }
+    constexpr void swap(array &a) noexcept { for (size_t i = 0; i < n; i++) std::swap(__v[i], a.__v[i]); }
+};
+template <class T, class... U> array(T, U...) -> array<T, 1 + sizeof...(U)>;
+template <class T, size_t n> constexpr void swap(array<T, n> &a, array<T, n> &b) noexcept { a.swap(b); }
+template <class T, size_t n> constexpr bool operator==(const array<T, n> &a, const array<T, n> &b)
+{ return std::equal(a.begin(), a.end(), b.begin()); }
+template <class T, size_t n> constexpr __cxx::three_way_t<T> operator<=>(const array<T, n> &a, const array<T, n> &b)
+{
+    for (size_t i = 0; i < n; i++) if (auto c = __cxx::three_way()(a[i], b[i]); c != 0) return c;
+    return strong_ordering::equal;
+}
+template <class T, size_t n> struct tuple_size<array<T, n>> : integral_constant<size_t, n> {};
+template <size_t i, class T, size_t n> struct tuple_element<i, array<T, n>> { using type = T; };
+template <size_t i, class T, size_t n> constexpr T &get(array<T, n> &a) noexcept { static_assert(i < n); return a[i]; }
+template <size_t i, class T, size_t n> constexpr const T &get(const array<T, n> &a) noexcept { static_assert(i < n); return a[i]; }
+template <size_t i, class T, size_t n> constexpr T &&get(array<T, n> &&a) noexcept { static_assert(i < n); return std::move(a[i]); }
+
+} // namespace std
+#endif

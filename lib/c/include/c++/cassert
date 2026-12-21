@@ -1,0 +1,1 @@
+#include <assert.h>              // again every time: NDEBUG may have changed

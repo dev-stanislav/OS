@@ -1,0 +1,17 @@
+{
+ "id": "lighthouse",
+ "name": "Harrow Point Light",
+ "names": {"uk": "Маяк Гарроу"},
+ "version": "1.0.0",
+ "type": "app",
+ "minimumSystem": "0.2.0",
+ "summary": "A short text adventure on a stormy evening",
+ "summaries": {"uk": "Коротка текстова пригода штормового вечора (англійською)"},
+ "description": "The lamp at Harrow Point has gone out, the keeper is ashore with a broken leg, and the evening packet is due with ninety people on board. You have a boat, two hands and about as much daylight as a candle end.\n\nExplore the island, find what the lamp needs and light it. The game understands short English sentences such as \"take the boathook\" or \"unlock door with key\", saves your place, and takes about half an hour.\n\nIt can also be started in a terminal with the command \"lighthouse\".",
+ "developer": "MiniOS",
+ "licence": "MIT",
+ "category": "games",
+ "keywords": ["adventure", "text", "interactive fiction", "story"],
+ "icon": "icon.svg",
+ "commands": {"lighthouse": "lighthouse"}
+}

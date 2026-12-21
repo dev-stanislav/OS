@@ -18,11 +18,11 @@ for **i686** (PAE) and **x86_64**, built from the same sources.
 | `lib/<name>/` | Userspace libraries, each becomes `lib<name>.a`: `c`, `gfx`, `minikit`, `tls`, … Public headers in `lib/<name>/include`. |
 | `userspace/bin/` | Command line programs → `/System/Commands`. |
 | `services/<name>/` | Daemons and session components → `/System/Services`. |
-| `apps/<name>/` | Applications (`app.json` + sources + `resources/`) → `/Applications/<name>.miniapp`. |
+| `apps/<name>/` | Applications: `app.json`, sources, translations (`uk.lang`) and `resources/`, whose contents go next to the program → `/Applications/<name>.miniapp`. |
 | `rootfs/` | `base.manifest` (directories, links, permissions) and static files. |
 | `assets/` | Sources of icons, fonts, wallpapers; `assets/dist` → `/System/Library`. |
 | `tools/` | Host tools, Python standard library only. |
-| `tests/` | `host/` native unit tests, `harness/` QEMU driver, `test_*.py` scenarios, `user/` programs run inside MiniOS. |
+| `tests/` | `host/` native unit tests, `native/` the desktop compiled for Linux, `harness/` QEMU driver, `test_*.py` scenarios, `user/` programs run inside MiniOS. |
 | `kernel/src`, `kernel/boot`, `kernel/Makefile` | The original 0.1 kernel. See *Migration*. |
 
 The root `Makefile` finds sources by wildcard: adding a file needs no build

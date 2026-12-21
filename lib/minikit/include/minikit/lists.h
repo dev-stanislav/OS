@@ -48,7 +48,9 @@ public:
     void editItem(int index, const std::string& text, bool selectStem,
                   std::function<void(bool ok, const std::string&)> done);
     bool editing() const { return editor_ != nullptr; }
+    std::vector<Part> accessibleParts() const override;
 protected:
+    virtual std::string itemText(int index) const = 0;  // for accessibleParts()
     friend struct CollectionInput;
     virtual Rect editRect(int index) const { return itemRect(index); }
     void placeEditor();                                 // call from arrange() and after scrolling
@@ -102,8 +104,10 @@ public:
     int dragOver(const DragEvent& e) override;
     void dragLeave() override;
     int dropped(const DragEvent& e) override;
+    const char* role() const override { return "list"; }
 protected:
     Rect editRect(int index) const override;
+    std::string itemText(int index) const override;
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
@@ -159,8 +163,11 @@ public:
     int dragOver(const DragEvent& e) override;
     void dragLeave() override;
     int dropped(const DragEvent& e) override;
+    const char* role() const override { return "table"; }
+    std::vector<Part> accessibleParts() const override; // columns, then rows
 protected:
     Rect editRect(int index) const override;
+    std::string itemText(int index) const override;
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
@@ -204,8 +211,10 @@ public:
     int dragOver(const DragEvent& e) override;
     void dragLeave() override;
     int dropped(const DragEvent& e) override;
+    const char* role() const override { return "grid"; }
 protected:
     Rect editRect(int index) const override;
+    std::string itemText(int index) const override;
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;

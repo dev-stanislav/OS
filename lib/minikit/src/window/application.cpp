@@ -92,10 +92,12 @@ Application::Application(const char* id, int argc, char** argv) : d(new Private(
     EventLoop::get().beforeWait = [p = d] { return p->beforeWait(); };
     d->watchTheme();
     d->connect();
+    startInspector();
 }
 
 Application::~Application()
 {
+    stopInspector();
     menus::closeAll();
     {
         EventLoop::Scope scope;

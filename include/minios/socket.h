@@ -46,6 +46,25 @@ struct sockaddr_in {
     struct in_addr sin_addr;
     uint8_t sin_zero[8];
 };
+/* AF_PACKET: whole frames (SOCK_RAW) or their payload (SOCK_DGRAM). */
+struct sockaddr_ll {
+    sa_family_t sll_family;
+    uint16_t sll_protocol;      /* ETH_P_*, network byte order */
+    int32_t sll_ifindex;        /* 0 = any, or the device bound by name */
+    uint16_t sll_hatype;        /* 1 = Ethernet */
+    uint8_t sll_pkttype;        /* PACKET_* */
+    uint8_t sll_halen;
+    uint8_t sll_addr[8];
+};
+#define ETH_P_ALL 0x0003
+#define ETH_P_IP 0x0800
+#define ETH_P_ARP 0x0806
+#define PACKET_HOST 0
+#define PACKET_BROADCAST 1
+#define PACKET_MULTICAST 2
+#define PACKET_OTHERHOST 3
+#define PACKET_OUTGOING 4
+
 struct sockaddr_storage {
     sa_family_t ss_family;
     char __data[126];
@@ -106,7 +125,16 @@ struct cmsghdr {
 #define SO_SNDTIMEO 21
 #define SO_BINDTODEVICE 25
 #define TCP_NODELAY 1
+#define TCP_KEEPIDLE 4          /* seconds before the first probe */
+#define TCP_KEEPINTVL 5         /* seconds between probes */
+#define TCP_KEEPCNT 6           /* unanswered probes before giving up */
 #define IP_TTL 2
+
+/* si_socket.state of TCP sockets */
+enum {
+    TCP_ESTABLISHED = 1, TCP_SYN_SENT, TCP_SYN_RECV, TCP_FIN_WAIT1, TCP_FIN_WAIT2,
+    TCP_TIME_WAIT, TCP_CLOSE, TCP_CLOSE_WAIT, TCP_LAST_ACK, TCP_LISTEN, TCP_CLOSING
+};
 
 struct ucred {
     int32_t pid;

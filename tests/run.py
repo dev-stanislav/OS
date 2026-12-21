@@ -34,6 +34,22 @@ class Context:
         self.out = os.path.join(ROOT, "tests", "out")
         os.makedirs(self.out, exist_ok=True)
 
+    def copy_disk(self, name):
+        """A private, sparse copy of the disk image, for tests that must keep
+        their changes across several starts (use it with snapshot=False)."""
+        path = os.path.join(self.out, "%s-%s.img" % (name, self.arch))
+        with open(self.disk, "rb") as source, open(path, "wb") as target:
+            while True:
+                block = source.read(1 << 20)
+                if not block:
+                    break
+                if block.count(0) == len(block):
+                    target.seek(len(block), os.SEEK_CUR)
+                else:
+                    target.write(block)
+            target.truncate()
+        return path
+
     def vm(self, name, **options):
         options.setdefault("kernel", self.kernel)
         return VM(arch=self.arch, name="%s-%s" % (name, self.arch), out_dir=self.out, **options)
@@ -43,7 +59,7 @@ def kernel_tests(context, prefix):
     cmdline = "panic=exit ktest" + ("=" + prefix if prefix else "")
     with context.vm("ktest", cmdline=cmdline, memory=256) as vm:
         try:
-            done = vm.wait_serial(r"\[KTEST\] DONE passed=(\d+) failed=(\d+)", 180, allow_panic=True)
+            done = vm.wait_serial(r"\[KTEST\] DONE passed=(\d+) failed=(\d+)\s", 180, allow_panic=True)
         except VMError as error:
             print(error)
             return 0, 1

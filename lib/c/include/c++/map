@@ -1,0 +1,52 @@
+#ifndef _CXX_MAP
+#define _CXX_MAP
+
+#include <__tree>
+
+namespace std {
+
+template <class K, class M, class C = less<K>> class map : public __cxx::tree<K, M, C, false> {
+    using base = __cxx::tree<K, M, C, false>;
+
+public:
+    using mapped_type = M;
+    using typename base::iterator;
+    using base::base;
+    map() = default;
+    M &operator[](const K &k) { return this->obtain(k).first->second; }
+    M &operator[](K &&k) { return this->obtain(std::move(k)).first->second; }
+    M &at(const K &k)
+    {
+        auto i = this->find(k);
+        if (i == this->end()) __cxx_fatal("map::at");
+        return i->second;
+    }
+    const M &at(const K &k) const { return const_cast<map *>(this)->at(k); }
+    template <class... A> pair<iterator, bool> try_emplace(const K &k, A &&...a) { return this->obtain(k, std::forward<A>(a)...); }
+    template <class... A> pair<iterator, bool> try_emplace(K &&k, A &&...a) { return this->obtain(std::move(k), std::forward<A>(a)...); }
+    template <class V> pair<iterator, bool> insert_or_assign(const K &k, V &&v)
+    {
+        auto r = this->obtain(k, std::forward<V>(v));
+        if (!r.second) r.first->second = std::forward<V>(v);
+        return r;
+    }
+    template <class V> pair<iterator, bool> insert_or_assign(K &&k, V &&v)
+    {
+        auto r = this->obtain(std::move(k), std::forward<V>(v));
+        if (!r.second) r.first->second = std::forward<V>(v);
+        return r;
+    }
+};
+template <class K, class M, class C = less<K>> class multimap : public __cxx::tree<K, M, C, true> {
+public:
+    using mapped_type = M;
+    using __cxx::tree<K, M, C, true>::tree;
+    multimap() = default;
+};
+template <class K, class M, class C> void swap(map<K, M, C> &a, map<K, M, C> &b) noexcept { a.swap(b); }
+template <class K, class M, class C> void swap(multimap<K, M, C> &a, multimap<K, M, C> &b) noexcept { a.swap(b); }
+template <class K, class M, class C, class F> size_t erase_if(map<K, M, C> &m, F f) { return __cxx::erase_nodes(m, f); }
+template <class K, class M, class C, class F> size_t erase_if(multimap<K, M, C> &m, F f) { return __cxx::erase_nodes(m, f); }
+
+} // namespace std
+#endif

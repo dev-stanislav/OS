@@ -1,0 +1,24 @@
+#ifndef _CXX_CSTDDEF
+#define _CXX_CSTDDEF
+
+#include <stddef.h>
+#include <type_traits>
+
+namespace std {
+
+using ::max_align_t;
+using ptrdiff_t = decltype((char *)0 - (char *)0);
+enum class byte : unsigned char {};
+template <class T> constexpr T to_integer(byte b) noexcept { return T(b); }
+constexpr byte operator|(byte a, byte b) noexcept { return byte(unsigned(a) | unsigned(b)); }
+constexpr byte operator&(byte a, byte b) noexcept { return byte(unsigned(a) & unsigned(b)); }
+constexpr byte operator^(byte a, byte b) noexcept { return byte(unsigned(a) ^ unsigned(b)); }
+constexpr byte operator~(byte a) noexcept { return byte(~unsigned(a)); }
+template <class T> constexpr byte operator<<(byte a, T n) noexcept { return byte(unsigned(a) << n); }
+template <class T> constexpr byte operator>>(byte a, T n) noexcept { return byte(unsigned(a) >> n); }
+constexpr byte &operator|=(byte &a, byte b) noexcept { return a = a | b; }
+constexpr byte &operator&=(byte &a, byte b) noexcept { return a = a & b; }
+constexpr byte &operator^=(byte &a, byte b) noexcept { return a = a ^ b; }
+
+} // namespace std
+#endif
