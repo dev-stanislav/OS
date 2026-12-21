@@ -280,11 +280,96 @@ find dir -name a.txt -quit; echo $?
 find . -name 'with*' -exec cat {} \;
 find dir -false -o -name a.txt
 find dir -name a.txt -a -type d
+mkdir a a/b; mkdir a; echo $?; ls a
+mkdir -p p/q/r p; echo $?; find p
+mkdir -m 700 m; stat -c '%a %F' m; mkdir x/y; echo $?
+mkdir r; rmdir r; ls -d r; echo $?; rmdir dir; echo $?; ls dir
+mkdir -p d/e/f; rmdir -p d/e/f; ls -d d; echo $?
+ls
+ls -a dir
+ls -A dir
+ls -1 dir/sub fruits missing; echo $?
+ls -d dir fruits
+ls -R dir
+ls -F; ls -p
+ls -r dir; ls dir | cat
+touch -d '2001-02-03 04:05:06' fruits; ls -l fruits | cut -d' ' -f1,2,5-
+chmod 751 fruits; ls -l fruits | cut -c1-10; ln -s fruits l; ls -l l | sed 's/.*:.. //'
+touch -d '2001-01-01' a1; touch -d '2002-01-01' a2; touch -d '2000-01-01' a0; ls -t a?; ls -tr a?
+ls -S words fruits numbers; ls -Sr words fruits numbers
+cp fruits copy; cmp fruits copy; echo $?
+cp fruits dir; ls dir; cp fruits numbers dir/sub; ls dir/sub
+cp dir new; echo $?; ls -d new
+cp -r dir new; find new | sort; cp -r dir new; find new | sort
+cp fruits fruits; echo $?; cat fruits
+cp missing x; echo $?; cp fruits numbers words; echo $?
+chmod 640 fruits; touch -d '2003-01-01' fruits; cp -p fruits kept; stat -c '%a %Y' kept
+ln -s fruits link; cp link plain; stat -c %F plain; cp -P link other; stat -c %F other; cp -a link third; readlink third
+cp -r dir dir/sub/again; echo $?
+cp -n fruits numbers; cat numbers; cp -f fruits numbers; cmp fruits numbers
+mv fruits renamed; ls; cat renamed
+mv fruits numbers dir; ls dir; ls
+mv fruits missing/x; echo $?; mv nothing x; echo $?
+mv dir other; ls other; mv other dir/x; echo $?
+mv -n fruits numbers; ls fruits; mv -f fruits numbers; cat numbers | head -n 1
+mkdir t; mv dir t; find t | sort; mv t t/u; echo $?
+rm fruits; ls fruits; echo $?; rm fruits; echo $?; rm -f fruits; echo $?
+rm dir; echo $?; rm -r dir; echo $?; ls
+rm -d dir; echo $?; mkdir e; rm -d e; echo $?; rm -rf dir missing; echo $?
+rm; echo $?; rm -f; echo $?
+rm -rf . 2>/dev/null; echo $?; ls | wc -l
+printf 'n\n' | rm -i fruits 2>/dev/null; ls fruits; printf 'y\n' | rm -i fruits 2>/dev/null; ls fruits
+ln fruits hard; stat -c %h fruits; ln fruits hard; echo $?; ln -f numbers hard; cmp numbers hard
+ln -s dir d; ln -s ../fruits dir/f; cat d/f; readlink d; readlink dir/f; readlink fruits; echo $?
+ln -s a b; ln -s c b; echo $?; ln -sf c b; readlink b; ln -s dir dd; ln -sfn fruits dd; readlink dd
+realpath dir/../fruits | sed 's/.*\///'; realpath missing/x; echo $?
+ln -s dir/sub s; basename "$(readlink -f s/../a.txt)"; readlink -f s/nothing | sed 's/.*dir/dir/'
+touch new; stat -c '%s %F' new; touch -c none; ls none; echo $?
+touch -d '2010-06-07 08:09:10' x; stat -c %Y x; touch -r x y; stat -c %Y y; touch -t 201106070809.10 z; stat -c %Y z
+touch -d @86400 x; stat -c %Y x; touch -d 2020-02-30 x; echo $?
+chmod 644 fruits; chmod u+x,g-r,o=w fruits; stat -c %a fruits; chmod a+X dir; stat -c %a dir
+chmod 4755 fruits; stat -c '%a %A' fruits; chmod u-s,+t fruits; stat -c '%a %A' fruits; chmod g=u fruits; stat -c %a fruits
+chmod -R go-rwx dir; find dir | sort | while read f; do stat -c '%a %n' "$f"; done
+chmod 999 fruits; echo $?; chmod u+q fruits; echo $?; chmod 644 missing; echo $?; chmod; echo $?
+umask 022; touch n; chmod =rw n; stat -c %a n; chmod +x n; stat -c %a n
+stat -c '%n %s %f %h' fruits; stat -c '%%|%5s|%-8s|' fruits; stat missing; echo $?
+date -u -d @0; date -u -d @1000000000 '+%Y-%m-%d %H:%M:%S %a %A %b %B %j %y %e %I %p %u %w %U %V %G %s %Z %z %% %T %D %F %R'
+date -u -d '2024-02-29 12:00:00' +%s; date -u -d '2024-02-29' '+%c|%x|%X|%r|%h|%C|%k|%l|%n|%t'
+date -u -d nonsense; echo $?; date -u -d @951782400 -R; date -u -d @951782400 -I
+date -u -r fruits +%Y >/dev/null; echo $?
+seq 3; seq 2 5; seq 1 2 8; seq 5 -2 -2; seq 3 1; seq -w 8 11; seq -s, 1 4; seq 1 0.5 3; seq -f '%03g' 1 3
+seq; echo $?; seq x; echo $?; seq 1 0 3; echo $?; seq -w -1 1 1; seq 1.0 2
+basename /a/b/c.txt; basename /a/b/c.txt .txt; basename /; basename a/; basename -a x/y z/w; basename -s .c a.c b.c; basename .txt .txt
+basename; echo $?; basename a b c; echo $?; basename ''
+dirname /a/b/c; dirname a; dirname /; dirname a/b/; dirname //a; dirname a//b x/y; dirname; echo $?
+base64 fruits; base64 -w 0 fruits; echo; base64 -w 10 utf8; base64 empty; base64 fruits | base64 -d
+printf 'aGVs bG8=' | base64 -d; echo $?; printf 'aGVs\nbG8=\n' | base64 -d; printf 'aGk' | base64 -d; echo $?; printf 'aG!s' | base64 -di
+md5sum fruits numbers; md5sum < fruits; md5sum missing; echo $?; md5sum fruits > s; echo x >> fruits; md5sum -c s; echo $?
+sha256sum fruits empty 'with space'; sha256sum fruits numbers | sha256sum -c; echo $?; echo bad | sha256sum -c; echo $?
+seq 100000 | md5sum; seq 100000 | sha256sum; seq 30000 | base64 | base64 -d | cmp - /dev/null; echo $?
+A=1 B=2 env -i C=3 env; env -i A=1 A=2 env; env -u HOME sh -c 'echo ${HOME-none}'; env false; echo $?; env nosuchprogram; echo $?
+X=5 printenv X; printenv NOPE; echo $?; env X=1 printenv X; env -i printenv; echo $?
+true x; echo $?; false; echo $?; yes | head -n 2; yes a b | head -n 1; echo -n x; echo -e 'a\tb'
+printf '%s %d %x %5.2f|%-5s|%05d|%c\n' a 10 255 3.14159 ab 42 xyz; printf '%s\n' a b c; printf '%b' 'a\nb\0101\n'; printf %d x; echo $?
+sleep 0; echo $?; sleep x; echo $?; sleep; echo $?; sleep 0.01 0.01; echo $?
+test -f fruits; echo $?; test -d fruits; echo $?; [ a = b ]; echo $?; [ 1 -lt 2 ]; echo $?; [ a; echo $?
+nice -n 5 nice; nice; nice -n 3 sh -c 'exit 4'; echo $?; nice nosuchprogram; echo $?
+du -s missing; echo $?; mkdir e; head -c 10000 /dev/zero > e/f; du -k e/f; du -sb e/f; ln e/f e/g; du -a e | cut -f2 | sort
+uname -s | wc -l; uname -m; uname -r; uname -n; hostname
+whoami; id -u; id -g; id -G; id -un; id nosuchuser; echo $?
+tar -cf a.tar dir fruits; tar -tf a.tar | sort; mkdir o; tar -xf a.tar -C o; diff -r dir o/dir; cmp fruits o/fruits; echo $?
+tar cf a.tar dir; rm -r dir; tar xf a.tar dir/sub; find dir | sort; tar xf a.tar nothing; echo $?
+tar -cf - fruits numbers | tar -tf -; tar -cf - fruits | tar -xOf -; tar -tf fruits; echo $?; tar -tf missing; echo $?
+PATH=$PATH:/usr/bin; tar czf a.tgz dir; tar tzf a.tgz | sort; tar tf a.tgz | wc -l; mkdir o; tar xzf a.tgz -C o; diff -r dir o/dir; echo $?
+tar cf a.tar --exclude='*.log' dir; tar tf a.tar | sort; mkdir o; tar xf a.tar -C o --strip-components=1; find o | sort
+ln -s fruits l; ln fruits h; tar cf a.tar fruits h l; mkdir o; tar xf a.tar -C o; readlink o/l; stat -c %h o/h; ls o
+kill -0 $$; echo $?; kill -0 999999999; echo $?; sh -c 'kill -TERM $$'; echo $?
 """.strip("\n")
 
 
 def split(text):
-    """One script per line; a line ending in a backslash goes on."""
+    """One script per line; a line ending in a backslash goes on.
+"""
     scripts, current = [], ""
     for line in text.split("\n"):
         current += line

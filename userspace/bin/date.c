@@ -12,6 +12,7 @@ static const char help[] =
     "  -u       universal time (UTC)   -d TIME  show this time instead of now\n"
     "  -r FILE  time of the last change of FILE\n"
     "  -I       2026-01-31             -R       Sat, 31 Jan 2026 12:00:00 +0100\n"
+    "  -Iseconds  2026-01-31T12:00:00+0100\n"
     "  -s TIME  set the clock\n\n"
     "TIME is \"2026-01-31 12:00:30\", \"12:00\", \"@seconds\", \"yesterday\", \"+3 days\",\n"
     "\"2 hours ago\".  FORMAT: %Y %m %d %H %M %S %y %b %B %a %A %j %u %V %p %I %Z\n"
@@ -21,11 +22,11 @@ int main(int argc, char **argv)
 {
     int c;
     struct timespec t;
-    const char *format = "%a %d %b %Y %H:%M:%S %Z";
+    const char *format = "%a %b %e %H:%M:%S %Z %Y";
     bool set = false;
     cmd_init(argc, argv, help);
     clock_gettime(CLOCK_REALTIME, &t);
-    while ((c = cmd_getopt(argc, argv, "ud:s:r:IR", "utc:u universal:u date:d set:s reference:r iso-8601:I "
+    while ((c = cmd_getopt(argc, argv, "ud:s:r:I?R", "utc:u universal:u date:d set:s reference:r iso-8601:I "
                            "rfc-email:R")) != -1) {
         struct stat st;
         switch (c) {
@@ -36,7 +37,11 @@ int main(int argc, char **argv)
             if (stat(cmd_optarg, &st)) cmd_die(1, "%s", cmd_optarg);
             t = st.st_mtim;
             break;
-        case 'I': format = "%Y-%m-%d"; break;
+        case 'I':
+            format = "%Y-%m-%d";
+            if (cmd_optarg && !strncmp(cmd_optarg, "seconds", strlen(cmd_optarg))) format = "%Y-%m-%dT%H:%M:%S%z";
+            else if (cmd_optarg && strcmp(cmd_optarg, "date")) cmd_usage("-I is possible with date or seconds");
+            break;
         case 'R': format = "%a, %d %b %Y %H:%M:%S %z"; break;
         }
     }
@@ -55,7 +60,7 @@ int main(int argc, char **argv)
             putchar(*f);
             continue;
         }
-        if (*++f == 'N') printf("%09ld", t.tv_nsec);
+        if (*++f == 'N') printf("%09ld", (long)t.tv_nsec);
         else if (*f == 's') printf("%lld", (long long)t.tv_sec);
         else if (*f == '%') putchar('%');
         else {

@@ -1,6 +1,5 @@
 /* base64 - encode bytes as text and back. */
 #include <cmd.h>
-#include <ctype.h>
 #include <string.h>
 
 static const char help[] =
@@ -38,10 +37,9 @@ static bool decode(FILE *f, bool ignore)
             bits += 6;
             count++;
             if (bits >= 8) putchar(v >> (bits -= 8) & 0xff);
-        } else if (!isspace(c) && !ignore) return false;
+        } else if (c != '\n' && c != '\r' && !ignore) return false;
     }
-    /* "QQ" without padding is accepted, a lone character is not. */
-    return count % 4 != 1 && padding <= 2 && (!padding || (count + padding) % 4 == 0);
+    return padding <= 2 && (count + padding) % 4 == 0;
 }
 
 int main(int argc, char **argv)

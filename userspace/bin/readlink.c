@@ -1,13 +1,16 @@
 /* readlink - print the target of a symbolic link. */
 #include <cmd.h>
+#include <errno.h>
 #include <limits.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 static const char help[] =
     "Usage: readlink [-fn] link...\n"
     "Print where symbolic links point.\n\n"
-    "  -f  follow everything and print the final absolute path\n"
+    "  -f  follow everything and print the final absolute path,\n"
+    "      whose last part need not exist\n"
     "  -n  no newline at the end\n";
 
 int main(int argc, char **argv)
@@ -25,6 +28,15 @@ int main(int argc, char **argv)
         ssize_t n = -1;
         if (full) {
             char *path = realpath(argv[i], NULL);
+            if (!path && errno == ENOENT) {             /* the last part may be missing */
+                char *copy = cmd_strdup(argv[i]);
+                char *slash = strrchr(copy, '/');
+                if (slash) *slash = 0;
+                char *dir = realpath(!slash ? "." : slash == copy ? "/" : copy, NULL);
+                if (dir && cmd_basename(argv[i])[0]) path = cmd_join(dir, cmd_basename(argv[i]));
+                free(dir);
+                free(copy);
+            }
             if (path) printf("%s%s", path, newline ? "\n" : "");
             else cmd_err("%s", argv[i]);
             free(path);
