@@ -622,7 +622,7 @@ gfx_svg *gfx_svg_parse(const char *data, size_t size)
     struct builder b;
     struct style styles[MAX_DEPTH];
     int parents[MAX_DEPTH], depth = 0, skip = 0, in_clip = -1, clip_depth = 0;
-    const char *p = data, *end = data + size;
+    const char *p = data, *end = data ? data + size : NULL;
     struct tag t;
     bool seen_root = false;
     gfx_svg *svg = data && size < 0x7ffffff0u ? malloc(sizeof(*svg)) : NULL;
