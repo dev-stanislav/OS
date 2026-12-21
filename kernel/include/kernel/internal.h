@@ -32,6 +32,7 @@ bool kernel_address_mapped(uintptr_t address, size_t size);
 void page_init(void);           /* buddy allocator from the boot memory map */
 void page_init_late(void);      /* memory above the boot direct map */
 void heap_init(void);
+u64 page_free_count(void);
 extern u64 mm_page_table_pages, mm_stack_pages, mm_heap_bytes, mm_vmalloc_bytes;
 extern u64 mm_alloc_count, mm_free_count;
 bool vmalloc_owns(const void *ptr);

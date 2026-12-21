@@ -45,9 +45,11 @@ arch_user_copy:
     mov rax, rcx
     ret
 .fix_quads:
+    ; A word straddles the end of the mapping: finish byte by byte, so that
+    ; exactly the accessible bytes are copied.
     and edx, 7
     lea rcx, [rcx * 8 + rdx]
-    jmp .done
+    jmp .bytes
 EXTABLE .quads, .fix_quads
 EXTABLE .bytes, .done
 

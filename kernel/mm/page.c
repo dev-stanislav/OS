@@ -284,6 +284,8 @@ bool is_direct_mapped(const void *va)
     return (vaddr_t)va >= DIRECT_MAP_BASE && (vaddr_t)va - DIRECT_MAP_BASE < direct_map_end;
 }
 
+u64 page_free_count(void) { return buddy.free_pages; }
+
 /* --- Statistics ------------------------------------------------------------------ */
 void mm_get_stats(struct mm_stats *out)
 {
