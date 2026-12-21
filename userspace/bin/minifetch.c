@@ -44,6 +44,7 @@ int main(int argc, char **argv)
     size_t n = 0;
     char a[16], b[16];
     cmd_init(argc, argv, help);
+    if (argc > 1) cmd_usage("no arguments are possible");
     if (minios_sysinfo(SYSINFO_SYSTEM, &s, sizeof(s), 0) < (ssize_t)sizeof(s)) cmd_die(1, "no system information");
     color = cmd_want_color(stdout);
     row(NULL, "%s@%s", cmd_uid_name(geteuid()), s.hostname);

@@ -40,6 +40,8 @@ static struct si_cpu cpu = {
     .user_ns = 5000000000ull, .system_ns = 3000000000ull, .idle_ns = 90000000000000ull, .irq_ns = 1000000000ull,
     .context_switches = 1000, .interrupts = 5000, .runnable = 1, .threads = 5,
 };
+/* The numbers belong to real processes of the build machine: tests must not
+ * send signals with killall or top. */
 static const struct si_proc procs[] = {
     {.pid = 1, .ppid = 0, .pgid = 1, .sid = 1, .name = "init", .state = 'S', .threads = 1, .fds = 4,
      .start_ns = 1000000000ull, .user_ns = 10000000, .system_ns = 20000000, .rss = 1 << 20, .vsize = 2 << 20},
