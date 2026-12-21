@@ -6,10 +6,29 @@
 #include <string.h>
 
 static const char help[] =
-    "Usage: seq [-w] [-s TEXT] [first [step]] last\n"
+    "Usage: seq [-w | -f FORMAT] [-s TEXT] [first [step]] last\n"
     "Print the numbers from first (1) to last.\n\n"
     "  -s TEXT  separator instead of a line break\n"
-    "  -w       same width with leading zeros\n";
+    "  -w       same width with leading zeros\n"
+    "  -f FORMAT  like printf, for example %03g\n";
+
+/* A format may contain one conversion of a double and nothing else. */
+static bool good_format(const char *f)
+{
+    int conversions = 0;
+    for (; *f; f++) {
+        if (*f != '%') continue;
+        if (*++f == '%') continue;
+        f += strspn(f, "-+ 0#");
+        size_t width = strspn(f, "0123456789");
+        f += width;
+        size_t precision = *f == '.' ? strspn(++f, "0123456789") : 0;
+        f += precision;
+        if (!*f || !strchr("aefgEG", *f) || width > 3 || precision > 3) return false;
+        conversions++;
+    }
+    return conversions == 1;
+}
 
 /* Returns the digits after the point. */
 static int parse(const char *s, double *v)
@@ -24,7 +43,7 @@ static int parse(const char *s, double *v)
 int main(int argc, char **argv)
 {
     int c, digits = 0, width = 0;
-    const char *separator = "\n";
+    const char *separator = "\n", *format = NULL;
     double v[3] = {1, 1, 1};
     cmd_init(argc, argv, help);
     /* Negative numbers look like options. */
@@ -35,6 +54,10 @@ int main(int argc, char **argv)
         else if (c == 's') {
             if (!argv[i][2] && i + 1 >= argc) cmd_usage("-s needs a text");
             separator = argv[i][2] ? argv[i] + 2 : argv[++i];
+        } else if (c == 'f') {
+            if (!argv[i][2] && i + 1 >= argc) cmd_usage("-f needs a format");
+            format = argv[i][2] ? argv[i] + 2 : argv[++i];
+            if (!good_format(format)) cmd_usage("'%s' is not a format for one number", format);
         } else if (!strcmp(argv[i], "--")) {
             i++;
             break;
@@ -61,7 +84,8 @@ int main(int argc, char **argv)
     double count = floor((v[2] - v[0]) / v[1] + 1e-10);
     for (double k = 0; k <= count; k++) {
         if (k) fputs(separator, stdout);
-        printf("%0*.*f", width, digits, v[0] + k * v[1]);
+        if (format) printf(format, v[0] + k * v[1]);
+        else printf("%0*.*f", width, digits, v[0] + k * v[1]);
         if (ferror(stdout)) break;
     }
     if (count >= 0) putchar('\n');

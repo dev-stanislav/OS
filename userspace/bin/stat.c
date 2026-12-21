@@ -31,19 +31,19 @@ static const char *type_name(const struct stat *st)
     return st->st_size ? "regular file" : "regular empty file";
 }
 
-static void put_time(struct timespec t)
+static void add_time(struct cbuf *b, struct timespec t)
 {
     char text[64];
     struct tm tm;
     time_t s = t.tv_sec;
     if (!localtime_r(&s, &tm)) {
-        printf("%lld", (long long)s);
+        cbuf_printf(b, "%lld", (long long)s);
         return;
     }
     strftime(text, sizeof(text), "%Y-%m-%d %H:%M:%S", &tm);
-    printf("%s.%09ld ", text, (long)t.tv_nsec);
+    cbuf_printf(b, "%s.%09ld ", text, (long)t.tv_nsec);
     strftime(text, sizeof(text), "%z", &tm);
-    fputs(text, stdout);
+    cbuf_str(b, text);
 }
 
 /* The creation time: MiniOS has it in struct stat, other systems may not. */
@@ -57,62 +57,75 @@ static struct timespec born(const struct stat *st)
 #endif
 }
 
-static void put_name(const char *path, const struct stat *st)
+static void add_name(struct cbuf *b, const char *path, const struct stat *st)
 {
     char target[1100];
     ssize_t n = S_ISLNK(st->st_mode) ? readlink(path, target, sizeof(target)) : -1;
-    fputs(path, stdout);
-    if (n >= 0) printf(" -> %.*s", (int)n, target);
+    cbuf_str(b, path);
+    if (n >= 0) cbuf_str(b, " -> "), cbuf_add(b, target, n);
 }
 
 static void formatted(const char *f, const char *path, const struct stat *st)
 {
     char mode[11];
+    struct cbuf b = {0};
     for (; *f; f++) {
         if (*f != '%' || !f[1]) {
             putchar(*f);
             continue;
         }
-        switch (*++f) {
-        case 'n': fputs(path, stdout); break;
-        case 'N': put_name(path, st); break;
-        case 's': printf("%lld", (long long)st->st_size); break;
-        case 'b': printf("%lld", (long long)st->st_blocks); break;
-        case 'B': printf("512"); break;
-        case 'o': printf("%lu", (unsigned long)st->st_blksize); break;
-        case 'F': fputs(type_name(st), stdout); break;
-        case 'a': printf("%o", (unsigned)st->st_mode & 07777); break;
-        case 'A': fputs(cmd_mode_string(mode, st->st_mode), stdout); break;
-        case 'f': printf("%x", (unsigned)st->st_mode); break;
-        case 'h': printf("%lu", (unsigned long)st->st_nlink); break;
-        case 'u': printf("%u", (unsigned)st->st_uid); break;
-        case 'U': fputs(cmd_uid_name(st->st_uid), stdout); break;
-        case 'g': printf("%u", (unsigned)st->st_gid); break;
-        case 'G': fputs(cmd_gid_name(st->st_gid), stdout); break;
-        case 'i': printf("%llu", (unsigned long long)st->st_ino); break;
-        case 'd': printf("%llu", (unsigned long long)st->st_dev); break;
-        case 't': printf("%x", (unsigned)major(st->st_rdev)); break;
-        case 'T': printf("%x", (unsigned)minor(st->st_rdev)); break;
-        case 'x': put_time(st->st_atim); break;
-        case 'y': put_time(st->st_mtim); break;
-        case 'z': put_time(st->st_ctim); break;
-        case 'w': put_time(born(st)); break;
-        case 'X': printf("%lld", (long long)st->st_atim.tv_sec); break;
-        case 'Y': printf("%lld", (long long)st->st_mtim.tv_sec); break;
-        case 'Z': printf("%lld", (long long)st->st_ctim.tv_sec); break;
-        case 'W': printf("%lld", (long long)born(st).tv_sec); break;
-        case '%': putchar('%'); break;
-        default: printf("%%%c", *f);
+        /* A width as in "%-8s". */
+        const char *digits = f + 1 + (f[1] == '-');
+        int width = 0;
+        while (*digits >= '0' && *digits <= '9' && width < 1000) width = width * 10 + *digits++ - '0';
+        bool left = f[1] == '-';
+        if (!*digits) digits = f + 1, width = 0;
+        f = digits;
+        cbuf_reset(&b);
+        switch (*f) {
+        case 'n': cbuf_str(&b, path); break;
+        case 'N': add_name(&b, path, st); break;
+        case 's': cbuf_printf(&b, "%lld", (long long)st->st_size); break;
+        case 'b': cbuf_printf(&b, "%lld", (long long)st->st_blocks); break;
+        case 'B': cbuf_printf(&b, "512"); break;
+        case 'o': cbuf_printf(&b, "%lu", (unsigned long)st->st_blksize); break;
+        case 'F': cbuf_str(&b, type_name(st)); break;
+        case 'a': cbuf_printf(&b, "%o", (unsigned)st->st_mode & 07777); break;
+        case 'A': cbuf_str(&b, cmd_mode_string(mode, st->st_mode)); break;
+        case 'f': cbuf_printf(&b, "%x", (unsigned)st->st_mode); break;
+        case 'h': cbuf_printf(&b, "%lu", (unsigned long)st->st_nlink); break;
+        case 'u': cbuf_printf(&b, "%u", (unsigned)st->st_uid); break;
+        case 'U': cbuf_str(&b, cmd_uid_name(st->st_uid)); break;
+        case 'g': cbuf_printf(&b, "%u", (unsigned)st->st_gid); break;
+        case 'G': cbuf_str(&b, cmd_gid_name(st->st_gid)); break;
+        case 'i': cbuf_printf(&b, "%llu", (unsigned long long)st->st_ino); break;
+        case 'd': cbuf_printf(&b, "%llu", (unsigned long long)st->st_dev); break;
+        case 't': cbuf_printf(&b, "%x", (unsigned)major(st->st_rdev)); break;
+        case 'T': cbuf_printf(&b, "%x", (unsigned)minor(st->st_rdev)); break;
+        case 'x': add_time(&b, st->st_atim); break;
+        case 'y': add_time(&b, st->st_mtim); break;
+        case 'z': add_time(&b, st->st_ctim); break;
+        case 'w': add_time(&b, born(st)); break;
+        case 'X': cbuf_printf(&b, "%lld", (long long)st->st_atim.tv_sec); break;
+        case 'Y': cbuf_printf(&b, "%lld", (long long)st->st_mtim.tv_sec); break;
+        case 'Z': cbuf_printf(&b, "%lld", (long long)st->st_ctim.tv_sec); break;
+        case 'W': cbuf_printf(&b, "%lld", (long long)born(st).tv_sec); break;
+        case '%': cbuf_putc(&b, '%'); break;
+        default: cbuf_printf(&b, "%%%c", *f);
         }
+        printf("%*s", left ? -width : width, b.s);
     }
+    cbuf_free(&b);
     putchar('\n');
 }
 
 static void everything(const char *path, const struct stat *st)
 {
-    printf("  File: ");
-    put_name(path, st);
-    printf("\n  Size: %-12lld Blocks: %-8lld IO block: %-6lu %s\n", (long long)st->st_size,
+    struct cbuf b = {0};
+    cbuf_str(&b, "  File: ");
+    add_name(&b, path, st);
+    puts(b.s);
+    printf("  Size: %-12lld Blocks: %-8lld IO block: %-6lu %s\n", (long long)st->st_size,
            (long long)st->st_blocks, (unsigned long)st->st_blksize, type_name(st));
     printf("Device: %-12llu Number: %-8llu Links: %lu", (unsigned long long)st->st_dev,
            (unsigned long long)st->st_ino, (unsigned long)st->st_nlink);
@@ -122,11 +135,13 @@ static void everything(const char *path, const struct stat *st)
     printf("\n  Mode: %04o/%s   Owner: %u/%s   Group: %u/%s\n", (unsigned)st->st_mode & 07777,
            cmd_mode_string(mode, st->st_mode), (unsigned)st->st_uid, cmd_uid_name(st->st_uid),
            (unsigned)st->st_gid, cmd_gid_name(st->st_gid));
-    printf("Access: "), put_time(st->st_atim);
-    printf("\nModify: "), put_time(st->st_mtim);
-    printf("\nChange: "), put_time(st->st_ctim);
-    if (born(st).tv_sec) printf("\n Birth: "), put_time(born(st));
-    putchar('\n');
+    cbuf_reset(&b);
+    cbuf_str(&b, "Access: "), add_time(&b, st->st_atim);
+    cbuf_str(&b, "\nModify: "), add_time(&b, st->st_mtim);
+    cbuf_str(&b, "\nChange: "), add_time(&b, st->st_ctim);
+    if (born(st).tv_sec) cbuf_str(&b, "\n Birth: "), add_time(&b, born(st));
+    puts(b.s);
+    cbuf_free(&b);
 }
 
 int main(int argc, char **argv)

@@ -5,15 +5,16 @@
 #include <unistd.h>
 
 static const char help[] =
-    "Usage: rm [-rfiv] file...\n"
+    "Usage: rm [-rfidv] file...\n"
     "Remove files.  There is no way to get them back.\n\n"
     "  -r  remove directories with everything inside (also -R)\n"
     "  -f  never ask, ignore missing files\n"
     "  -i  ask before each removal\n"
+    "  -d  also remove empty directories\n"
     "  -v  print what is removed\n\n"
     "The root directory, '.' and '..' are never removed.\n";
 
-static bool recursive, force, ask, verbose;
+static bool recursive, empty, force, ask, verbose;
 
 static int visit(const struct cmd_entry *e, void *context)
 {
@@ -21,6 +22,12 @@ static int visit(const struct cmd_entry *e, void *context)
     bool protected = !force && !S_ISLNK(e->st.st_mode) && access(e->path, W_OK) && isatty(0);
     (void)context;
     if (dir && !e->post) {
+        if (empty && !recursive) {
+            if (ask && !cmd_confirm("remove '%s'", e->path)) return CMD_WALK_PRUNE;
+            if (rmdir(e->path)) cmd_err("%s", e->path);
+            else if (verbose) printf("removed '%s'\n", e->path);
+            return CMD_WALK_PRUNE;
+        }
         if (!recursive) {
             cmd_errx("'%s' is a directory (use -r)", e->path);
             return CMD_WALK_PRUNE;
@@ -39,8 +46,9 @@ int main(int argc, char **argv)
 {
     int c;
     cmd_init(argc, argv, help);
-    while ((c = cmd_getopt(argc, argv, "rRfivd", "recursive:r force:f interactive:i verbose:v")) != -1) {
+    while ((c = cmd_getopt(argc, argv, "rRfivd", "recursive:r force:f interactive:i verbose:v dir:d")) != -1) {
         if (c == 'r' || c == 'R') recursive = true;
+        if (c == 'd') empty = true;
         if (c == 'f') force = true, ask = false;
         if (c == 'i') ask = true, force = false;
         if (c == 'v') verbose = true;
