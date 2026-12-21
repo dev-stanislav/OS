@@ -784,7 +784,11 @@ LIBTCCAPI TCCState *tcc_new(void)
     s->tcc_ext = 1;
     s->nocommon = 1;
     s->dollars_in_identifiers = 1; /*on by default like in gcc/clang*/
+#ifdef TCC_TARGET_MINIOS
+    s->cversion = 201112; /* like other current compilers */
+#else
     s->cversion = 199901; /* default unless -std=c11 is supplied */
+#endif
     s->warn_implicit_function_declaration = 1;
     s->ms_extensions = 1;
 
@@ -874,8 +878,14 @@ LIBTCCAPI TCCState *tcc_new(void)
 #else
     tcc_define_symbol(s, "__unix__", NULL);
     tcc_define_symbol(s, "__unix", NULL);
+# if defined TCC_TARGET_MINIOS
+    tcc_define_symbol(s, "__minios__", NULL);
+    tcc_define_symbol(s, "__ELF__", NULL);
+# else
     tcc_define_symbol(s, "unix", NULL);
-# if defined(__linux__)
+# endif
+# if defined TCC_TARGET_MINIOS
+# elif defined(__linux__)
     tcc_define_symbol(s, "__linux__", NULL);
     tcc_define_symbol(s, "__linux", NULL);
 # endif
@@ -934,6 +944,8 @@ LIBTCCAPI TCCState *tcc_new(void)
 #  endif
 # else
     tcc_define_symbol(s, "__WINT_TYPE__", "unsigned int");
+# endif
+# if !defined TCC_TARGET_MINIOS
     /* glibc defines */
     tcc_define_symbol(s, "__REDIRECT(name, proto, alias)",
         "name proto __asm__ (#alias)");
@@ -1087,6 +1099,11 @@ LIBTCCAPI int tcc_set_output_type(TCCState *s, int output_type)
 #else
     /* paths for crt objects */
     tcc_split_path(s, &s->crt_paths, &s->nb_crt_paths, CONFIG_TCC_CRTPREFIX);
+#ifdef TCC_TARGET_MINIOS
+    if ((output_type == TCC_OUTPUT_EXE || output_type == TCC_OUTPUT_MEMORY)
+        && !s->nostdlib)
+        tcc_add_crt(s, "crt0.o");
+#else
     /* add libc crt1/crti objects */
     if ((output_type == TCC_OUTPUT_EXE || output_type == TCC_OUTPUT_DLL) &&
         !s->nostdlib) {
@@ -1097,6 +1114,7 @@ LIBTCCAPI int tcc_set_output_type(TCCState *s, int output_type)
         tcc_add_crt(s, "crti.o");
 #endif
     }
+#endif /* ndef TCC_TARGET_MINIOS */
 #endif
     return 0;
 }
@@ -1142,7 +1160,12 @@ ST_FUNC int tcc_add_file_internal(TCCState *s1, const char *filename, int flags)
         case AFF_BINTYPE_REL:
             ret = tcc_load_object_file(s1, fd, 0);
             break;
-#ifndef TCC_TARGET_PE
+#ifdef TCC_TARGET_MINIOS
+        case AFF_BINTYPE_DYN:
+            tcc_error_noabort("%s: MiniOS has no shared libraries", filename);
+            ret = -2;
+            break;
+#elif !defined TCC_TARGET_PE
         case AFF_BINTYPE_DYN:
             if (s1->output_type == TCC_OUTPUT_MEMORY) {
                 ret = 0;
@@ -1172,15 +1195,19 @@ ST_FUNC int tcc_add_file_internal(TCCState *s1, const char *filename, int flags)
         default:
 #ifdef TCC_TARGET_PE
             ret = pe_load_file(s1, filename, fd);
-#elif defined(TCC_TARGET_MACHO)
+#elif defined(TCC_TARGET_MACHO) || defined TCC_TARGET_MINIOS
             ret = -1;
 #else
             /* as GNU ld, consider it is an ld script if not recognized */
             ret = tcc_load_ldscript(s1, fd);
 #endif
             if (ret < 0)
+#ifdef TCC_TARGET_MINIOS
+                tcc_error_noabort("%s: not an object file or library", filename), ret = -2;
+#else
                 tcc_error_noabort("%s: unrecognized file type %d", filename,
                                   obj_type);
+#endif
             break;
         }
         close(fd);
@@ -1230,8 +1257,13 @@ static int tcc_add_library_internal(TCCState *s, const char *fmt,
 
     for(i = 0; i < nb_paths; i++) {
         snprintf(buf, sizeof(buf), fmt, paths[i], filename);
-        if (tcc_add_file_internal(s, buf, flags | AFF_TYPE_BIN) == 0)
+        int ret = tcc_add_file_internal(s, buf, flags | AFF_TYPE_BIN);
+        if (ret == 0)
             return 0;
+#ifdef TCC_TARGET_MINIOS
+        if (ret == -2)
+            return ret; /* reported */
+#endif
     }
     return -1;
 }
@@ -1265,6 +1297,9 @@ LIBTCCAPI int tcc_add_library(TCCState *s, const char *libraryname)
 #elif defined TCC_TARGET_MACHO
     const char *libs[] = { "%s/lib%s.dylib", "%s/lib%s.a", NULL };
     const char **pp = s->static_link ? libs + 1 : libs;
+#elif defined TCC_TARGET_MINIOS
+    const char *libs[] = { "%s/lib%s.a", NULL };
+    const char **pp = libs;
 #else
     const char *libs[] = { "%s/lib%s.so", "%s/lib%s.a", NULL };
     const char **pp = s->static_link ? libs + 1 : libs;
@@ -1282,7 +1317,7 @@ LIBTCCAPI int tcc_add_library(TCCState *s, const char *libraryname)
 PUB_FUNC int tcc_add_library_err(TCCState *s1, const char *libname)
 {
     int ret = tcc_add_library(s1, libname);
-    if (ret < 0)
+    if (ret == -1)
         tcc_error_noabort("library '%s' not found", libname);
     return ret;
 }
@@ -1928,8 +1963,16 @@ reparse:
         case TCC_OPTION_std:
             if (strcmp(optarg, "=c11") == 0)
                 s->cversion = 201112;
+#ifdef TCC_TARGET_MINIOS
+            /* c89 c90 c99 c9x gnu89 ...: without the C11 macros */
+            else if (strlen(optarg) > 2 && optarg[strlen(optarg) - 2] >= '8')
+                s->cversion = 199901;
+#endif
             break;
         case TCC_OPTION_shared:
+#ifdef TCC_TARGET_MINIOS
+            tcc_error("-shared: MiniOS has no shared libraries");
+#endif
             x = TCC_OUTPUT_DLL;
             goto set_output_type;
         case TCC_OPTION_soname:
@@ -1960,7 +2003,7 @@ reparse:
             s->nostdlib = 1;
             break;
         case TCC_OPTION_run:
-#ifndef TCC_IS_NATIVE
+#if !defined TCC_IS_NATIVE && !defined TCC_MINIOS_RUN
             tcc_error("-run is not available in a cross compiler");
 #endif
             run = optarg;
@@ -2063,10 +2106,12 @@ reparse:
                 tcc_error("cannot parse %s here", r);
             tool = x;
             break;
+        case TCC_OPTION_s:
+            s->strip = 1;
+            break;
         case TCC_OPTION_traditional:
         case TCC_OPTION_pedantic:
         case TCC_OPTION_pipe:
-        case TCC_OPTION_s:
         case TCC_OPTION_C:
             /* ignored */
             break;

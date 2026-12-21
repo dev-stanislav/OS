@@ -2161,10 +2161,10 @@ ST_FUNC int gv(int rc)
             size = type_size(&vtop->type, &align);
             if (NODATA_WANTED)
                 size = 0, align = 1;
-            offset = section_add(data_section, size, align);
-            vpush_ref(&vtop->type, data_section, offset, size);
+            offset = section_add(rodata_section, size, align);
+            vpush_ref(&vtop->type, rodata_section, offset, size);
 	    vswap();
-	    init_putv(&vtop->type, data_section, offset);
+	    init_putv(&vtop->type, rodata_section, offset);
 	    vtop->r |= VT_LVAL;
         }
 #ifdef CONFIG_TCC_BCHECK
@@ -5520,9 +5520,9 @@ ST_FUNC void unary(void)
             mk_pointer(&type);
             type.t |= VT_ARRAY;
             type.ref->c = len;
-            vpush_ref(&type, data_section, data_section->data_offset, len);
+            vpush_ref(&type, rodata_section, rodata_section->data_offset, len);
             if (!NODATA_WANTED) {
-                ptr = section_ptr_add(data_section, len);
+                ptr = section_ptr_add(rodata_section, len);
                 memcpy(ptr, funcname, len);
             }
             next();
@@ -5547,6 +5547,7 @@ ST_FUNC void unary(void)
         mk_pointer(&type);
         type.t |= VT_ARRAY;
         memset(&ad, 0, sizeof(AttributeDef));
+        ad.section = rodata_section;
         decl_initializer_alloc(&type, &ad, VT_CONST, 2, 0, 0);
         break;
     case '(':
@@ -5672,6 +5673,31 @@ ST_FUNC void unary(void)
 	parse_builtin_params(0, "ee");
 	vpop();
         break;
+#ifdef TCC_TARGET_MINIOS
+    case TOK_builtin_nanf:
+    case TOK_builtin_nan:
+    case TOK_builtin_nanl:
+        /* a quiet positive NaN; the argument must be "" */
+        n = tok;
+        next();
+        skip('(');
+        if (tok != TOK_STR || tokc.str.size != 1)
+            tcc_error("only \"\" is supported as NaN argument");
+        next();
+        skip(')');
+        type.t = n == TOK_builtin_nanf ? VT_FLOAT
+            : n == TOK_builtin_nan ? VT_DOUBLE : VT_LDOUBLE;
+        type.ref = NULL;
+        vpush(&type);
+        vtop->r = VT_CONST;
+        if (n == TOK_builtin_nanf)
+            vtop->c.f = NAN;
+        else if (n == TOK_builtin_nan)
+            vtop->c.d = NAN;
+        else
+            vtop->c.ld = NAN;
+        break;
+#endif
     case TOK_builtin_types_compatible_p:
 	parse_builtin_params(0, "tt");
 	vtop[-1].type.t &= ~(VT_CONSTANT | VT_VOLATILE);
@@ -5833,6 +5859,18 @@ ST_FUNC void unary(void)
         unary();
         t = vtop->type.t & VT_BTYPE;
 	if (is_float(t)) {
+#ifdef TCC_TARGET_MINIOS
+            /* flip the sign of constants, also of NaN and infinity */
+            if ((vtop->r & (VT_VALMASK | VT_LVAL | VT_SYM)) == VT_CONST) {
+                if (t == VT_FLOAT)
+                    vtop->c.f = -vtop->c.f;
+                else if (t == VT_DOUBLE)
+                    vtop->c.d = -vtop->c.d;
+                else
+                    vtop->c.ld = -vtop->c.ld;
+                break;
+            }
+#endif
             /* In IEEE negate(x) isn't subtract(0,x), but rather
 	       subtract(-0, x).  */
 	    vpush(&vtop->type);
@@ -8010,8 +8048,12 @@ static void decl_initializer_alloc(CType *type, AttributeDef *ad, int r,
         /* allocate symbol in corresponding section */
         sec = ad->section;
         if (!sec) {
+            CType *tp = type;
+            while (tp->t & VT_ARRAY)
+                tp = &tp->ref->type;
             if (has_init)
-                sec = data_section;
+                sec = tp->t & VT_CONSTANT && !(tp->t & VT_VOLATILE)
+                    ? rodata_section : data_section;
             else if (tcc_state->nocommon)
                 sec = bss_section;
         }

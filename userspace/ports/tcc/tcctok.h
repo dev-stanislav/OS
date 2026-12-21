@@ -161,6 +161,11 @@
      DEF(TOK_builtin_frame_address, "__builtin_frame_address")
      DEF(TOK_builtin_return_address, "__builtin_return_address")
      DEF(TOK_builtin_expect, "__builtin_expect")
+#ifdef TCC_TARGET_MINIOS
+     DEF(TOK_builtin_nanf, "__builtin_nanf")
+     DEF(TOK_builtin_nan, "__builtin_nan")
+     DEF(TOK_builtin_nanl, "__builtin_nanl")
+#endif
      /*DEF(TOK_builtin_va_list, "__builtin_va_list")*/
 #if defined TCC_TARGET_PE && defined TCC_TARGET_X86_64
      DEF(TOK_builtin_va_start, "__builtin_va_start")

@@ -59,6 +59,11 @@ ST_FUNC void tccelf_new(TCCState *s)
     text_section = new_section(s, ".text", SHT_PROGBITS, SHF_ALLOC | SHF_EXECINSTR);
     data_section = new_section(s, ".data", SHT_PROGBITS, SHF_ALLOC | SHF_WRITE);
     bss_section = new_section(s, ".bss", SHT_NOBITS, SHF_ALLOC | SHF_WRITE);
+#ifdef TCC_TARGET_MINIOS
+    rodata_section = new_section(s, ".rodata", SHT_PROGBITS, SHF_ALLOC);
+#else
+    rodata_section = data_section;
+#endif
     common_section = new_section(s, ".common", SHT_NOBITS, SHF_PRIVATE);
     common_section->sh_num = SHN_COMMON;
 
@@ -702,6 +707,10 @@ ST_FUNC int set_elf_sym(Section *s, addr_t value, unsigned long size,
                 tcc_error_noabort("'%s' defined twice", name);
             }
         } else {
+#ifdef TCC_TARGET_MINIOS
+            if (shndx == SHN_UNDEF && ELFW(ST_BIND)(esym->st_info) == STB_GLOBAL)
+                return sym_index; /* a weak reference does not weaken it */
+#endif
         do_patch:
             esym->st_info = ELFW(ST_INFO)(sym_bind, sym_type);
             esym->st_shndx = shndx;
@@ -1458,7 +1467,7 @@ ST_FUNC void tcc_add_runtime(TCCState *s1)
         }
 #endif
         tcc_add_support(s1, TCC_LIBTCC1);
-#ifndef TCC_TARGET_MACHO
+#if !defined TCC_TARGET_MACHO && !defined TCC_TARGET_MINIOS
         /* add crt end if not memory output */
         if (s1->output_type != TCC_OUTPUT_MEMORY)
             tcc_add_crt(s1, "crtn.o");
@@ -2285,7 +2294,11 @@ static int tcc_write_elf_file(TCCState *s1, const char *filename, int phnum,
         mode = 0666;
     else
         mode = 0777;
+#ifdef TCC_TARGET_MINIOS
+    minios_unlink(filename); /* not if it is a device */
+#else
     unlink(filename);
+#endif
     fd = open(filename, O_WRONLY | O_CREAT | O_TRUNC | O_BINARY, mode);
     if (fd < 0) {
         tcc_error_noabort("could not write '%s'", filename);
@@ -2589,6 +2602,10 @@ LIBTCCAPI int tcc_output_file(TCCState *s, const char *filename)
     if (s->output_type != TCC_OUTPUT_OBJ) {
         ret = macho_output_file(s, filename);
     } else
+#elif defined TCC_TARGET_MINIOS
+    if (s->output_type != TCC_OUTPUT_OBJ) {
+        ret = minios_output_file(s, filename);
+    } else
 #endif
         ret = elf_output_file(s, filename);
     return ret;
@@ -2728,8 +2745,12 @@ ST_FUNC int tcc_load_object_file(TCCState *s1,
             strcmp(strsec + sh->sh_name, ".stabstr")
             )
             continue;
-	if (seencompressed
-	    && !strncmp(strsec + sh->sh_name, ".debug_", sizeof(".debug_")-1))
+	if ((seencompressed
+#ifdef TCC_TARGET_MINIOS
+	     /* executables carry no DWARF */
+	     || s1->output_type != TCC_OUTPUT_OBJ
+#endif
+	    ) && !strncmp(strsec + sh->sh_name, ".debug_", sizeof(".debug_")-1))
 	  continue;
 
 	sh = &shdr[i];
@@ -2879,6 +2900,9 @@ ST_FUNC int tcc_load_object_file(TCCState *s1,
                 sym_index = old_to_new_syms[sym_index];
                 /* ignore link_once in rel section. */
                 if (!sym_index && !sm_table[sh->sh_info].link_once
+#ifdef TCC_TARGET_MINIOS
+                    && ELFW(R_SYM)(rel->r_info) /* 0: no symbol, value 0 */
+#endif
 #ifdef TCC_TARGET_ARM
                     && type != R_ARM_V4BX
 #elif defined TCC_TARGET_RISCV64
@@ -2988,6 +3012,11 @@ static int tcc_load_alacarte(TCCState *s1, int fd, int size, int entrysize)
             sym = &((ElfW(Sym) *)s->data)[sym_index];
             if(sym->st_shndx != SHN_UNDEF)
                 continue;
+#ifdef TCC_TARGET_MINIOS
+            /* weak references do not load archive members */
+            if (ELFW(ST_BIND)(sym->st_info) == STB_WEAK)
+                continue;
+#endif
             off = get_be(ar_index + i * entrysize, entrysize);
             len = read_ar_header(fd, off, &hdr);
             if (len <= 0 || memcmp(hdr.ar_fmag, ARFMAG, 2)) {

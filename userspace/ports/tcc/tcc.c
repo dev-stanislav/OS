@@ -26,6 +26,9 @@
 
 static const char help[] =
     "Tiny C Compiler "TCC_VERSION" - Copyright (C) 2001-2006 Fabrice Bellard\n"
+#ifdef TCC_TARGET_MINIOS
+    "for MiniOS: static executables, headers and libraries in /Developer\n"
+#endif
     "Usage: tcc [options...] [-o outfile] [-c] infile(s)...\n"
     "       tcc [options...] -run infile [arguments...]\n"
     "General options:\n"
@@ -33,8 +36,13 @@ static const char help[] =
     "  -o outfile   set output filename\n"
     "  -run         run compiled source\n"
     "  -fflag       set or reset (with 'no-' prefix) 'flag' (see tcc -hh)\n"
+#ifdef TCC_TARGET_MINIOS
+    "  -std=c99     Conform to the ISO 1999 C standard.\n"
+    "  -std=c11     Conform to the ISO 2011 C standard (default).\n"
+#else
     "  -std=c99     Conform to the ISO 1999 C standard (default).\n"
     "  -std=c11     Conform to the ISO 2011 C standard.\n"
+#endif
     "  -Wwarning    set or reset (with 'no-' prefix) 'warning' (see tcc -hh)\n"
     "  -w           disable all warnings\n"
     "  --version -v show version\n"
@@ -51,11 +59,17 @@ static const char help[] =
     "  -C           keep comments (not yet implemented)\n"
     "Linker options:\n"
     "  -Ldir        add library path 'dir'\n"
+#ifdef TCC_TARGET_MINIOS
+    "  -llib        link with the library 'liblib.a'\n"
+    "  -r           generate (relocatable) object file\n"
+    "  -s           do not write a symbol table\n"
+#else
     "  -llib        link with dynamic or static library 'lib'\n"
     "  -r           generate (relocatable) object file\n"
     "  -shared      generate a shared library/dll\n"
     "  -rdynamic    export all global symbols to dynamic linker\n"
     "  -soname      set name for shared library to be used at runtime\n"
+#endif
     "  -Wl,-opt[=val]  set linker option (see tcc -hh)\n"
     "Debugger options:\n"
     "  -g           generate runtime debug info\n"
@@ -72,7 +86,7 @@ static const char help[] =
     "  -Bdir        set tcc's private include/library dir\n"
     "  -MD          generate dependency file for make\n"
     "  -MF file     specify dependency file name\n"
-#if defined(TCC_TARGET_I386) || defined(TCC_TARGET_X86_64)
+#if (defined(TCC_TARGET_I386) || defined(TCC_TARGET_X86_64)) && !defined TCC_TARGET_MINIOS
     "  -m32/64      defer to i386/x86_64 cross compiler\n"
 #endif
     "Tools:\n"
@@ -92,12 +106,18 @@ static const char help2[] =
     "  -Wp,-opt                      same as -opt\n"
     "  -include file                 include 'file' above each input file\n"
     "  -isystem dir                  add 'dir' to system include path\n"
+#ifndef TCC_TARGET_MINIOS
     "  -static                       link to static libraries (not recommended)\n"
+#endif
     "  -dumpversion                  print version\n"
     "  -print-search-dirs            print search paths\n"
     "  -dt                           with -run/-E: auto-define 'test_...' macros\n"
     "Ignored options:\n"
+#ifdef TCC_TARGET_MINIOS
+    "  --param  -pedantic  -pipe  -static  -rdynamic  -traditional\n"
+#else
     "  --param  -pedantic  -pipe  -s  -traditional\n"
+#endif
     "-W... warnings:\n"
     "  all                           turn on some (*) warnings\n"
     "  error                         stop after first warning\n"
@@ -122,10 +142,14 @@ static const char help2[] =
     "-Wl,... linker options:\n"
     "  -nostdlib                     do not link with standard crt/libs\n"
     "  -[no-]whole-archive           load lib(s) fully/only as needed\n"
+#ifdef TCC_TARGET_MINIOS
+    "  -image-base=                  set base address of executable (hexadecimal)\n"
+#else
     "  -export-all-symbols           same as -rdynamic\n"
     "  -export-dynamic               same as -rdynamic\n"
     "  -image-base= -Ttext=          set base address of executable\n"
     "  -section-alignment=           set section alignment in executable\n"
+#endif
 #ifdef TCC_TARGET_PE
     "  -file-alignment=              set PE file alignment\n"
     "  -stack=                       set PE stack reserve\n"
@@ -134,6 +158,9 @@ static const char help2[] =
     "  -oformat=[pe-* binary]        set executable output format\n"
     "Predefined macros:\n"
     "  tcc -E -dM - < nul\n"
+#elif defined TCC_TARGET_MINIOS
+    "Predefined macros:\n"
+    "  tcc -E -dM - < /dev/null\n"
 #else
     "  -rpath=                       set dynamic library search path\n"
     "  -enable-new-dtags             set DT_RUNPATH instead of DT_RPATH\n"
@@ -169,6 +196,8 @@ static const char version[] =
         " Windows"
 #elif defined(TCC_TARGET_MACHO)
         " Darwin"
+#elif defined TCC_TARGET_MINIOS
+        " MiniOS"
 #elif defined(__FreeBSD__) || defined(__FreeBSD_kernel__)
         " FreeBSD"
 #else
@@ -196,7 +225,9 @@ static void print_search_dirs(TCCState *s)
 #else
     printf("libtcc1:\n  %s/"TCC_LIBTCC1"\n", s->tcc_lib_path);
     print_dirs("crt", s->crt_paths, s->nb_crt_paths);
+#ifndef TCC_TARGET_MINIOS
     printf("elfinterp:\n  %s\n",  DEFAULT_ELFINTERP(s));
+#endif
 #endif
 }
 
@@ -362,6 +393,8 @@ redo:
         if (s->output_type == TCC_OUTPUT_MEMORY) {
 #ifdef TCC_IS_NATIVE
             ret = tcc_run(s, argc, argv);
+#elif defined TCC_MINIOS_RUN
+            ret = minios_run(s, argc, argv);
 #endif
         } else {
             if (!s->outfile)

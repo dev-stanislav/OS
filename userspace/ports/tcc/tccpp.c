@@ -3727,6 +3727,9 @@ static void tcc_predefs(CString *cstr)
     "#undef __BOTH\n"
     "#undef __MAYBE_REDIR\n"
     , -1);
+#ifdef TCC_TARGET_MINIOS
+    cstr_cat(cstr, minios_predefs, -1);
+#endif
 }
 
 ST_FUNC void preprocess_start(TCCState *s1, int filetype)

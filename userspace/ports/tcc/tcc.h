@@ -170,7 +170,12 @@ extern long double strtold (const char *__nptr, char **__endptr);
 #endif
 
 /* only native compiler supports -run */
-#if defined _WIN32 == defined TCC_TARGET_PE
+#if defined TCC_TARGET_MINIOS
+/* no code in writable memory: tcc-minios/run.c starts a temporary file */
+# if defined __minios__
+#  define TCC_MINIOS_RUN
+# endif
+#elif defined _WIN32 == defined TCC_TARGET_PE
 # if defined __i386__ && defined TCC_TARGET_I386
 #  define TCC_IS_NATIVE
 # elif defined __x86_64__ && defined TCC_TARGET_X86_64
@@ -194,7 +199,7 @@ extern long double strtold (const char *__nptr, char **__endptr);
 # endif
 #endif
 
-#if defined TCC_TARGET_PE || defined TCC_TARGET_MACHO
+#if defined TCC_TARGET_PE || defined TCC_TARGET_MACHO || defined TCC_TARGET_MINIOS
 # define ELF_OBJ_ONLY /* create elf .o but native executables */
 #endif
 
@@ -333,7 +338,9 @@ extern long double strtold (const char *__nptr, char **__endptr);
 #endif
 
 /* support using libtcc from threads */
+#ifndef TCC_TARGET_MINIOS
 #define CONFIG_TCC_SEMLOCK
+#endif
 
 #if ONE_SOURCE
 #define ST_INLN static inline
@@ -711,6 +718,7 @@ struct TCCState {
     unsigned char filetype; /* file type for compilation (NONE,C,ASM) */
     unsigned char optimize; /* only to #define __OPTIMIZE__ */
     unsigned char option_pthread; /* -pthread option */
+    unsigned char strip; /* MiniOS: -s, no symbol table in executables */
     unsigned char enable_new_dtags; /* -Wl,--enable-new-dtags */
     unsigned int  cversion; /* supported C ISO version, 199901 (the default), 201112, ... */
 
@@ -851,6 +859,7 @@ struct TCCState {
 
     /* predefined sections */
     Section *text_section, *data_section, *bss_section;
+    Section *rodata_section; /* MiniOS: strings and constants */
     Section *common_section;
     Section *cur_text_section; /* current section where function code is generated */
 #ifdef CONFIG_TCC_BCHECK
@@ -1280,7 +1289,7 @@ ST_FUNC int tcc_add_file_internal(TCCState *s1, const char *filename, int flags)
 #define AFF_BINTYPE_AR  3
 #define AFF_BINTYPE_C67 4
 
-#ifndef ELF_OBJ_ONLY
+#if !defined ELF_OBJ_ONLY || defined TCC_TARGET_MINIOS
 ST_FUNC int tcc_add_crt(TCCState *s, const char *filename);
 #endif
 #ifndef TCC_TARGET_MACHO
@@ -1746,6 +1755,13 @@ PUB_FUNC int tcc_get_dllexports(const char *filename, char **pp);
 ST_FUNC int macho_output_file(TCCState * s1, const char *filename);
 ST_FUNC int macho_load_dll(TCCState *s1, int fd, const char *filename, int lev);
 #endif
+/* ------------ tcc-minios ----------------- */
+#ifdef TCC_TARGET_MINIOS
+ST_FUNC int minios_output_file(TCCState *s1, const char *filename);
+ST_FUNC void minios_unlink(const char *name);
+ST_FUNC int minios_run(TCCState *s1, int argc, char **argv);
+ST_DATA const char minios_predefs[];
+#endif
 /* ------------ tccrun.c ----------------- */
 #ifdef TCC_IS_NATIVE
 #ifdef CONFIG_TCC_STATIC
@@ -1783,6 +1799,7 @@ ST_FUNC void gen_makedeps(TCCState *s, const char *target, const char *filename)
 
 #define text_section        TCC_STATE_VAR(text_section)
 #define data_section        TCC_STATE_VAR(data_section)
+#define rodata_section      TCC_STATE_VAR(rodata_section)
 #define bss_section         TCC_STATE_VAR(bss_section)
 #define common_section      TCC_STATE_VAR(common_section)
 #define cur_text_section    TCC_STATE_VAR(cur_text_section)
