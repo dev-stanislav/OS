@@ -1162,7 +1162,7 @@ ST_FUNC int tcc_add_file_internal(TCCState *s1, const char *filename, int flags)
             break;
 #ifdef TCC_TARGET_MINIOS
         case AFF_BINTYPE_DYN:
-            tcc_error_noabort("%s: MiniOS has no shared libraries", filename);
+            tcc_error_noabort("MiniOS has no shared libraries");
             ret = -2;
             break;
 #elif !defined TCC_TARGET_PE
@@ -1203,13 +1203,17 @@ ST_FUNC int tcc_add_file_internal(TCCState *s1, const char *filename, int flags)
 #endif
             if (ret < 0)
 #ifdef TCC_TARGET_MINIOS
-                tcc_error_noabort("%s: not an object file or library", filename), ret = -2;
+                tcc_error_noabort("not an object file or library"), ret = -2;
 #else
                 tcc_error_noabort("%s: unrecognized file type %d", filename,
                                   obj_type);
 #endif
             break;
         }
+#ifdef TCC_TARGET_MINIOS
+        if (ret == 0 && s1->nb_errors)
+            ret = -2; /* for example a symbol that is defined twice */
+#endif
         close(fd);
     } else {
         /* update target deps */
@@ -1232,7 +1236,11 @@ LIBTCCAPI int tcc_add_file(TCCState *s, const char *filename)
                 filetype = AFF_TYPE_ASMPP;
             else if (!strcmp(ext, "s"))
                 filetype = AFF_TYPE_ASM;
-            else if (!PATHCMP(ext, "c") || !PATHCMP(ext, "i"))
+            else if (!PATHCMP(ext, "c") || !PATHCMP(ext, "i")
+#ifdef TCC_TARGET_MINIOS
+                     || !PATHCMP(ext, "h")
+#endif
+                     )
                 filetype = AFF_TYPE_C;
             else
                 filetype |= AFF_TYPE_BIN;

@@ -1059,6 +1059,11 @@ typedef enum X86_64_Mode {
   x86_64_mode_integer,
   x86_64_mode_sse,
   x86_64_mode_x87
+#ifdef TCC_TARGET_MINIOS
+  /* structures of two eightbytes in one integer and one SSE register */
+  , x86_64_mode_integer_sse,
+  x86_64_mode_sse_integer
+#endif
 } X86_64_Mode;
 
 static X86_64_Mode classify_x86_64_merge(X86_64_Mode a, X86_64_Mode b)
@@ -1114,6 +1119,67 @@ static X86_64_Mode classify_x86_64_inner(CType *ty)
     return 0;
 }
 
+#ifdef TCC_TARGET_MINIOS
+/* The System V ABI gives each eightbyte of a structure its own class. */
+static void classify_x86_64_parts(CType *ty, int offset, X86_64_Mode part[2])
+{
+    int i, size, align, last = offset;
+    Sym *f;
+
+    size = type_size(ty, &align);
+    if ((ty->t & VT_BTYPE) == VT_STRUCT) {
+        for (f = ty->ref->next; f; f = f->next)
+            classify_x86_64_parts(&f->type, offset + f->c, part);
+        return;
+    }
+    if (ty->t & VT_ARRAY) {
+        size = type_size(&ty->ref->type, &align);
+        for (i = 0; i < ty->ref->c; i++)
+            classify_x86_64_parts(&ty->ref->type, offset + i * size, part);
+        return;
+    }
+    if (ty->t & VT_BITFIELD) {
+        last = offset + (BIT_POS(ty->t) + BIT_SIZE(ty->t) - 1) / 8;
+        offset += BIT_POS(ty->t) / 8;
+    } else if (offset & (align - 1))
+        part[0] = x86_64_mode_memory; /* packed */
+    for (i = offset / 8; i <= last / 8 && i < 2; i++)
+        part[i] = classify_x86_64_merge(part[i], classify_x86_64_inner(ty));
+}
+
+static X86_64_Mode classify_x86_64_struct(CType *ty)
+{
+    X86_64_Mode part[2] = { x86_64_mode_none, x86_64_mode_none };
+    classify_x86_64_parts(ty, 0, part);
+    if (part[0] == x86_64_mode_memory || part[1] == x86_64_mode_memory
+        || part[1] == x86_64_mode_x87
+        || (part[0] == x86_64_mode_x87 && part[1] != x86_64_mode_none))
+        return x86_64_mode_memory;
+    if (part[0] == x86_64_mode_integer && part[1] == x86_64_mode_sse)
+        return x86_64_mode_integer_sse;
+    if (part[0] == x86_64_mode_sse && part[1] == x86_64_mode_integer)
+        return x86_64_mode_sse_integer;
+    return classify_x86_64_merge(part[0], part[1]);
+}
+
+#define MIXED_MODE(mode) \
+    ((mode) == x86_64_mode_integer_sse || (mode) == x86_64_mode_sse_integer)
+
+/* The types of the two halves of such a structure.  The second one may have
+   only four bytes. */
+static void mixed_types(X86_64_Mode mode, int size, CType half[2])
+{
+    int i;
+    for (i = 0; i < 2; i++) {
+        half[i].ref = NULL;
+        if ((mode == x86_64_mode_integer_sse) == (i == 0))
+            half[i].t = VT_UNSIGNED | (i && size <= 12 ? VT_INT : VT_LLONG);
+        else
+            half[i].t = i && size <= 12 ? VT_FLOAT : VT_DOUBLE;
+    }
+}
+#endif
+
 static X86_64_Mode classify_x86_64_arg(CType *ty, CType *ret, int *psize, int *palign, int *reg_count)
 {
     X86_64_Mode mode;
@@ -1133,6 +1199,11 @@ static X86_64_Mode classify_x86_64_arg(CType *ty, CType *ret, int *psize, int *p
         if (size > 16) {
             mode = x86_64_mode_memory;
         } else {
+#ifdef TCC_TARGET_MINIOS
+            if ((ty->t & VT_BTYPE) == VT_STRUCT)
+                mode = classify_x86_64_struct(ty);
+            else
+#endif
             mode = classify_x86_64_inner(ty);
             switch (mode) {
             case x86_64_mode_integer:
@@ -1193,6 +1264,10 @@ ST_FUNC int classify_x86_64_va_arg(CType *ty)
     default: return __va_stack;
     case x86_64_mode_integer: return __va_gen_reg;
     case x86_64_mode_sse: return __va_float_reg;
+#ifdef TCC_TARGET_MINIOS
+    case x86_64_mode_integer_sse: return 3; /* for __va_arg_mixed() */
+    case x86_64_mode_sse_integer: return 4;
+#endif
     }
 }
 
@@ -1203,8 +1278,64 @@ ST_FUNC int gfunc_sret(CType *vt, int variadic, CType *ret, int *ret_align, int 
     int size, align, reg_count;
     *ret_align = 1; // Never have to re-align return values for x86-64
     *regsize = 8;
+#ifdef TCC_TARGET_MINIOS
+    size = classify_x86_64_arg(vt, ret, &size, &align, &reg_count);
+    return size == x86_64_mode_memory ? 0 : MIXED_MODE(size) ? -1 : 1;
+#else
     return (classify_x86_64_arg(vt, ret, &size, &align, &reg_count) != x86_64_mode_memory);
+#endif
 }
+
+#ifdef TCC_TARGET_MINIOS
+/* The structure on vtop is returned in %rax and %xmm0: load or store them. */
+ST_FUNC void arch_transfer_ret_regs(int aftercall)
+{
+    CType type = vtop->type, half[2];
+    int i, size, align, reg_count;
+    X86_64_Mode mode = classify_x86_64_arg(&type, NULL, &size, &align, &reg_count);
+
+    size = type_size(&type, &align);
+    if (!aftercall && vtop->r != (VT_LOCAL | VT_LVAL)) {
+        /* its address may be in %rax: make a copy in the stack frame */
+        loc = (loc - size) & -align;
+        i = loc;
+        vset(&type, VT_LOCAL | VT_LVAL, i);
+        vswap();
+        vstore();
+        vpop();
+        vset(&type, VT_LOCAL | VT_LVAL, i);
+    }
+    mixed_types(mode, size, half);
+    vpushv(vtop);
+    for (i = 0; i < 2; i++) {
+        vtop->type = half[i];
+        (aftercall ? store : load)(is_float(half[i].t) ? TREG_XMM0 : TREG_RAX, vtop);
+        vtop->c.i += 8;
+    }
+    vtop--;
+}
+
+/* Replaces the structure that is i entries below vtop by its two halves. */
+static void split_mixed_arg(int i, X86_64_Mode mode)
+{
+    CType half[2];
+    int align;
+
+    mixed_types(mode, type_size(&vtop[-i].type, &align), half);
+    if ((vtop[-i].r & VT_VALMASK) < VT_CONST)
+        save_reg(vtop[-i].r); /* both halves need the address */
+    vpushv(&vtop[-i]);
+    gaddrof();
+    vtop->type.t = VT_LLONG;
+    vtop->type.ref = NULL;
+    vpushi(8);
+    gen_op('+');
+    vtop->r |= VT_LVAL;
+    vtop->type = half[1];
+    vtop[-i - 1].type = half[0];
+    vrott(i + 1);
+}
+#endif
 
 #define REGN 6
 static const uint8_t arg_regs[REGN] = {
@@ -1235,6 +1366,27 @@ void gfunc_call(int nb_args)
 #ifdef CONFIG_TCC_BCHECK
     if (tcc_state->do_bounds_check)
         gbound_args(nb_args);
+#endif
+
+#ifdef TCC_TARGET_MINIOS
+    /* Pass structures in one integer and one SSE register like two arguments,
+       if both registers are free. */
+    if ((vtop->r & VT_VALMASK) == VT_CMP)
+        gv(RC_INT);
+    for(i = nb_args - 1; i >= 0; i--) {
+        mode = classify_x86_64_arg(&vtop[-i].type, NULL, &size, &align, &reg_count);
+        if (mode == x86_64_mode_sse && nb_sse_args + reg_count <= 8) {
+            nb_sse_args += reg_count;
+        } else if (mode == x86_64_mode_integer && nb_reg_args + reg_count <= REGN) {
+            nb_reg_args += reg_count;
+        } else if (MIXED_MODE(mode) && nb_sse_args < 8 && nb_reg_args < REGN) {
+            nb_sse_args++, nb_reg_args++;
+            split_mixed_arg(i, mode);
+            nb_args++;
+        }
+    }
+    nb_reg_args = nb_sse_args = 0;
+    onstack = tcc_realloc(onstack, nb_args + 1);
 #endif
 
     /* calculate the number of integer/float register arguments, remember
@@ -1448,6 +1600,11 @@ void gfunc_prolog(Sym *func_sym)
         seen_reg_num = seen_sse_num = 0;
         /* frame pointer and return address */
         seen_stack_size = PTR_SIZE * 2;
+#ifdef TCC_TARGET_MINIOS
+        /* the address of a structure to return */
+        if (classify_x86_64_arg(&func_vt, NULL, &size, &align, &reg_count) == x86_64_mode_memory)
+            seen_reg_num = 1;
+#endif
         /* count the number of seen parameters */
         sym = func_type->ref;
         while ((sym = sym->next) != NULL) {
@@ -1470,6 +1627,14 @@ void gfunc_prolog(Sym *func_sym)
 		    goto stack_arg;
 		seen_sse_num += reg_count;
                 break;
+#ifdef TCC_TARGET_MINIOS
+            case x86_64_mode_integer_sse:
+            case x86_64_mode_sse_integer:
+                if (seen_reg_num == REGN || seen_sse_num == 8)
+                    goto stack_arg;
+                seen_reg_num++, seen_sse_num++;
+                break;
+#endif
             }
         }
 
@@ -1544,6 +1709,20 @@ void gfunc_prolog(Sym *func_sym)
             }
             break;
             
+#ifdef TCC_TARGET_MINIOS
+        case x86_64_mode_integer_sse:
+        case x86_64_mode_sse_integer:
+            if (reg_param_index < REGN && sse_param_index < 8) {
+                i = mode == x86_64_mode_sse_integer ? 8 : 0;
+                loc -= 16;
+                param_addr = loc;
+                gen_modrm64(0x89, arg_regs[reg_param_index++], VT_LOCAL, NULL, param_addr + i);
+                o(0xd60f66); /* movq */
+                gen_modrm(sse_param_index++, VT_LOCAL, NULL, param_addr + 8 - i);
+                break;
+            }
+            /* fall through */
+#endif
         case x86_64_mode_memory:
         case x86_64_mode_x87:
             addr = (addr + align - 1) & -align;

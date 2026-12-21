@@ -1902,6 +1902,9 @@ ST_FUNC void preprocess(int is_bof)
             ch = file->buf_ptr[0];
             goto the_end;
         }
+#ifdef TCC_TARGET_MINIOS
+        --s1->include_stack_ptr; /* the message is about this file */
+#endif
         tcc_error("include file '%s' not found", buf);
 include_done:
         --s1->include_stack_ptr;
@@ -2088,9 +2091,31 @@ static void parse_escape_string(CString *outstr, const uint8_t *buf, int is_long
                 }
                 c = n;
                 goto add_char_nonext;
+#ifdef TCC_TARGET_MINIOS
+            case 'u':
+            case 'U': { /* a character by its number, UTF-8 in narrow strings */
+                int digits = c == 'u' ? 4 : 8;
+                for (n = 0, p++; digits && (isnum(*p) || (toup(*p) >= 'A' && toup(*p) <= 'F')); digits--, p++)
+                    n = n * 16 + (isnum(*p) ? *p - '0' : toup(*p) - 'A' + 10);
+                if (digits || n < 0 || n > 0x10ffff || (n >= 0xd800 && n < 0xe000))
+                    tcc_error("invalid universal character name");
+                c = n;
+                if (is_long || c < 0x80)
+                    goto add_char_nonext;
+                if (c >= 0x10000)
+                    cstr_ccat(outstr, 0xf0 | c >> 18);
+                if (c >= 0x800)
+                    cstr_ccat(outstr, c >= 0x10000 ? 0x80 | (c >> 12 & 63) : 0xe0 | c >> 12);
+                cstr_ccat(outstr, c >= 0x800 ? 0x80 | (c >> 6 & 63) : 0xc0 | c >> 6);
+                c = 0x80 | (c & 63);
+                goto add_char_nonext;
+            }
+            case 'x':
+#else
             case 'x':
             case 'u':
             case 'U':
+#endif
                 p++;
                 n = 0;
                 for(;;) {
@@ -2723,7 +2748,10 @@ maybe_newline:
     case 'i': case 'j': case 'k': case 'l':
     case 'm': case 'n': case 'o': case 'p':
     case 'q': case 'r': case 's': case 't':
-    case 'u': case 'v': case 'w': case 'x':
+#ifndef TCC_TARGET_MINIOS
+    case 'u':
+#endif
+    case 'v': case 'w': case 'x':
     case 'y': case 'z': 
     case 'A': case 'B': case 'C': case 'D':
     case 'E': case 'F': case 'G': case 'H':
@@ -2773,6 +2801,24 @@ maybe_newline:
         }
         tok = ts->tok;
         break;
+#ifdef TCC_TARGET_MINIOS
+    case 'u': /* u8"string" is the same as "string" */
+        t = p[1] == '8' ? p[2] : p[1];
+        if (t != '\\' && t != '\"')
+            goto parse_ident_fast;
+        cstr_reset(&tokcstr);
+        cstr_ccat(&tokcstr, 'u');
+        PEEKC(c, p);
+        if (c == '8') {
+            PEEKC(c, p);
+            if (c == '\"') {
+                is_long = 0;
+                goto str_const;
+            }
+            cstr_ccat(&tokcstr, '8');
+        }
+        goto parse_ident_slow;
+#endif
     case 'L':
         t = p[1];
         if (t != '\\' && t != '\'' && t != '\"') {
@@ -3642,7 +3688,15 @@ static void tcc_predefs(CString *cstr)
     "}__builtin_va_list[1];\n"
     "void*__va_arg(__builtin_va_list ap,int arg_type,int size,int align);\n"
     "#define __builtin_va_start(ap,last) (*(ap)=*(__builtin_va_list)((char*)__builtin_frame_address(0)-24))\n"
+#ifdef TCC_TARGET_MINIOS
+    /* structures in registers of two kinds are put together in a local array */
+    "void*__va_arg_mixed(__builtin_va_list ap,int arg_type,int size,long*copy);\n"
+    "#define __builtin_va_arg(ap,t) (*(t*)(__builtin_choose_expr(__builtin_va_arg_types(t)<3,"
+        "__va_arg(ap,__builtin_va_arg_types(t),sizeof(t),__alignof__(t)),"
+        "__va_arg_mixed(ap,__builtin_va_arg_types(t),sizeof(t),(long[2]){0}))))\n"
+#else
     "#define __builtin_va_arg(ap,t) (*(t*)(__va_arg(ap,__builtin_va_arg_types(t),sizeof(t),__alignof__(t))))\n"
+#endif
     "#define __builtin_va_copy(dest,src) (*(dest)=*(src))\n"
 #else /* TCC_TARGET_PE */
     "typedef char*__builtin_va_list;\n"
