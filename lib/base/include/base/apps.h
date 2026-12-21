@@ -47,14 +47,16 @@ std::string iconPath(const std::string& name);          // "symbols/search" -> S
 std::vector<AppInfo> appsForFile(const std::string& path);      // default app first
 bool setDefaultApp(const std::string& mime, const std::string& appId);
 
-// Start programs detached from the caller, in their own session.
+// Starting programs, detached from the caller.
 struct LaunchResult {
     bool ok = false;
     pid_t pid = 0;                      // 0 when a running instance was used
     std::string error;
 };
-// Existing instances of single-instance applications receive the files instead
-// (through the window server).
+// A running instance of a single-instance application receives the files instead
+// (through the window server).  Otherwise the desktop shell starts the program
+// ("launch", <luma/session.h>), so that it can show progress and notice crashes;
+// without a shell (tests, recovery) it is started directly.
 LaunchResult launchApp(const std::string& id, const std::vector<std::string>& files = {});
 // Opens documents, folders, URLs and application bundles like a double click.
 LaunchResult openPath(const std::string& path);
