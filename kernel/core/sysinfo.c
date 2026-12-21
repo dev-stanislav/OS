@@ -30,6 +30,11 @@ int sysinfo_register(int what, sysinfo_fn fn)
     return 0;
 }
 
+void sysinfo_unregister(int what)
+{
+    if (what > 0 && what < SYSINFO_KINDS) providers[what] = NULL;
+}
+
 SYSCALL4(sysinfo, int, what, void __user *, buf, size_t, size, uintptr_t, arg)
 {
     if (what <= 0 || what >= SYSINFO_KINDS || !providers[what]) return -EINVAL;

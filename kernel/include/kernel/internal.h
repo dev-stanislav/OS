@@ -66,8 +66,9 @@ extern list_t all_threads;
 
 /* --- Interrupts and system calls --------------------------------------------- */
 void irq_dispatch(unsigned irq);
+ssize_t irq_sysinfo(void *buf, size_t size, uintptr_t arg);     /* SYSINFO_IRQS */
 extern u64 stat_interrupts, stat_syscalls, stat_page_faults;
 extern const syscall_fn_t syscall_table[MINIOS_SYSCALL_MAX];
 void random_init(void);
 void random_irq_sample(unsigned irq);
-void sysinfo_init_core(void);
+void sysinfo_unregister(int what);

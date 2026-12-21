@@ -150,7 +150,7 @@ void irq_dispatch(unsigned irq)
     sched_irq_time(ktime_ns() - start);
 }
 
-static ssize_t sysinfo_irqs(void *buf, size_t size, uintptr_t arg)
+ssize_t irq_sysinfo(void *buf, size_t size, uintptr_t arg)
 {
     (void)arg;
     struct si_irq *out = buf;
@@ -175,5 +175,5 @@ static ssize_t sysinfo_irqs(void *buf, size_t size, uintptr_t arg)
     }
     return (ssize_t)(n * sizeof(*out));
 }
-static int irq_sysinfo_init(void) { return sysinfo_register(SYSINFO_IRQS, sysinfo_irqs); }
+static int irq_sysinfo_init(void) { return sysinfo_register(SYSINFO_IRQS, irq_sysinfo); }
 INITCALL_CORE(irq_sysinfo_init);
