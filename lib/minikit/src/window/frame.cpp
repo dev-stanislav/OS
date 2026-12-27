@@ -77,33 +77,16 @@ void TitleBar::paintLamp(Painter& p, int i) const
     Point c = box.center();
     bool available = lampAvailable(i);
     gfx_canvas* g = p.canvas();
+    static constexpr Color lamps[] = {0xffff5e59,0xffffbd35,0xff2dcc51};
+    Color fill=available && (group_ || d_->active) ? lamps[i] : t.track;
+    if (pressed_ == i && hot_ == i) fill=gfx_mix(fill,0xff000000,.2f);
+    p.circle(c,6.75f,gfx_mix(fill,0xff101528,.18f));
+    p.circle(c,6.1f,fill);
     if (!group_ || !available) {
-        Color color = d_->active && available ? t.textSecondary : t.textDisabled;
-        if (i == 2) {
-            p.circle(c, 6, color);
-            return;
-        }
-        gfx_path* path = gfx_path_create();
-        if (!path) return;
-        gfx_path_ellipse(path, {c.x - 5.25f, c.y - 5.25f, 10.5f, 10.5f});
-        gfx_paint paint = gfx_paint_color(color);
-        gfx_stroke_path(g, path, &paint, 1.5f, GFX_CAP_BUTT, GFX_JOIN_ROUND);
-        if (i == 1) {
-            gfx_path_reset(path);
-            gfx_path_move(path, c.x + 5.25f, c.y);
-            gfx_path_arc(path, c.x, c.y, 5.25f, 0, 3.14159265f);
-            gfx_path_close(path);
-            gfx_fill_path(g, path, &paint, GFX_NONZERO);
-        }
-        gfx_path_destroy(path);
-        if (i == 0 && d_->modified) p.circle(c, 2, color);
+        if (i==0 && d_->modified) p.circle(c,2.6f,0x99000000);
         return;
     }
-    bool lit = hot_ == i;
-    Color fill = !lit ? t.track : i == 0 ? t.dangerFill : t.lumen;
-    Color ink = !lit ? t.textSecondary : i == 0 ? t.onAccent : t.onLumen;
-    if (lit && pressed_ == i) fill = gfx_mix(fill, 0xff000000, 0.12f);
-    p.circle(c, 8, fill);
+    Color ink=0xb3121621;
     static const char* const symbols[] = {
         "M7.25 7.25l5.5 5.5M12.75 7.25l-5.5 5.5", "M6.5 10h7",
         "M10.75 6.5h2.75v2.75M9.25 13.5H6.5v-2.75M13.25 6.75l-2.5 2.5M6.75 13.25l2.5-2.5",
@@ -127,7 +110,8 @@ void TitleBar::paint(Painter& p)
     const Theme& t = theme();
     WindowStyle style = d_->options.style;
     if (style != WindowStyle::FullContent) {
-        p.fill(bounds(), d_->active ? t.toolbar : t.toolbarInactive);
+        if (d_->solid || !d_->glassToolbar()) p.fill(bounds(), d_->active ? t.toolbar : t.toolbarInactive);
+        else p.gradient(bounds(),0,0x20ffffff,0x02ffffff);
         p.hline(0, bounds().h - 1 / layoutScale, bounds().w, t.separator);
         const std::string& title = d_->options.title;
         if (center->children().empty() && !title.empty()) {
@@ -242,7 +226,7 @@ void WindowFrame::paintOver(Painter& p)
     bool full = d_->state & (LUMA_STATE_ZOOMED | LUMA_STATE_FULLSCREEN | LUMA_STATE_SNAPPED);
     // In the dark theme floating surfaces catch the light on their edge.
     if (t.highContrast) p.stroke(bounds(), full ? 0 : d_->radius, 1, t.text);
-    else if (t.dark && !full) p.stroke(bounds(), d_->radius, 1, 0x1fffffff);
+    else if (!full) p.stroke(bounds(), d_->radius, 1, t.dark ? 0x30ffffff : 0x6bffffff);
 }
 
 uint32_t WindowFrame::edgesAt(Point p) const

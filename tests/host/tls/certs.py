@@ -70,7 +70,8 @@ def create(directory, names=None):
     System/Library/Certificates/ca.pem below directory."""
     path = lambda name: os.path.join(directory, name)
     with open(path("ca.cnf"), "w") as file:
-        file.write(CONFIG % {"dir": directory})
+        # OpenSSL interprets backslashes in configuration values as escapes.
+        file.write(CONFIG % {"dir": os.fspath(directory).replace(os.sep, "/")})
     open(path("index.txt"), "w").close()
     for name, bits in KEYS.items():
         if bits:

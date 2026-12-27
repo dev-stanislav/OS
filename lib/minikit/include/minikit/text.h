@@ -14,6 +14,7 @@ public:
     std::string placeholder;
     bool secure = false;                        // password dots, no copying
     bool clearButton = false;
+    bool inlineFocus = true;                   // off when the parent paints a focus ring
     bool plain = false;                         // no border (inline editing)
     bool toolbar = false;                       // tinted, no line until focused
     Icon icon;

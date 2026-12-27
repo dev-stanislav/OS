@@ -32,16 +32,17 @@ struct MaterialStyle {
     float saturation;
     uint32_t tintLight, tintDark;       // 0xAARRGGBB, not premultiplied
     uint32_t solidLight, solidDark;     // transparency off, moving windows
+    int lens = 0;                       // 0..256, refraction and rim light on rounded edges
 };
 inline constexpr MaterialStyle kMaterials[] = {
     {0, 1.0f, 0, 0, 0, 0},                                              // NONE
-    {36, 1.3f, 0xdbeae8e3, 0xdb2c2a28, 0xffeae8e3, 0xff2c2a28},         // SIDEBAR  0.86
-    {36, 1.3f, 0xdbfbfaf8, 0xdb32302d, 0xfffbfaf8, 0xff32302d},         // TITLEBAR (toolbar)
-    {30, 1.5f, 0xe0fbfaf8, 0xdb33312e, 0xfffbfaf8, 0xff33312e},         // MENU     0.88 / 0.86
-    {24, 1.4f, 0xb8faf8f5, 0x9e201f1d, 0xfffbfaf8, 0xff32302d},         // PANEL = menu-bar
-    {24, 1.4f, 0x8cf6f3ee, 0x8c2b2927, 0xfff4f3f0, 0xff262523},         // DOCK     0.55
+    {24, 1.3f, 0xbef5f8ff, 0xc51b202b, 0xffeae8e3, 0xff2c2a28},         // SIDEBAR
+    {20, 1.2f, 0xd2fcfdff, 0xce242734, 0xfffbfaf8, 0xff32302d},         // TITLEBAR
+    {18, 1.3f, 0xd4fcfdff, 0xd2222530, 0xfffbfaf8, 0xff33312e, 92},     // MENU
+    {14, 1.2f, 0xadfbfdff, 0xae101524, 0xfffbfaf8, 0xff32302d, 110},    // PANEL
+    {12, 1.3f, 0x55f8fcff, 0x63101b30, 0xfff4f3f0, 0xff262523, 256},    // DOCK
     {36, 1.5f, 0xccf4f2ee, 0xc7282624, 0xfff4f3f0, 0xff262523},         // OVERLAY = panel
-    {36, 1.5f, 0xccf4f2ee, 0xc7282624, 0xfff4f3f0, 0xff262523},         // HUD = panel
+    {20, 1.3f, 0xbdf9fbff, 0xbd171d2d, 0xfff4f3f0, 0xff262523, 174},    // HUD
 };
 inline constexpr int kMaterialKinds = sizeof(kMaterials) / sizeof(kMaterials[0]);
 

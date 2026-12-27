@@ -78,7 +78,11 @@ void log_alert(const char *fmt, ...)
     va_end(ap);
 }
 
-void log_sync(void)
+void log_close(void)
 {
-    if (fd >= 0) fsync(fd);
+    /* Leave no writer open when init remounts the root read-only. */
+    if (fd < 0) return;
+    fsync(fd);
+    close(fd);
+    fd = -1;
 }

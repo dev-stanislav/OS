@@ -1,6 +1,7 @@
 # The same bytes on every platform: shell scripts, manifests and linker scripts
 # must not get CR LF line ends on Windows.
 * text=auto eol=lf
+*.cmd text eol=crlf
 *.png binary
 *.jpg binary
 *.gif binary

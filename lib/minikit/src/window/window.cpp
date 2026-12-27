@@ -120,9 +120,15 @@ bool Window::Private::translucentSidebar() const
     // sidebar is the normal look of the design.
     return sidebarWidth > 0 && connected() && !theme().reduceTransparency && sidebarMaterial();
 }
+bool Window::Private::glassToolbar() const
+{
+    return connected() && drawsBackground && kind < LUMA_KIND_POPUP &&
+           barHeight() > 0 && options.style != WindowStyle::FullContent &&
+           !theme().reduceTransparency && !theme().highContrast;
+}
 bool Window::Private::opaque() const
 {
-    return !popup() && drawsBackground && !translucentSidebar() && kind < LUMA_KIND_DESKTOP;
+    return !popup() && drawsBackground && !glassToolbar() && !translucentSidebar() && kind < LUMA_KIND_DESKTOP;
 }
 
 View* Window::content() const { return d->contentHost; }
@@ -150,6 +156,8 @@ void Window::Private::updateMaterials()
     int w = toPixels(size.w), h = toPixels(size.h);
     if (kind == LUMA_KIND_POPUP && !theme().reduceTransparency && items.empty())
         items.push_back({{0, 0, w, h}, toPixels(radius), LUMA_MATERIAL_MENU});
+    if (glassToolbar())
+        items.push_back({{0, 0, w, toPixels(barHeight())}, 0, LUMA_MATERIAL_TITLEBAR});
     if (translucentSidebar()) {
         int top = options.style == WindowStyle::FullContent ? 0 : toPixels(barHeight());
         items.push_back({{0, top, toPixels(sidebarWidth), h - top}, 0, LUMA_MATERIAL_SIDEBAR});
@@ -549,7 +557,9 @@ int Window::Private::drawFrame()
     gfx_region now = damage;
     gfx_region_clear(&damage);                              // paint() may invalidate again
     for (auto& other : buffers)
-        for (int i = 0; i < now.count; i++) gfx_region_add(&other->stale, gfx_rect_intersect(now.rects[i], {0, 0, other->surface.width, other->surface.height}));
+        for (int i = 0; i < now.count; i++)
+            gfx_region_add(&other->stale,
+                           gfx_rect_intersect(now.rects[i], {0, 0, other->surface.width, other->surface.height}));
     // Pixels that only this buffer missed are copied from the one on screen.
     bool copyable = front && front != b && front->surface.width == all.w && front->surface.height == all.h &&
                     front->surface.opaque == b->surface.opaque;

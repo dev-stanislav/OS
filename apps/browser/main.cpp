@@ -1,0 +1,875 @@
+#include "page.h"
+#include <cmath>
+#include <cerrno>
+#include <cstdlib>
+#include <unistd.h>
+
+namespace ripple
+{
+using namespace mk;
+namespace
+{
+constexpr float tabHeight = 36, foot = 25;
+struct Tab {
+    std::shared_ptr<Page> page, pending;
+    struct Visit {
+        string url;
+        float offset = -1;
+    };
+    vector<Visit> history;
+    string destination;
+    float zoom = 1;
+    bool restore = false;
+    int pos = -1;
+    float top = 0;
+    string title() const
+    {
+        if (pending) return "Завантаження…";
+        if (!page) return "Нова вкладка";
+        return page->title.empty() ? "Ripple" : page->title;
+    }
+    string url() const { return pending ? destination : pos >= 0 ? history[pos].url : string(); }
+    void stop()
+    {
+        if (pending) pending->cancel.store(true);
+        pending.reset();
+    }
+};
+
+struct Location final : View {
+    TextField* input;
+    bool https = false;
+    Location()
+    {
+        input = add<TextField>("", "Введіть вебадресу");
+        input->plain = true;
+        input->inlineFocus = false;
+        input->font = {14};
+        input->clearButton = true;
+        layout.grow = 1;
+    }
+    Size measure(Size) override { return {310, 33}; }
+    void arrange() override { input->setFrame(bounds().inset({32, 2, 9, 2})); }
+    void paint(Painter& p) override
+    {
+        p.fill(bounds(), 16, theme().dark ? 0x88212b3b : 0xd9ffffff);
+        p.stroke(bounds(), 16, input->focused() ? 2 : 1, input->focused() ? theme().accent : theme().separator);
+        p.icon(https ? "symbols/lock" : "symbols/globe", {11, bounds().h / 2 - 8, 16, 16}, theme().textSecondary);
+    }
+    bool mouseDown(const MouseEvent&) override
+    {
+        input->focus();
+        return true;
+    }
+};
+
+class Browser final : public View
+{
+    Window* host;
+    Location* address;
+    Button *backBtn, *nextBtn, *reloadBtn, *readerBtn, *bookmarkBtn;
+    vector<std::shared_ptr<Tab>> tabs;
+    int active = 0, match = 0;
+    bool dragging = false;
+    float grab = 0;
+    string hover;
+    vector<string> favorites;
+    struct Transfer {
+        string url, file, error, savedPath;
+        std::atomic<bool> cancelled{false};
+        std::atomic<unsigned> bytes{0};
+    };
+    std::shared_ptr<Transfer> transfer;
+    int timer = 0, notifications = 0, notifyFd = -1;
+    void openDownloads()
+    {
+        auto result = base::launchApp("files", {base::userDir("Downloads")});
+        if (!result.ok) showError(host, "Завантаження", result.error);
+    }
+    void done(const string& path)
+    {
+        base::Notification n;
+        n.id = "download";
+        n.title = "Збережено в «Завантаження»";
+        n.body = base::pathName(path);
+        n.actions.emplace_back("open", "Показати у Файлах");
+        if (!base::postNotification("browser", n)) {
+            showAlert(host, {.title = n.title, .message = n.body, .buttons = {"Гаразд", "Відкрити папку"}},
+                      [this](int i, bool) {
+                          if (i == 1) openDownloads();
+                      });
+            return;
+        }
+        int fd = base::notificationFd();
+        if (fd == notifyFd) return;
+        if (notifications) unwatchFd(notifications);
+        notifyFd = fd;
+        notifications = watchFd(fd, true, false, [this] {
+            string key, action;
+            while (base::nextNotificationAction(&key, &action))
+                if (key == "download" && action == "open") openDownloads();
+            if (base::notificationFd() < 0) {
+                unwatchFd(notifications);
+                notifications = 0;
+                notifyFd = -1;
+            }
+        });
+    }
+    void download(string url, bool current = false)
+    {
+        if (transfer) {
+            showError(host, "Завантаження", "Дочекайтеся завершення попереднього завантаження.");
+            return;
+        }
+        http::Url parsed;
+        if (!http::Url::parse(url, &parsed) || (parsed.scheme != "http" && parsed.scheme != "https")) return;
+        if (current && (tab().pending || !page() || page()->source.empty())) return;
+        string folder = base::userDir("Downloads");
+        if (!base::makeDirs(folder)) {
+            showError(host, "Завантаження", "Не вдалося відкрити папку.");
+            return;
+        }
+        string name = base::pathName(parsed.path);
+        if (name.empty() || name.front() == '.' || base::endsWith(parsed.path, "/")) name = parsed.host;
+        for (auto& c : name)
+            if (static_cast<unsigned char>(c) < 32 || c == '/' || c == '\\' || c == ':') c = '_';
+        if (name.empty() || name.size() > 160 || name[0] == '.' || !base::utf8Valid(name)) name = "index";
+        if (current && !base::endsWith(base::lower(name), ".html") && !base::endsWith(base::lower(name), ".htm"))
+            name += ".html";
+        auto job = transfer = std::make_shared<Transfer>();
+        job->url = web::urlWithoutFragment(url);
+        job->file = base::pathJoin(folder, base::uniqueName(folder, name));
+        auto saved = current ? tab().page : std::shared_ptr<Page>{};
+        std::weak_ptr<int> guard = alive;
+        timer = startTimer(250, true, [this] { invalidate(); });
+        Application::get().setBadge("↓");
+        runAsync(
+            [job, saved, folder, name] {
+                // Publish only complete files. A second download, or a document
+                // created by another application, must never be overwritten.
+                string tmp = base::pathJoin(folder, ".ripple-XXXXXX");
+                int fd = mkstemp(tmp.data());
+                if (fd < 0) {
+                    job->error = base::errorText(errno);
+                    return;
+                }
+                close(fd);
+                http::Request req;
+                req.url = job->url;
+                req.headers = {{"User-Agent", "Mozilla/5.0 (MiniOS; x86) Ripple/1.0"}};
+                req.maxBody = 32u << 20;
+                req.totalMs = 90000;
+                req.onProgress = [job](uint64_t done, uint64_t total) {
+                    job->bytes = unsigned(done);
+                    return !job->cancelled.load() && done <= 32u << 20 && total <= 32u << 20;
+                };
+                http::Response reply;
+                bool success =
+                    saved ? base::writeFile(tmp, saved->source, 0600) : http::download(req, tmp, &reply);
+                if (!success)
+                    job->error = saved                 ? base::errorText(errno)
+                                 : reply.error.empty() ? "Помилка завантаження."
+                                                       : reply.error;
+                else if (!job->cancelled.load()) {
+                    string target = name;
+                    string mime = reply.contentType();
+                    auto lower = base::lower(name);
+                    if (mime == "text/html" && !base::endsWith(lower, ".html") && !base::endsWith(lower, ".htm"))
+                        target += ".html";
+                    if (mime == "image/png" && !base::endsWith(lower, ".png")) target += ".png";
+                    if (mime == "image/jpeg" && !base::endsWith(lower, ".jpeg") && !base::endsWith(lower, ".jpg"))
+                        target += ".jpg";
+                    if (mime == "text/plain" && !base::endsWith(lower, ".txt")) target += ".txt";
+                    job->savedPath = base::pathJoin(folder, base::uniqueName(folder, target));
+                    if (link(tmp.c_str(), job->savedPath.c_str()) < 0) job->error = base::errorText(errno);
+                }
+                unlink(tmp.c_str());
+            },
+            [this, job, guard] {
+                if (guard.expired()) return;
+                stopTimer(timer);
+                timer = 0;
+                transfer.reset();
+                Application::get().setBadge("");
+                if (!job->cancelled.load()) {
+                    if (job->error.empty())
+                        done(job->savedPath);
+                    else
+                        showError(host, "Завантаження", job->error);
+                }
+                invalidate();
+            });
+    }
+    // Callbacks observe this sentinel on the UI thread only.
+    std::shared_ptr<int> alive = std::make_shared<int>(1);
+    Tab& tab() { return *tabs[active]; }
+    Page* page() { return tab().page.get(); }
+    Rect viewport() const { return {0, tabHeight, bounds().w, bounds().h - tabHeight - foot}; }
+    float height() { return viewport().h / tab().zoom; }
+    float limit() { return page() && !tab().pending ? std::max(0.f, page()->extent - height()) : 0; }
+    void scrollTo(float y)
+    {
+        tab().top = std::clamp(y, 0.f, limit());
+        hover.clear();
+        if (page()) page()->hover.clear();
+        invalidate();
+    }
+    Rect thumb()
+    {
+        Rect r = viewport().inset(3);
+        float height = std::max(28.f, r.h * this->height() / std::max(1.f, page()->extent));
+        return {r.right() - 7, r.y + (r.h - height) * tab().top / std::max(1.f, limit()), 7, height};
+    }
+    Rect header(int i) const
+    {
+        float w = std::min(230.f, (bounds().w - 54) / std::max(1, int(tabs.size())));
+        return {7 + i * w, 4, w - 3, tabHeight - 8};
+    }
+    bool bookmarked() { return std::find(favorites.begin(), favorites.end(), tab().url()) != favorites.end(); }
+    void update()
+    {
+        auto& t = tab();
+        backBtn->setEnabled(t.pos > 0 || bool(t.pending));
+        nextBtn->setEnabled(!t.pending && t.pos + 1 < int(t.history.size()));
+        reloadBtn->setEnabled(t.pending || t.page);
+        bookmarkBtn->setEnabled(t.page && !t.pending && t.page->error.empty());
+        reloadBtn->setIcon(t.pending ? "symbols/close" : "symbols/refresh");
+        reloadBtn->tooltip = t.pending ? "Зупинити" : "Оновити";
+        readerBtn->setEnabled(t.page && t.page->error.empty() && !t.pending);
+        readerBtn->toggled = t.page && t.page->reader;
+        readerBtn->invalidate();
+        bookmarkBtn->setIcon(bookmarked() ? "symbols/star-filled" : "symbols/star");
+        address->https = t.page && t.page->secure && !t.pending;
+        address->input->setText(t.url());
+        address->invalidate();
+        host->setTitle(t.title() + " — Ripple");
+        hover.clear();
+        invalidate();
+    }
+    void loadImages(const std::shared_ptr<Page>& doc)
+    {
+        for (const auto& source : doc->needed) {
+            if (doc->backgrounds.size() >= 6 || doc->backgrounds.count(source)) continue;
+            doc->backgrounds[source] = {};
+            auto image = std::make_shared<Image>();
+            std::weak_ptr<int> guard = alive;
+            runAsync([doc, source, image] { doc->loadBackground(source, *image); },
+                     [this, doc, guard, source, image] {
+                         if (guard.expired() || !*image) return;
+                         doc->backgrounds[source] = *image;
+                         if (page() == doc.get()) invalidate();
+                     });
+        }
+        doc->needed.clear();
+    }
+    void ensureLayout()
+    {
+        if (!page()) return;
+        auto v = viewport();
+        page()->layout(v.w / tab().zoom, v.h / tab().zoom);
+        if (tab().restore && tab().pos >= 0) {
+            tab().restore = false;
+            const auto& entry = tab().history[tab().pos];
+            tab().top = entry.offset < 0 ? page()->anchor(web::urlFragment(entry.url)) : entry.offset;
+        }
+        if (!page()->needed.empty()) loadImages(tab().page);
+        if (!tab().pending) tab().top = std::clamp(tab().top, 0.f, limit());
+    }
+    // Commit the address and history only after a successful navigation
+    // or a visible error page. Stopping a request leaves the old page intact.
+    void commit(Tab& t, const string& url, int target)
+    {
+        if (t.pos >= 0) t.history[t.pos].offset = t.top;
+        if (target >= 0) {
+            t.pos = target;
+            t.history[t.pos].url = url;
+        } else if (t.pos < 0 || t.history[t.pos].url != url) {
+            t.history.resize(t.pos + 1);
+            t.history.push_back({url});
+            if (t.history.size() > 160) t.history.erase(t.history.begin());
+            t.pos = int(t.history.size()) - 1;
+        } else
+            t.history[t.pos].offset = -1;
+        t.restore = true;
+        t.top = 0;
+    }
+    void visit(string url, int target = -1, bool reload = false)
+    {
+        url = base::trim(url);
+        if (url.empty() && target < 0) return;
+        if (!url.empty() && url.find("://") == string::npos && url[0] != '/') url = "https://" + url;
+        auto t = tabs[active];
+        t->stop();
+        focus();
+        if (url.empty()) {
+            if (t->page) t->page->cancel.store(true);
+            t->page.reset();
+            commit(*t, url, target);
+            update();
+            return;
+        }
+        if (!reload && page() && page()->error.empty() &&
+            web::urlWithoutFragment(page()->url) == web::urlWithoutFragment(url)) {
+            commit(*t, url, target);
+            ensureLayout();
+            update();
+            return;
+        }
+        t->destination = url;
+        t->pending = std::make_shared<Page>();
+        auto pending = t->pending;
+        update();
+        std::weak_ptr<int> guard = alive;
+        runAsync([url, pending] { pending->load(url); },
+                 [this, t, pending, guard, target] {
+                     if (guard.expired() || pending->cancel.load() || t->pending != pending) return;
+                     if (t->page) t->page->cancel.store(true);
+                     t->page = pending;
+                     t->pending.reset();
+                     commit(*t, pending->url, target);
+                     if (tabs[active] == t) {
+                         ensureLayout();
+                         update();
+                     }
+                 });
+    }
+    void history(int d)
+    {
+        if (tab().pending) {
+            reload();
+            return;
+        }
+        int next = tab().pos + d;
+        if (next < 0 || next >= int(tab().history.size())) return;
+        visit(tab().history[next].url, next);
+    }
+    void reload()
+    {
+        if (tab().pending) {
+            tab().stop();
+            update();
+        } else if (page())
+            visit(tab().url(), tab().pos, true);
+    }
+    void zoom(float delta)
+    {
+        if (!page() || tab().pending) return;
+        float fraction = tab().top / std::max(1.f, limit());
+        tab().zoom = delta ? std::clamp(tab().zoom + delta, .6f, 2.f) : 1;
+        ensureLayout();
+        scrollTo(fraction * limit());
+    }
+    void cycle(int step)
+    {
+        active = (active + step + int(tabs.size())) % int(tabs.size());
+        ensureLayout();
+        update();
+        focus();
+    }
+    void nextMatch(int dir)
+    {
+        if (!page() || tab().pending || page()->found.empty()) return;
+        int n = int(page()->found.size());
+        match = (match + n + dir) % n;
+        scrollTo(page()->found[match] - height() * .34f);
+    }
+    void reader()
+    {
+        if (!page() || tab().pending || !page()->error.empty()) return;
+        page()->reader = !page()->reader;
+        auto v = viewport();
+        page()->layout(v.w / tab().zoom, v.h / tab().zoom, true);
+        scrollTo(0);
+        update();
+    }
+    void bookmark()
+    {
+        string url = tab().url();
+        if (url.empty() || tab().pending || !page() || !page()->error.empty()) return;
+        if (bookmarked())
+            std::erase(favorites, url);
+        else
+            favorites.push_back(url);
+        base::Json list = base::Json::array();
+        for (auto& s : favorites)
+            list.push(s);
+        if (!base::writeFile(base::appDataDir("browser") + "/bookmarks.json", list.dump(), 0600))
+            showError(host, "Закладки", "Не вдалося записати зміни.");
+        update();
+    }
+    void menu()
+    {
+        Menu items(
+            {{"Домашня сторінка", [this] { visit(home); }, "Alt+Home"},
+             {"Відкрити HTML…", [this] { openFile(); }, "Ctrl+O"},
+             {"Знайти на сторінці…", [this] { search(); }, "Ctrl+F"},
+             MenuItem::line(),
+             {"Example Domain", [this] { visit("https://example.com/"); }},
+             {"Історія вебу · W3C", [this] { visit("https://www.w3.org/History.html"); }},
+             {"Перший вебсайт · HTTP", [this] { visit("http://info.cern.ch/hypertext/WWW/TheProject.html"); }}});
+        items.items.push_back(MenuItem::line());
+        if (page() && !page()->source.empty() && !tab().pending)
+            items.items.emplace_back("Зберегти HTML", [this] { download(tab().url(), true); }, "Ctrl+S");
+        if (transfer)
+            items.items.emplace_back("Скасувати завантаження", [this] {
+                if (transfer) transfer->cancelled = true;
+            });
+        items.items.emplace_back("Завантаження", [this] { openDownloads(); }, "Ctrl+J");
+        if (!favorites.empty()) items.items.push_back(MenuItem::line());
+        for (auto& s : favorites)
+            items.items.emplace_back(s, [this, s] { visit(s); });
+        items.popup(this, {bounds().w - 240, 0});
+    }
+    void search()
+    {
+        if (!page() || tab().pending) return;
+        askText(host, "Знайти на сторінці", "Текст", page()->find, [this](bool ok, const string& value) {
+            if (!ok || !page()) return;
+            page()->search(value);
+            match = 0;
+            if (!page()->found.empty()) scrollTo(page()->found.front() - height() * .34f);
+            invalidate();
+        });
+    }
+    void closeTab(int i)
+    {
+        if (tabs.size() == 1) {
+            host->close();
+            return;
+        }
+        tabs[i]->stop();
+        if (tabs[i]->page) tabs[i]->page->cancel.store(true);
+        tabs.erase(tabs.begin() + i);
+        if (i < active || active == int(tabs.size())) active--;
+        ensureLayout();
+        update();
+    }
+    void openFile()
+    {
+        showFileDialog(host, {.directory = base::userDir("Documents"), .extensions = {"html", "htm"}},
+                       [this](const vector<string>& files) {
+                           if (!files.empty()) visit(files[0]);
+                       });
+    }
+    void addressFocus()
+    {
+        host->setFocus(address->input);
+        address->input->selectAll();
+        address->invalidate();
+    }
+    void form(Element* el)
+    {
+        auto type = base::lower(el->attrValue("type"));
+        if (el->is(web::T_button) || type == "submit") {
+            string url = page()->submit(el);
+            if (!url.empty())
+                visit(url);
+            else
+                showError(host, "Форма", "Ripple підтримує прості форми GET без паролів.");
+        } else if (type.empty() || type == "text" || type == "search" || type == "email") {
+            auto saved = tab().page;
+            auto initial = saved->values.count(el) ? saved->values[el] : string(el->attrValue("value"));
+            askText(host, "Поле сторінки", string(el->attrValue("name")), initial,
+                    [this, saved, el](bool ok, const string& value) {
+                        if (!ok || saved != tab().page) return;
+                        saved->values[el] = value;
+                        invalidate();
+                        if (typeIsSearch(el)) {
+                            auto target = saved->submit(el);
+                            if (!target.empty()) visit(target);
+                        }
+                    });
+        }
+    }
+    static bool typeIsSearch(Element* el) { return el->attrValue("type") == "search"; }
+    Hit hit(Point at)
+    {
+        if (!page() || tab().pending || !viewport().contains(at)) return {};
+        at.x /= tab().zoom;
+        at.y = (at.y - tabHeight) / tab().zoom;
+        for (size_t i = page()->hits.size(); i--;)
+            if (page()->hits[i].box.contains(at)) return page()->hits[i];
+        return {};
+    }
+    struct Tile {
+        Rect box;
+        string url, name;
+    };
+    vector<Tile> tiles() const
+    {
+        auto v = viewport();
+        float width = std::min(680.f, v.w - 60), x = (v.w - width) / 2;
+        float y = v.y + std::clamp(v.h * .31f, 64.f, 155.f);
+        vector<Tile> out;
+        auto add = [&](string url, string title) {
+            int i = int(out.size());
+            Rect box{x + i % 3 * width / 3 + 5, y + i / 3 * 82, width / 3 - 10, 72};
+            if (box.bottom() > v.bottom() - 12) return;
+            out.push_back({box, url, title});
+        };
+        for (auto& fav : favorites) {
+            if (out.size() >= 6) break;
+            string name = web::parseUrl(fav).host;
+            add(fav, name.empty() ? base::pathName(fav) : name);
+        }
+        auto site = [&](const string& url, const string& name) {
+            if (std::find(favorites.begin(), favorites.end(), url) == favorites.end()) add(url, name);
+        };
+        site(home, "werte.dev");
+        site("https://www.w3.org/History.html", "Історія вебу");
+        site("http://info.cern.ch/hypertext/WWW/TheProject.html", "Перший вебсайт");
+        return out;
+    }
+    string tileAt(Point pt) const
+    {
+        for (auto& t : tiles())
+            if (t.box.contains(pt)) return t.url;
+        return {};
+    }
+    void startPage(Painter& p)
+    {
+        auto v = viewport();
+        auto cards = tiles();
+        p.gradient(v, 0, theme().dark ? 0xff162335 : 0xffe5f0ff, theme().dark ? 0xff251f35 : 0xfff6f4ff);
+        if (cards.empty()) return;
+        auto first = cards[0].box;
+        p.icon("apps/browser", {first.x - 3, first.y - 59, 48, 48});
+        p.text("Ripple", {first.x + 56, first.y - 54, v.w - 160, 36}, {28, Weight::Bold}, theme().text);
+        for (const auto& t : cards) {
+            auto r = t.box;
+            bool star = std::find(favorites.begin(), favorites.end(), t.url) != favorites.end();
+            p.fill(r, 16, theme().dark ? 0x443b506a : 0xb7ffffff);
+            if (hover == t.url) p.stroke(r, 16, 2, theme().accent);
+            p.icon(star ? "symbols/star-filled" : "symbols/globe", {r.x + 15, r.y + 16, 18, 18},
+                   theme().accentText);
+            p.text(t.name, {r.x + 40, r.y + 11, r.w - 51, 26}, {14, Weight::SemiBold}, theme().text);
+            p.text(t.url, {r.x + 15, r.y + 36, r.w - 30, 22}, theme().caption, theme().textSecondary);
+        }
+    }
+    void status(Painter& p)
+    {
+        Rect line{0, bounds().h - foot, bounds().w, foot};
+        p.fill(line, theme().toolbar);
+        p.hline(0, line.y, line.w, theme().separator);
+        string label;
+        if (transfer)
+            label = "↓   " + base::pathName(transfer->file) + "   •   " + base::humanSize(transfer->bytes.load());
+        else if (tab().pending)
+            label = "Завантаження   " + tab().url();
+        else if (!hover.empty())
+            label = hover;
+        else if (page() && page()->error.empty()) {
+            if (page()->status)
+                label = "HTTP " + std::to_string(page()->status) + (page()->secure ? "   •   HTTPS" : "");
+            else
+                label = "Локальний файл";
+            if (tab().zoom != 1) label += "   •   " + std::to_string(int(tab().zoom * 100 + .5f)) + "%";
+            if (page()->reader) label += "   •   Режим читання";
+            if (page()->scripted) label += "   •   Без JavaScript";
+            if (!page()->find.empty()) label += "   •   Збігів: " + std::to_string(int(page()->found.size()));
+        }
+        p.text(label, line.inset({13, 0, 100, 0}), theme().caption, theme().textSecondary);
+        p.text("Ripple", line.inset({13, 0}), theme().caption.with(Weight::SemiBold), theme().textSecondary,
+               TextAlign::Right);
+    }
+
+public:
+    Browser(Window* w) : host(w)
+    {
+        focusable = true;
+        clips = true;
+        string raw;
+        base::Json saved;
+        if (base::readFile(base::appDataDir("browser") + "/bookmarks.json", &raw, 65536) &&
+            base::Json::parse(raw, &saved))
+            favorites = saved.strings();
+        auto* left = w->toolbarLeft();
+        backBtn = left->add<Button>(Icon("symbols/chevron-left"), "Назад", [this] { history(-1); });
+        nextBtn = left->add<Button>(Icon("symbols/chevron-right"), "Вперед", [this] { history(1); });
+        left->add<Button>(Icon("symbols/home"), "Домівка", [this] { visit(home); });
+        reloadBtn = left->add<Button>(Icon("symbols/refresh"), "Оновити", [this] { reload(); });
+        address = w->toolbarCenter()->add<Location>();
+        address->input->onSubmit = [this](const string& s) { visit(s); };
+        address->input->onCancel = [this] {
+            focus();
+            update();
+        };
+        address->input->onEnd = [this] { address->invalidate(); };
+        auto* right = w->toolbarRight();
+        readerBtn = right->add<Button>(Icon("symbols/view-list"), "Режим читання", [this] { reader(); });
+        bookmarkBtn = right->add<Button>(Icon("symbols/star"), "Закладка", [this] { bookmark(); });
+        right->add<Button>(Icon("symbols/more"), "Меню", [this] { menu(); });
+        w->addShortcut("Ctrl+L", [this] { addressFocus(); });
+        w->addShortcut("Ctrl+R", [this] { reload(); });
+        w->addShortcut("F5", [this] { reload(); });
+        w->addShortcut("Ctrl+T", [this] { addTab(""); });
+        w->addShortcut("Ctrl+Tab", [this] { cycle(1); });
+        w->addShortcut("Ctrl+Shift+Tab", [this] { cycle(-1); });
+        w->addShortcut("Ctrl+G", [this] { nextMatch(1); });
+        w->addShortcut("Ctrl+Shift+G", [this] { nextMatch(-1); });
+        w->addShortcut("Ctrl+=", [this] { zoom(.1f); });
+        w->addShortcut("Ctrl++", [this] { zoom(.1f); });
+        w->addShortcut("Ctrl+-", [this] { zoom(-.1f); });
+        w->addShortcut("Ctrl+0", [this] { zoom(0); });
+        w->addShortcut("Ctrl+W", [this] { closeTab(active); });
+        w->addShortcut("Ctrl+F", [this] { search(); });
+        w->addShortcut("Ctrl+O", [this] { openFile(); });
+        w->addShortcut("Ctrl+J", [this] { openDownloads(); });
+        w->addShortcut("Ctrl+S", [this] { download(tab().url(), true); });
+        w->addShortcut("Ctrl+D", [this] { bookmark(); });
+        w->addShortcut("Alt+Left", [this] { history(-1); });
+        w->addShortcut("Alt+Right", [this] { history(1); });
+        w->addShortcut("Alt+Home", [this] { visit(home); });
+        Application::get().setMenus(
+            {{"Сторінка", vector<MenuItem>{{"Нова вкладка", [this] { addTab(""); }, "Ctrl+T"},
+                                           {"Відкрити файл…", [this] { openFile(); }, "Ctrl+O"},
+                                           {"Перейти до адреси", [this] { addressFocus(); }, "Ctrl+L"},
+                                           {"Пошук…", [this] { search(); }, "Ctrl+F"},
+                                           {"Наступний збіг", [this] { nextMatch(1); }, "Ctrl+G"},
+                                           {"Режим читання", [this] { reader(); }},
+                                           {"Збільшити", [this] { zoom(.1f); }, "Ctrl++"},
+                                           {"Зменшити", [this] { zoom(-.1f); }, "Ctrl+-"},
+                                           {"Справжній розмір", [this] { zoom(0); }, "Ctrl+0"},
+                                           {"Закрити вкладку", [this] { closeTab(active); }, "Ctrl+W"}}},
+             {"Перехід", vector<MenuItem>{{"Назад", [this] { history(-1); }},
+                                          {"Вперед", [this] { history(1); }},
+                                          {"Домівка", [this] { visit(home); }}}}});
+    }
+    ~Browser() override
+    {
+        alive.reset();
+        if (notifications) unwatchFd(notifications);
+        if (timer) stopTimer(timer);
+        if (transfer) transfer->cancelled = true;
+        for (auto& t : tabs) {
+            t->stop();
+            if (t->page) t->page->cancel.store(true);
+        }
+    }
+    void addTab(const string& url)
+    {
+        if (tabs.size() >= 8) {
+            showError(host, "Ripple", "Закрийте одну з восьми вкладок.");
+            return;
+        }
+        active = int(tabs.size());
+        tabs.push_back(std::make_shared<Tab>());
+        if (url.empty()) {
+            commit(tab(), "", -1);
+            update();
+            addressFocus();
+        } else
+            visit(url);
+    }
+    void arrange() override
+    {
+        if (!tabs.empty()) ensureLayout();
+    }
+    void paint(Painter& p) override
+    {
+        if (tabs.empty()) return;
+        Rect v = viewport();
+        p.fill({0, 0, bounds().w, tabHeight}, theme().sidebar);
+        for (int i = 0; i < int(tabs.size()); i++) {
+            Rect r = header(i);
+            if (i == active) p.fill(r, 10, theme().content);
+            p.text(tabs[i]->title(), r.inset({12, 0, 25, 0}), {13, Weight::Medium},
+                   i == active ? theme().text : theme().textSecondary);
+            p.icon("symbols/close", {r.right() - 21, r.y + 7, 14, 14}, theme().textSecondary);
+        }
+        p.icon("symbols/plus", {header(int(tabs.size())).x + 7, 9, 18, 18});
+        p.fill(v, theme().content);
+        if (!page() && !tab().pending) {
+            startPage(p);
+        } else if (!tab().pending && page() && page()->error.empty()) {
+            ensureLayout();
+            p.save();
+            p.clip(v);
+            p.translate(0, v.y);
+            p.scale(tab().zoom);
+            page()->paint(p, tab().top);
+            p.restore();
+            if (limit() > 0) {
+                p.fill(thumb(), 4, 0x922f446b);
+                p.stroke(thumb(), 4, 1, 0x60ffffff);
+            }
+        } else {
+            bool loading = bool(tab().pending);
+            auto r = v.centered({48, 48}).offset(0, -60);
+            p.icon(loading ? "symbols/globe" : "symbols/warning", r, theme().accentText);
+            p.text(loading ? "Завантаження…" : "Не вдалося завантажити сторінку", v, theme().title, theme().text,
+                   TextAlign::Center);
+            p.textBox(loading ? tab().url() : (page() ? page()->error : "Завантаження зупинено"),
+                      {44, v.center().y + 27, v.w - 88, 90}, theme().body, theme().textSecondary,
+                      TextAlign::Center, 4);
+        }
+        if (tab().pending) p.fill({0, v.y, v.w, 2}, theme().accent);
+        status(p);
+    }
+    bool mouseDown(const MouseEvent& e) override
+    {
+        if (e.button == 4 || e.button == 5) {
+            history(e.button == 4 ? -1 : 1);
+            return true;
+        }
+        if (e.pos.y < tabHeight) {
+            for (int i = 0; i < int(tabs.size()); i++)
+                if (header(i).contains(e.pos)) {
+                    if (e.pos.x >= header(i).right() - 25 || e.button == 3)
+                        closeTab(i);
+                    else {
+                        active = i;
+                        ensureLayout();
+                        update();
+                    }
+                    return true;
+                }
+            if (header(int(tabs.size())).inset({0, 0, header(0).w - 33, 0}).contains(e.pos)) {
+                addTab("");
+            }
+            return true;
+        }
+        if (!page() && !tab().pending) {
+            auto url = tileAt(e.pos);
+            if (!url.empty()) visit(url);
+            return true;
+        }
+        if (limit() > 0 && e.pos.x > bounds().w - 15) {
+            dragging = true;
+            grab = thumb().contains(e.pos) ? e.pos.y - thumb().y : thumb().h / 2;
+            mouseDrag(e);
+            return true;
+        }
+        auto target = hit(e.pos);
+        if (target.input)
+            form(target.input);
+        else if (!target.url.empty()) {
+            if (e.mods.ctrl || e.button == 3)
+                addTab(target.url);
+            else
+                visit(target.url);
+        }
+        return true;
+    }
+    void mouseDrag(const MouseEvent& e) override
+    {
+        if (dragging && limit() > 0)
+            scrollTo((e.pos.y - viewport().y - 3 - grab) * limit() / std::max(1.f, viewport().h - 6 - thumb().h));
+    }
+    void mouseUp(const MouseEvent&) override { dragging = false; }
+    bool contextMenuAt(Point pt) override
+    {
+        auto target = hit(pt);
+        Menu m;
+        if (!target.url.empty()) {
+            m.items.emplace_back("Відкрити в новій вкладці", [this, target] { addTab(target.url); });
+            m.items.emplace_back("Зберегти за посиланням", [this, target] { download(target.url); });
+            m.items.emplace_back("Скопіювати адресу", [target] { clipboard::setText(target.url); });
+        } else {
+            m.items.emplace_back("Назад", [this] { history(-1); });
+            m.items.emplace_back("Оновити", [this] { reload(); });
+            m.items.emplace_back("Режим читання", [this] { reader(); });
+        }
+        m.popup(this, pt);
+        return true;
+    }
+    void mouseMove(const MouseEvent& e) override
+    {
+        string next = page() ? hit(e.pos).url : tileAt(e.pos);
+        if (next == hover) return;
+        hover = next;
+        if (page()) page()->hover = hover;
+        invalidate();
+    }
+    void mouseLeave() override
+    {
+        if (hover.empty()) return;
+        hover.clear();
+        if (page()) page()->hover.clear();
+        invalidate();
+    }
+    Cursor cursorAt(Point pt) override
+    {
+        auto target = hit(pt);
+        return target.input || !target.url.empty() || (!page() && !tileAt(pt).empty()) || pt.y < tabHeight
+                   ? Cursor::Hand
+                   : Cursor::Arrow;
+    }
+    bool scroll(const ScrollEvent& e) override
+    {
+        if (tab().pending) return true;
+        if (e.mods.ctrl && e.dy)
+            zoom(e.dy < 0 ? .1f : -.1f);
+        else
+            scrollTo(tab().top + e.dy / tab().zoom);
+        return true;
+    }
+    bool keyDown(const KeyEvent& e) override
+    {
+        if (tab().pending && e.code != KEY_ESC) return false;
+        if (e.mods.alt || e.mods.ctrl || e.mods.super) return false;
+        switch (e.code) {
+        case KEY_HOME:
+            scrollTo(0);
+            break;
+        case KEY_END:
+            scrollTo(limit());
+            break;
+        case KEY_UP:
+            scrollTo(tab().top - 44);
+            break;
+        case KEY_DOWN:
+            scrollTo(tab().top + 44);
+            break;
+        case KEY_PAGEUP:
+            scrollTo(tab().top - height() + 38);
+            break;
+        case KEY_SPACE:
+        case KEY_PAGEDOWN:
+            scrollTo(tab().top + height() - 38);
+            break;
+        case KEY_ESC:
+            if (tab().pending)
+                reload();
+            else if (page()) {
+                page()->search("");
+                invalidate();
+            }
+            break;
+        default:
+            return false;
+        }
+        return true;
+    }
+};
+}
+void start(Application& app)
+{
+    auto screen = app.workArea();
+    WindowOptions options;
+    options.style = WindowStyle::Unified;
+    options.size = {std::min(1020.f, screen.w - 44), std::min(650.f, screen.h - 30)};
+    options.minSize = {590, 320};
+    options.title = "Ripple";
+    options.autosave = "browser";
+    auto* window = Window::create(options);
+    auto* browser = window->setContent<Browser>(window);
+    auto show = [window, browser](const vector<string>& urls) {
+        if (urls.empty()) browser->addTab(home);
+        for (auto& url : urls)
+            browser->addTab(url);
+        window->show();
+        window->activate();
+        window->setFocus(browser);
+    };
+    app.onLaunch = [show] { show({}); };
+    app.onOpen = show;
+    app.onActivate = [window] { window->activate(); };
+}
+}
+int main(int argc, char** argv)
+{
+    mk::Application app("browser", argc, argv);
+    ripple::start(app);
+    return app.run();
+}

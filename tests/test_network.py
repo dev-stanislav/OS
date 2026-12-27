@@ -92,7 +92,12 @@ def test_http(context):
         assert "POST /echo" in output and "X-Test: 42" in output and "name=value" in output, output
         # Errors and their exit codes
         curl(vm, "-sf " + url("/status/404"), 22)
-        curl(vm, "-s " + servers.url("closed", "/"), 7)
+        # Windows user networking can silently drop the SYN to a closed
+        # host port. Test ECONNREFUSED on the guest loopback in that case.
+        closed = servers.url("closed", "/")
+        if os.name == "nt":
+            closed = closed.replace(HOST, "127.0.0.1")
+        curl(vm, "-s " + closed, 7)
         curl(vm, "-s http://does-not-exist.invalid/", 6)
         curl(vm, "-s " + servers.url("raw", "/truncated"), 18)
         curl(vm, "-s " + servers.url("raw", "/garbage"), 8)

@@ -226,6 +226,16 @@ void Server::onWindowMaterials(Client* c, Window* w, const luma_window_materials
         if (it.kind == LUMA_MATERIAL_NONE || it.rect.w == 0 || it.rect.h == 0) continue;
         list.push_back(Material{Rect(it.rect), it.radius > 256 ? 256 : it.radius, it.kind});
     }
+    // Relayout can resend the same geometry while only the foreground
+    // changes (for instance, icons rising above a fixed dock).
+    if (list.size() == w->materials.size()) {
+        size_t k = 0;
+        for (; k < list.size(); k++) {
+            const Material& old = w->materials[k];
+            if (old.kind != list[k].kind || old.radius != list[k].radius || old.rect != list[k].rect) break;
+        }
+        if (k == list.size()) return;
+    }
     w->materials = std::move(list);
     compositor->dropCaches(w);
     compositor->damageWindow(w, Rect(0, 0, w->rect.w, w->rect.h));

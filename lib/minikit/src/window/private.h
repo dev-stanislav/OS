@@ -40,6 +40,7 @@ struct Window::Private : WindowPrivate {
     float sidebarWidth = 0;
     float barHeight() const;                // title bar or toolbar, 0 = none
     bool translucentSidebar() const;
+    bool glassToolbar() const;
     bool solid = false;                     // drawing a snapshot: no materials behind it
     void updateMaterials();
     std::vector<luma_material> customMaterials;     // shell.h

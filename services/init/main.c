@@ -179,7 +179,7 @@ static void shut_down(void)
     log_init("stopping");
     stop_everything();
     log_init("all processes ended");
-    log_sync();
+    log_close();
     sync();
     struct si_mount *m = minios_sysinfo_list(SYSINFO_MOUNTS, sizeof(*m), 0, &n);
     for (size_t i = n; i-- > 0;) {

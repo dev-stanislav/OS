@@ -2,6 +2,7 @@
 #include <minikit/minikit.h>
 
 #include <minios.h>
+#include <fcntl.h>
 #include <unistd.h>
 
 #include <cmath>
@@ -117,7 +118,7 @@ void View::startDrag(const DataBundle& data, const Image& image, Point hotSpot, 
 
 // --- Watching files ------------------------------------------------------------------------------
 FileWatch::FileWatch(const std::string& path, std::function<void()> fn)
-    : fd_(minios_fs_watch(path.c_str(), FSW_CREATE | FSW_DELETE | FSW_MODIFY | FSW_ATTRIB | FSW_RENAME)), id_(0)
+    : fd_(minios_fs_watch(path.c_str(), O_CLOEXEC | FSW_CREATE | FSW_DELETE | FSW_MODIFY | FSW_ATTRIB | FSW_RENAME)), id_(0)
 {
     if (fd_ < 0) return;
     // Many events come together (unpacking an archive): the first one starts a

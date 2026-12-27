@@ -123,7 +123,7 @@ void TextField::paint(Painter& p)
     const Theme& t = theme();
     Rect b = fieldRect(), r = textRect();
     if (plain) {
-        if (focused()) {                        // inline editing over a row
+        if (focused() && inlineFocus) {         // inline editing over a row
             p.fill(b, 4, t.field);
             p.stroke(b, 4, 2, t.focusRing);
         }

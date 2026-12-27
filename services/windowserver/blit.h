@@ -88,6 +88,10 @@ void drawOutline(Surface& dst, const Rect& clip, const Rect& frame, int radius, 
 // `at`, only inside `area` (dst coordinates).
 void upscaleCells(Surface& dst, const Rect& at, const Rect& area, const uint32_t* small, int sw,
                   int sh, int factor);
+// Shade the edge of an upscaled material. Shape is in dst coordinates before
+// clipping. Read the underlying untinted cells, never other output pixels.
+void glassRim(Surface& dst, const Rect& area, const Rect& shape, int radius,
+              const Image& cells, int factor, int maxShift, int lens, bool dark);
 
 // --- Blur --------------------------------------------------------------------
 // Three box passes of radius r over `src` (w x h, edges replicated), written to

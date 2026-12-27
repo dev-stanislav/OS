@@ -294,12 +294,16 @@ void Compositor::prepareCaches(std::vector<Record>& records)
         for (size_t k = 0; k < w->materials.size(); k++) {
             const Material& m = w->materials[k];
             MaterialCache& c = w->caches[k];
-            Rect rect = m.rect.moved(n.frame.x, n.frame.y).intersect(n.frame).intersect(scr);
+            Rect shape = m.rect.moved(n.frame.x, n.frame.y);
+            Rect rect = shape.intersect(n.frame).intersect(scr);
             int f = blurFactor();
-            if (!c.valid || c.rect != rect || c.kind != m.kind || c.factor != f) {
+            if (!c.valid || c.rect != rect || c.shape != shape || c.radius != m.radius ||
+                c.kind != m.kind || c.factor != f) {
                 freeSurface(c.blurred);
                 c = MaterialCache{};
                 c.rect = rect;
+                c.shape = shape;
+                c.radius = m.radius;
                 c.kind = m.kind;
                 c.factor = f;
                 c.box = boxRadiusFor((float)styleOf(m.kind).sigma / (float)f);
@@ -407,8 +411,14 @@ void Compositor::updateCaches(const Node& n)
         Rect at(0, 0, c.sw * f, c.sh * f);
         for (const Rect& b : blurCells.rects()) {
             Rect cells = b.inflate(1).intersect(grid);
-            upscaleCells(c.blurred, at, Rect(cells.x * f, cells.y * f, cells.w * f, cells.h * f),
-                         c.smallBlur.data(), c.sw, c.sh, f);
+            Rect area(cells.x * f, cells.y * f, cells.w * f, cells.h * f);
+            upscaleCells(c.blurred, at, area, c.smallBlur.data(), c.sw, c.sh, f);
+            // Keep all refraction samples inside the existing blur damage
+            // footprint. Even a one-cell change invalidates the whole lens
+            // region that reads it, including the bilinear filter's margin.
+            if (st.lens && c.radius > 0)
+                glassRim(c.blurred, area, c.shape.moved(-c.rect.x, -c.rect.y), c.radius,
+                         Image{c.small.data(), c.sw, c.sh, c.sw, true}, f, 3 * c.box * f, st.lens, s_.settings.dark);
         }
         c.dirty.clear();
     }
@@ -475,13 +485,21 @@ void Compositor::drawContent(Surface& dst, const Node& n, const Rect& clip, int 
                 int x1 = n.frame.x + (int)lround(m.rect.right() * sx);
                 int y1 = n.frame.y + (int)lround(m.rect.bottom() * sy);
                 Rect mr = Rect(x0, y0, x1 - x0, y1 - y0).intersect(r);
+                if (mr.empty()) continue;
+                int radius = (int)lround(m.radius * std::min(sx, sy));
                 uint32_t solid = dark ? styleOf(m.kind).solidDark : styleOf(m.kind).solidLight;
                 for (int y = mr.y; y < mr.bottom(); y++) {
                     bool masked = n.radius > 0 &&
                                   roundCoverageRow(cov_.data(), mr.x - n.frame.x, mr.w, y - n.frame.y,
                                                    n.frame.w, n.frame.h, n.radius);
-                    fillRow(rowOf(dst, y - oy) + (mr.x - ox), mr.w, solid, masked ? cov_.data() : nullptr,
-                            n.alpha);
+                    const uint8_t* mask = masked ? cov_.data() : nullptr;
+                    if (radius && roundCoverageRow(cov2_.data(), mr.x - x0, mr.w, y - y0,
+                                                   x1 - x0, y1 - y0, radius)) {
+                        if (mask)
+                            for (int j = 0; j < mr.w; j++) cov2_[(size_t)j] = std::min(cov2_[(size_t)j], mask[j]);
+                        mask = cov2_.data();
+                    }
+                    fillRow(rowOf(dst, y - oy) + (mr.x - ox), mr.w, solid, mask, n.alpha);
                 }
             }
         }
@@ -651,10 +669,16 @@ bool Compositor::verify()
                     for (size_t k = 0; k < scene_.size(); k++) {
                         const Node& n = scene_[k];
                         if (!n.bounds.contains(x, y)) continue;
-                        fprintf(stderr, "  node %zu key %llx kind %d frame %d,%d %dx%d nat %dx%d alpha %d shadow %d flat %d radius %d opaque %d mats %zu caches %zu\n",
-                                k, (unsigned long long)n.key, n.kind, n.frame.x, n.frame.y, n.frame.w, n.frame.h, n.natW, n.natH, n.alpha, n.shadow, n.flat, n.radius, n.img.opaque,
+                        fprintf(stderr,
+                                "  node %zu key %llx kind %d frame %d,%d %dx%d nat %dx%d alpha %d "
+                                "shadow %d flat %d radius %d opaque %d mats %zu caches %zu\n",
+                                k, (unsigned long long)n.key, n.kind, n.frame.x, n.frame.y, n.frame.w, n.frame.h,
+                                n.natW, n.natH, n.alpha, n.shadow, n.flat, n.radius, n.img.opaque,
                                 n.win ? n.win->materials.size() : 0, n.win ? n.win->caches.size() : 0);
-                        if (n.win) for (auto& m : n.win->materials) fprintf(stderr, "     material %d,%d %dx%d r%d kind %u\n", m.rect.x, m.rect.y, m.rect.w, m.rect.h, m.radius, m.kind);
+                        if (n.win)
+                            for (auto& m : n.win->materials)
+                                fprintf(stderr, "     material %d,%d %dx%d r%d kind %u\n", m.rect.x, m.rect.y,
+                                        m.rect.w, m.rect.h, m.radius, m.kind);
                     }
                 }
                 break;

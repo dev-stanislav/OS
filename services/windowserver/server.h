@@ -84,6 +84,8 @@ struct Material {
 // Blurred backdrop of one material rectangle, kept between frames.
 struct MaterialCache {
     Rect rect;                          // on screen, clipped
+    Rect shape;                         // original outline on screen for the refracting edge
+    int radius = 0;                     // radius of shape, not rect
     uint32_t kind = 0;
     int factor = 0, box = 0;
     int sw = 0, sh = 0;

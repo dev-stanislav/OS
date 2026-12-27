@@ -297,7 +297,7 @@ test-kernel: kernel
 	$(Q)$(PYTHON) tests/run.py --arch $(ARCH) --mode $(MODE) kernel
 test-boot: kernel initrd disk
 	$(Q)$(PYTHON) tests/run.py --arch $(ARCH) --mode $(MODE) boot
-test-gui: kernel initrd disk
+test-gui: kernel initrd
 	$(Q)$(PYTHON) tests/run.py --arch $(ARCH) --mode $(MODE) gui
 
 lint:

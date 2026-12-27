@@ -20,7 +20,7 @@ void log_open(void);
 void log_line(const char *source, const char *text, size_t n);
 void log_init(const char *fmt, ...) CMD_PRINTF(1, 2);   /* source "init" */
 void log_alert(const char *fmt, ...) CMD_PRINTF(1, 2);  /* kernel log as well */
-void log_sync(void);
+void log_close(void);
 
 /* --- config.c ----------------------------------------------------------------------- */
 #define MAX_SERVICES 48

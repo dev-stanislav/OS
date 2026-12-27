@@ -240,3 +240,37 @@ This user is not an administrator. = Цей користувач не є адм�
 This user name is taken already. = Це ім’я користувача вже зайняте.
 Too many attempts. Please wait a moment. = Забагато спроб. Зачекайте трохи.
 You cannot remove yourself. = Не можна вилучити себе.
+
+# MiniKit
+Window = Вікно
+About %s = Про %s
+Hide %s = Сховати %s
+Quit %s = Завершити %s
+Minimise = Згорнути
+Maximise = Розгорнути
+Full screen = На весь екран
+Close window = Закрити вікно
+Next window = Наступне вікно
+Close = Закрити
+Settings... = Параметри…
+Help = Довідка
+
+Cancel = Скасувати
+OK = Гаразд
+Open = Відкрити
+Save = Зберегти
+Save As = Зберегти як
+New folder = Нова папка
+New Folder = Нова папка
+Name = Назва
+Size = Розмір
+Modified = Змінено
+Replace = Замінити
+Paste = Вставити
+Redo = Повторити
+Select all = Вибрати все
+Copy = Скопіювати
+Cut = Вирізати
+Undo = Скасувати
+Delete = Видалити
+Edited = Змінено

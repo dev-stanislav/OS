@@ -1,0 +1,118 @@
+"""Exercise the graphical login, Luma and native apps in an isolated RAM disk."""
+import os
+import re
+import time
+
+from tests.test_boot import power_off, shell
+
+KIND = "gui"
+
+
+def wait_app(vm, name, present=True, timeout=14):
+    end = time.monotonic() + timeout
+    while True:
+        output = vm.run("ps -e")
+        if bool(re.search(r"\s" + re.escape(name) + r"$", output, re.M)) == present:
+            return
+        if time.monotonic() >= end:
+            raise AssertionError("unexpected state for %s:\n%s" % (name, output))
+        time.sleep(.2)
+
+
+def wait_pixel(vm, x, y, matches, timeout=18):
+    """Wait for a committed surface, not just its process starting."""
+    path = os.path.abspath(os.path.join(vm.tmp, "frame.ppm"))
+    deadline = time.monotonic() + timeout
+    while True:
+        vm.command("screendump", filename=path, format="ppm")
+        with open(path, "rb") as frame:
+            assert frame.readline().strip() == b"P6"
+            w, h = map(int, frame.readline().split())
+            assert frame.readline().strip() == b"255"
+            color = ()
+            if 0 <= x < w and 0 <= y < h:
+                frame.seek(3 * (w * y + x), os.SEEK_CUR)
+                color = tuple(frame.read(3))
+                if matches(*color):
+                    return
+        if time.monotonic() >= deadline:
+            raise AssertionError("pixel (%d,%d) still %r" % (x, y, color))
+        time.sleep(.25)
+
+
+def wait_desktop(vm):
+    # The warm yellow Documents folder is absent from the lock screen.
+    wait_pixel(vm, 1199, 181, lambda r, g, b: r > 226 and 142 < g < 235 and b < 145)
+
+
+def test_session(context):
+    with context.vm("desktop", initrd=context.initrd, memory=768,
+                    cmdline="console=ttyS0", pointer="usb-tablet", net=None) as vm:
+        def shot(screen):
+            time.sleep(.45)
+            vm.screenshot(os.path.join(context.out, "%s-%s.png" % (screen, context.arch)))
+
+        shell(vm)
+        wait_app(vm, "loginwindow")
+        wait_pixel(vm, 586, 523, lambda r, g, b: min(r, g, b) > 227)
+        shot("login")
+        vm.type_text("wrong\n")
+        time.sleep(1)
+        wait_app(vm, "luma", False)
+        vm.type_text("user\n")
+        wait_app(vm, "luma")
+        wait_desktop(vm)
+        shot("desktop")
+
+        # Open Documents from the desktop. Save a file using the editor and
+        # read it from a separate process so stale in-memory text cannot pass.
+        vm.double_click(1216, 173)
+        wait_app(vm, "files")
+        wait_pixel(vm, 680, 365, lambda r, g, b: min(r, g, b) > 245)
+        time.sleep(.35)
+        vm.key("ctrl", "n")
+        time.sleep(.45)
+        vm.key("ctrl", "a")
+        vm.type_text("smoke.txt\n")
+        wait_app(vm, "editor")
+        time.sleep(.65)
+        vm.type_text("hello luma")
+        vm.key("ctrl", "s")
+        shot("editor")
+        assert vm.run("cat /Users/user/Documents/smoke.txt", check=True) == "hello luma"
+        vm.key("alt", "f4")
+        wait_app(vm, "editor", False)
+        vm.key("ctrl", "spc")
+        time.sleep(.6)
+        vm.type_text("browser\n")
+        wait_app(vm, "browser")
+        time.sleep(.8)
+        vm.key("ctrl", "l")
+        # Exercise the HTML and CSS renderer without depending on the Internet.
+        vm.run("echo '<body style=background:#36ae6b>MiniOS</body>' > /Users/Shared/web.html", check=True)
+        vm.type_text("/Users/Shared/web.html\n")
+        wait_pixel(vm, 655, 416, lambda r, g, b: abs(r - 54) + abs(g - 174) + abs(b - 107) < 10)
+        shot("browser")
+        vm.key("alt", "f4")
+        wait_app(vm, "browser", False)
+
+        vm.key("ctrl", "spc")
+        time.sleep(.65)
+        vm.type_text("terminal\n")
+        wait_app(vm, "terminal")
+        wait_pixel(vm, 598, 334, lambda r, g, b: max(r, g, b) < 50 and b > r)
+        time.sleep(.55)
+        vm.type_text("cat Documents/smoke.txt >Documents/read.txt\n")
+        time.sleep(.65)
+        assert vm.run("cat /Users/user/Documents/read.txt", check=True) == "hello luma"
+        vm.type_text("exit\n")
+        wait_app(vm, "terminal", False)
+
+        # The top left menu must send the *whole* session back to login.
+        vm.click(26, 16)
+        time.sleep(.4)
+        vm.click(65, 143)
+        wait_app(vm, "luma", False)
+        wait_app(vm, "files", False)
+        wait_app(vm, "loginwindow")
+        power_off(vm)

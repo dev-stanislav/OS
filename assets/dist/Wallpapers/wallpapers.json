@@ -1,7 +1,13 @@
 {
-  "default": "horizon",
+  "default": "swell",
   "thumbnails": "thumbnails",
   "sets": [
+    {
+      "id": "swell",
+      "name": "Swell",
+      "light": "swell.jpg",
+      "dark": "swell.jpg"
+    },
     {
       "id": "horizon",
       "name": "Horizon",

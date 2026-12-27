@@ -33,7 +33,7 @@ struct State {
     std::vector<RunningApp> apps;
     std::map<uint32_t, std::string> menus;      // text of the menu bar by client
     std::vector<Hotkey> hotkeys;
-    uint32_t nextHotkey = 1;
+    uint32_t nextHotkey = 1, switcher = 0;
     int workspace = 0, workspaces = 1, layout = 0;
     std::vector<std::string> layouts;
     std::vector<std::function<void(Image)>> captures;   // answered in order
@@ -193,6 +193,7 @@ bool handle(const luma_header* m, size_t size, int fd)
     case LUMA_SWITCHER: {
         const luma_switcher* w;
         if (!as(w)) return false;
+        s.switcher = w->h.window;
         std::function<void(int)> f = onSwitcher;
         if (f && w->action >= 1 && w->action <= 5) f(static_cast<int>(w->action));
         return true;
@@ -416,6 +417,7 @@ void setHotkey(Shortcut s, std::function<void(bool down)> fn)
 }
 
 // --- Workspaces, layouts, lock, capture -------------------------------------------------------------------
+uint32_t switcherWindow() { return state().switcher; }
 int workspace() { return state().workspace; }
 int workspaceCount() { return state().workspaces; }
 void setWorkspace(int index, int count)

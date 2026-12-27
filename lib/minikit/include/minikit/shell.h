@@ -50,6 +50,7 @@ extern std::function<void(uint32_t client)> onMenusChanged;
 // Global keys.
 void setHotkey(Shortcut s, std::function<void(bool down)> fn);
 void setHotkey(int code, Mods mods, std::function<void(bool down)> fn);
+uint32_t switcherWindow();                               // global id of the selection
 extern std::function<void(int action)> onSwitcher;      // struct luma_switcher
 
 int workspace();

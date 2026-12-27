@@ -347,6 +347,82 @@ void upscaleCells(Surface& dst, const Rect& at, const Rect& area, const uint32_t
     }
 }
 
+// Keep the middle frosted and legible. Around the rounded lip a ray bends
+// towards the interior and picks up a sharper image of the scene underneath.
+// This pass runs when the backdrop cache changes, never on an icon repaint.
+void glassRim(Surface& dst, const Rect& area, const Rect& shape, int radius,
+              const Image& cells, int factor, int maxShift, int lens, bool dark)
+{
+    Rect clip = area.intersect(shape).intersect(Rect(0, 0, dst.width, dst.height));
+    int r = fitRadius(shape.w, shape.h, radius);
+    if (clip.empty() || r < 3 || !cells.px || cells.w < 1 || cells.h < 1 || factor <= 0) return;
+
+    // Pixel-centre distances in sixteenths, inward normals in Q8. For the
+    // four straight edges both quantities are constant along the edge.
+    int bevel = clampv(r / 2, 2, 11);
+    int bend = clampv(bevel * 2, 0, maxShift);
+    int ramp = 4096 / bevel;
+    int step = 65536 / factor, first = step / 2 - 32768;
+    int outer = r * 16 + 12, inner = (r - bevel) * 16;
+    for (int y = clip.y; y < clip.bottom(); y++) {
+        uint32_t* row = rowOf(dst, y);
+        int top = y - shape.y, bottom = shape.bottom() - 1 - y;
+        int sy = top <= bottom ? 1 : -1;
+        int dy = top <= bottom ? top : bottom;
+        int limit = dy < bevel ? clip.right() : shape.x + (dy < r ? r : bevel);
+        int resume = shape.right() - (dy < r ? r : bevel);
+        for (int x = clip.x; x < clip.right(); x++) {
+            // Skip entire spans of the interior without visiting their pixels.
+            if (x >= limit && x < resume) {
+                if (resume >= clip.right()) break;
+                x = resume;
+            }
+            int left = x - shape.x, right = shape.right() - 1 - x;
+            int sx = left <= right ? 1 : -1;
+            int dx = left <= right ? left : right;
+            int dist, nx, ny;
+            if (dx >= r) {
+                dist = dy * 16 + 8;
+                nx = 0;
+                ny = sy * 256;
+            } else if (dy >= r) {
+                dist = dx * 16 + 8;
+                nx = sx * 256;
+                ny = 0;
+            } else {
+                int a = (r - dx) * 16 - 8, b = (r - dy) * 16 - 8;
+                int sq = a * a + b * b;
+                if (sq < inner * inner || sq > outer * outer) continue;
+                // Only rounded corners need a square root. Starting at r,
+                // three integer Newton steps suffice over this narrow band.
+                int length = r * 16;
+                for (int i = 0; i < 3; i++) length = (length + sq / length) / 2;
+                dist = clampv(r * 16 - length, 0, bevel * 16);
+                nx = sx * a * 256 / length;
+                ny = sy * b * 256 / length;
+            }
+            int slope = ((bevel * 16 - dist) * ramp) >> 8;
+            int curve = (slope * slope) >> 8;
+            int shift = (curve * bend * step) >> 8;
+            int64_t u = (int64_t)x * step + first + (nx * shift >> 8);
+            int64_t v = (int64_t)y * step + first + (ny * shift >> 8);
+            uint32_t ray = sampleBilinear(cells, u, v);
+            uint32_t color = mixPx(row[x], ray, (unsigned)(slope * lens * 3) >> 10);
+
+            // A cool key light from the upper left and a weaker reflected
+            // highlight opposite it. The sharp glint falls away into a soft
+            // inner shadow rather than a uniform white stroke.
+            int light = (nx * 124 + ny * 224) >> 8;
+            int reflection = light < 0 ? -light * 3 / 5 : light;
+            int rim = clampv(26 - dist, 0, 16);
+            int shade = (curve * (48 - light / 12) * lens) >> 16;
+            int gloss = ((rim * (40 + reflection / 2) >> 4) + (curve * (14 + light / 16) >> 8));
+            gloss = clampv((gloss * lens) >> (dark ? 9 : 8), 0, 256);
+            row[x] = mixPx(mixPx(color, 0xff102039u, (unsigned)shade), 0xfffaffffu, (unsigned)gloss);
+        }
+    }
+}
+
 // --- Blur ---------------------------------------------------------------------------
 namespace {
 struct Plane {

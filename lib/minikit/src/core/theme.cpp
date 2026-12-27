@@ -135,6 +135,15 @@ void build(const ThemeSettings& s, bool dark, Theme& t)
     t.onTooltip = role(kOnTooltip);
     t.segment = role(kSegment);
     t.text = role(kText);
+    t.windowRadius = 17;
+    t.menuRadius = 14;
+    t.radius = 9;
+    if (!dark) {
+        t.window = 0xfff8f9fb;
+        t.sidebar = 0xffe9eef7;
+        t.toolbar = 0xfff5f8ff;
+        t.toolbarInactive = 0xfff4f6fb;
+    }
     t.textSecondary = role(kTextSecondary);
     t.textTertiary = role(kTextTertiary);
     t.textDisabled = role(kTextDisabled);

@@ -630,6 +630,15 @@ bool Server::globalShortcut(uint32_t code, bool down)
 
     Window* w = focus ? rootOf(focus) : nullptr;
     if (w && !isManaged(w)) w = nullptr;
+    if (code == KEY_F4 && m == LUMA_MOD_ALT) {
+        // Ask the foreground window. Its own close handler may need to
+        // confirm unsaved changes. Never close a parent behind a modal.
+        if (Window* popup = topPopup()) dismissPopup(popup);
+        else if (focus && focus->kind == LUMA_KIND_DIALOG) {
+            if (focus->flags & LUMA_WF_CLOSABLE) closeRequest(focus);
+        } else if (w && (w->flags & LUMA_WF_CLOSABLE)) closeRequest(w);
+        return true;
+    }
     if (m == LUMA_MOD_SUPER) {
         Snap cur = !w ? Snap::None : (w->state & LUMA_STATE_ZOOMED) ? Snap::Zoom
                    : (w->state & LUMA_STATE_SNAPPED) ? w->snap : Snap::None;

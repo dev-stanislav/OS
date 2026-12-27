@@ -85,6 +85,20 @@ class VM:
             if cmdline:
                 args += ["-append", cmdline]
             if initrd:
+                # The multiboot loader splits the module path at the first
+                # space, even when the host already passed a single argument.
+                if " " in os.fspath(initrd):
+                    try:
+                        local = os.path.relpath(initrd)
+                    except ValueError:  # Windows, on a different drive
+                        local = initrd
+                    if " " in os.fspath(local):
+                        # A temporary directory can itself contain spaces.
+                        # Give QEMU only a local basename in that case.
+                        self.module_dir = tempfile.TemporaryDirectory(dir=os.curdir, prefix="minios-module-")
+                        local = os.path.join(os.path.basename(self.module_dir.name), "initrd.tar")
+                        shutil.copyfile(initrd, local)
+                    initrd = local
                 args += ["-initrd", initrd]
         if cdrom:
             args += ["-cdrom", cdrom, "-boot", "d"]
@@ -162,6 +176,8 @@ class VM:
         with open(os.path.join(self.out_dir, self.name + ".serial.log"), "w") as log:
             log.write(self.serial)
         shutil.rmtree(self.tmp, ignore_errors=True)
+        if hasattr(self, "module_dir"):
+            self.module_dir.cleanup()
 
     def wait_exit(self, timeout=60):
         """Wait until the guest leaves QEMU; returns the exit status.

@@ -20,7 +20,7 @@ struct watch {
     struct list_node all_node;
     struct vnode *vnode;        /* NULL after umount */
     list_t events;
-    u32 count;
+    u32 count, interest;
     bool overflow;
     struct waitq wait;
 };
@@ -50,7 +50,8 @@ void vfs_notify(struct vnode *vn, u32 mask, const char *name, size_t len)
 {
     struct watch *w;
     if (!watch_total) return;
-    list_for_each(w, &vn->watches, node) push_event(w, mask, name, len);
+    list_for_each(w, &vn->watches, node)
+        if (mask & w->interest) push_event(w, mask, name, len);
 }
 void notify_dentry(struct dentry *d, u32 mask)
 {
@@ -141,7 +142,10 @@ static const struct file_ops watch_ops = {
 SYSCALL2(fs_watch, const char __user *, upath, u32, flags)
 {
     struct path p;
-    if (flags & ~(u32)(O_CLOEXEC | O_NONBLOCK)) return -EINVAL;
+    /* minios_fs_watch takes an event mask. A flags-only call retains the
+     * original all-events behaviour, including for old CLI binaries. */
+    const u32 events = FSW_CREATE | FSW_DELETE | FSW_MODIFY | FSW_ATTRIB | FSW_RENAME;
+    if (flags & ~(events | O_CLOEXEC | O_NONBLOCK)) return -EINVAL;
     char *path = path_from_user(upath);
     if (IS_ERR(path)) return PTR_ERR(path);
     int err = path_lookup(path, LOOKUP_FOLLOW, &p);
@@ -158,6 +162,7 @@ SYSCALL2(fs_watch, const char __user *, upath, u32, flags)
         path_put(&p);
         return PTR_ERR(f);
     }
+    w->interest = (flags & events) ? (flags & events) : events;
     waitq_init(&w->wait);
     list_init(&w->events);
     w->vnode = p.dentry->vnode;

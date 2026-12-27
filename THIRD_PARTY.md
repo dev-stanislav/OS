@@ -5,6 +5,8 @@ the licence text of its component; `make lint` checks that nothing is missing he
 
 | Component | Where | Licence |
 |---|---|---|
+| Lua | `userspace/ports/lua` | MIT |
+| Tiny C Compiler | `userspace/ports/tcc` | LGPL 2.1, see COPYING and individual files |
 | BearSSL 0.6 | `lib/tls/bearssl` | MIT |
 | musl 1.2.4: mathematics (partly from FreeBSD msun), number conversion | `lib/c/math`, parts of `lib/c/stdio/printf.c` and `lib/c/stdlib/floatscan.c` | MIT, BSD-2-Clause and the notices in the files |
 | minimp3 (commit 8e80fbd) | `lib/audio/third_party/minimp3` | CC0 1.0 |

@@ -1,0 +1,7 @@
+{
+  "id":"editor","name":"Text Editor","names":{"uk":"Редактор"},
+  "version":"1.0.0","developer":"MiniOS","category":"productivity",
+  "description":"Plain text and source editor","icon":"apps/editor",
+  "documents":["text/plain","text/*","ext:txt","ext:md","application/json","application/x-empty"],
+  "keywords":["notepad","блокнот","notes","текст"],"singleInstance":false
+}

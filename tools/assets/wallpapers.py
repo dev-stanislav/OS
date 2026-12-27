@@ -264,6 +264,143 @@ def aperture(dark):
     return out
 
 
+def swell():
+    """Original glass ribbons, defined by six curves and coloured rim lights."""
+    w, h = W, H
+    y, x = np.mgrid[0:h, 0:w].astype("float32")
+    x, y = x / w, y / h
+
+    def ramp(v, stops):
+        return np.stack(
+            [
+                np.interp(
+                    v,
+                    [k for k, c in stops],
+                    [(int(c, 16) >> i) & 255 for k, c in stops],
+                )
+                for i in (16, 8, 0)
+            ],
+            axis=2,
+        )
+
+    def blend(arr, col, m):
+        m = np.clip(m, 0, 1)[:, :, None]
+        return arr * (1 - m) + col * m
+
+    def spot(x0, y0, width, height):
+        return np.exp(-(((x - x0) / width) ** 2) - ((y - y0) / height) ** 2)
+
+    im = ramp(
+        y + x * 0.34,
+        [
+            (0, "0a54db"),
+            (0.31, "1698fd"),
+            (0.56, "53d3ff"),
+            (0.88, "b1baff"),
+            (1, "c274ff"),
+        ],
+    )
+    im = blend(im, [31, 28, 179], spot(0.94, 0.0, 0.54, 0.46))
+    im = blend(im, [255, 168, 227], spot(1, 0.45, 0.30, 0.36))
+    im = blend(im, [119, 249, 255], spot(0.11, 0.37, 0.4, 0.25))
+
+    def sweep(line, width, palette, shine, opacity=1):
+        nonlocal im
+        d = (y - line) / width
+        a = ramp(d, palette)
+        im = blend(im, a, np.clip(d * 350 + 0.5, 0, 1) * opacity)
+        im = blend(im, [230, 252, 255], np.exp(-abs(d) * 300) * shine)
+        im = blend(im, [207, 250, 255], np.exp(-abs(d) * 39) * shine * 0.2)
+
+    sweep(
+        0.01 + 1.28 * x - 0.97 * x**2 + 0.08 * np.sin(x * 8),
+        0.25 + 0.55 * x,
+        [(0, "9eeaff"), (0.12, "4dd8ff"), (0.55, "1c70fa"), (0.9, "6528dc")],
+        0.8,
+        0.55 * (1 - x),
+    )
+    sweep(
+        0.41 + 0.24 * np.sin(4.7 * x - 0.45) - 0.195 * x,
+        0.18 + 0.3 * x,
+        [
+            (0, "d7fcff"),
+            (0.03, "9aeaff"),
+            (0.20, "5093fa"),
+            (0.44, "194ada"),
+            (0.82, "563df6"),
+            (1, "4051ed"),
+        ],
+        1,
+        0.45 + 0.35 * x,
+    )
+    sweep(
+        0.54 + 0.17 * np.sin(5.6 * x - 1.35) - 0.31 * x,
+        0.65 - 0.14 * x,
+        [
+            (0, "84fcff"),
+            (0.02, "44dcfe"),
+            (0.22, "018cff"),
+            (0.53, "1d45ed"),
+            (0.68, "212cd4"),
+            (1, "2620be"),
+        ],
+        0.9,
+        0.85,
+    )
+    im = blend(im, [245, 124, 236], spot(0.92, 0.51, 0.28, 0.25) * 0.86)
+    sweep(
+        0.49 + 0.27 * np.sin(4.6 * x + 0.32) + 0.02 * x,
+        0.25 + 0.18 * x,
+        [
+            (0, "93aaff"),
+            (0.04, "575df4"),
+            (0.33, "4530d9"),
+            (0.69, "1429bc"),
+            (1, "1c199d"),
+        ],
+        0.64,
+        0.25 + 0.62 * x,
+    )
+    im = blend(im, [255, 171, 160], spot(0.985, 0.69, 0.2, 0.2) * 0.93)
+    sweep(
+        0.79 - 0.285 * np.sin(4.3 * x + 1.37) - 0.42 * x,
+        0.3 + 0.37 * x,
+        [
+            (0, "c1faff"),
+            (0.014, "6be7ff"),
+            (0.08, "25b4fc"),
+            (0.22, "0070e9"),
+            (0.48, "0c33c0"),
+            (0.74, "08289b"),
+            (1, "0d1b94"),
+        ],
+        1,
+        0.88 - 0.41 * x,
+    )
+    im = blend(im, [6, 18, 133], spot(0.3, 0.9, 0.41, 0.38) * 0.68)
+    sweep(
+        0.82 + 0.165 * np.sin(6 * x - 1.44) - 0.14 * x,
+        0.63 - 0.42 * x,
+        [
+            (0, "8deaff"),
+            (0.035, "2abfff"),
+            (0.37, "076de7"),
+            (0.74, "2d36d3"),
+            (1, "362cbb"),
+        ],
+        0.95,
+        0.72,
+    )
+    im = blend(im, [49, 23, 161], spot(0.56, 0.98, 0.22, 0.33) * 0.35)
+    im = blend(im, [76, 214, 255], spot(0.99, 1.03, 0.25, 0.27) * 0.76)
+    im += np.random.default_rng(523).normal(0, 0.65, (h, w, 1))
+    image = Image.fromarray(np.uint8(im.clip(0, 255)))
+    image.save(os.path.join(OUT, "swell.jpg"), quality=94, subsampling=0, optimize=True)
+    image.resize((320, 200), Image.LANCZOS).save(
+        os.path.join(OUT, "thumbnails", "swell.jpg"), quality=93
+    )
+
+
 SCENES = {"horizon": horizon, "dunes": dunes, "tide": tide, "aperture": aperture}
 
 
@@ -271,14 +408,20 @@ def index():
     """What the settings application offers: one entry per scene."""
     names = {"horizon": "Horizon", "dunes": "Dunes", "tide": "Tide", "aperture": "Aperture"}
     sets = [{"id": s, "name": names[s], "light": s + "-light.jpg", "dark": s + "-dark.jpg"} for s in SCENES]
+    sets.insert(0, {"id": "swell", "name": "Swell", "light": "swell.jpg", "dark": "swell.jpg"})
     with open(os.path.join(OUT, "wallpapers.json"), "w", newline="\n") as out:
-        json.dump({"default": "horizon", "thumbnails": "thumbnails", "sets": sets}, out, indent=2)
+        json.dump({"default": "swell", "thumbnails": "thumbnails", "sets": sets}, out, indent=2)
         out.write("\n")
 
 
 def main():
     wanted = sys.argv[1:] or ["%s-%s" % (s, m) for s in SCENES for m in ("light", "dark")]
+    if len(sys.argv) == 1:
+        wanted.append("swell")
     for k, name in enumerate(wanted):
+        if name == "swell":
+            swell()
+            continue
         scene, mode = name.rsplit("-", 1)
         finish(SCENES[scene](mode == "dark"), name, seed=k + 1)
     index()

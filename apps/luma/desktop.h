@@ -1,0 +1,44 @@
+#pragma once
+#include <minikit/minikit.h>
+#include <minikit/shell.h>
+
+namespace luma
+{
+using namespace mk;
+using std::string;
+using std::vector;
+constexpr float panelHeight = 32;
+struct Session {
+    int channel = -1;
+    Size screen;
+    Window *desktop = nullptr, *panel = nullptr, *dock = nullptr, *overlay = nullptr;
+    View *background = nullptr, *bar = nullptr, *shelf = nullptr;
+    vector<base::AppInfo> installed;
+    bool magnify = true;
+    string wallpaper;
+    std::function<void()> reloadWallpaper, reloadFiles, updateIcons;
+};
+extern Session ui;
+void makeDesktop();
+void makeDock();
+void switchWindows(int action);
+void makePanel();
+void toggleLauncher();
+void dismissOverlay();
+void showControls();
+void showCalendar();
+void showAboutSystem();
+void lock();
+void logout();
+void power(bool restart);
+void startBridge();
+void stopBridge();
+base::LaunchResult dispatch(const string& id, const vector<string>& files);
+void launch(const string& id, const vector<string>& files = {});
+void open(const string& path);
+void message(const string& title, const string& body);
+const base::AppInfo* installedApp(const string& id);
+const shell::RunningApp* running(const string& id);
+Menu systemMenu();
+Menu desktopMenu();
+}

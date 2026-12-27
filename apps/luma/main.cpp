@@ -1,0 +1,192 @@
+#include "desktop.h"
+
+#include <fcntl.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <cstdlib>
+#include <ctime>
+
+namespace luma
+{
+Session ui;
+static bool ending;
+static bool mayQuit;
+static std::vector<std::pair<int, string>> children;
+
+const base::AppInfo* installedApp(const string& id)
+{
+    for (const auto& app : ui.installed)
+        if (app.id == id) return &app;
+    return nullptr;
+}
+const shell::RunningApp* running(const string& id)
+{
+    for (const auto& app : shell::apps())
+        if (app.id == id) return &app;
+    return nullptr;
+}
+void message(const string& title, const string& body)
+{
+    showAlert(nullptr, {.title = title, .message = body, .buttons = {"Гаразд"}}, [](int, bool) {});
+}
+base::LaunchResult dispatch(const string& id, const vector<string>& files)
+{
+    if (ending) return {false, 0, "Сеанс завершується."};
+    const auto* app = installedApp(id);
+    if (!app) return {false, 0, "Застосунок недоступний."};
+    if (app->singleInstance) {
+        if (auto* live = running(id)) {
+            if (files.empty()) {
+                for (auto& w : shell::windows())
+                    if (w.client == live->client && w.minimized()) {
+                        shell::windowAction(w.id, LUMA_ACT_RESTORE);
+                        break;
+                    }
+                shell::appAction(live->client, LUMA_APP_ACTIVATE);
+                return {true, live->pid, {}};
+            }
+            if (base::openInRunningApp(id, files)) return {true, live->pid, {}};
+        } else {
+            for (auto& child : children)
+                if (child.second == id && files.empty()) return {true, child.first, {}};
+        }
+    }
+    auto result = base::startApp(*app, files);
+    if (result.ok) children.emplace_back(result.pid, id);
+    return result;
+}
+void launch(const string& id, const vector<string>& files)
+{
+    dismissOverlay();
+    auto result = dispatch(id, files);
+    if (!result.ok) message(id, result.error);
+}
+void open(const string& path)
+{
+    if (base::isDirectory(path)) {
+        launch("files", {path});
+        return;
+    }
+    auto result = base::openPath(path);
+    if (!result.ok) message("Не вдалося відкрити", result.error);
+}
+void lock()
+{
+    dismissOverlay();
+    if (write(ui.channel, "L", 1) != 1)
+        message("Не вдалося заблокувати екран", "Завершіть сеанс і увійдіть знову.");
+}
+void logout()
+{
+    dismissOverlay();
+    if (ending) return;
+    ending = true;
+    for (auto& a : shell::apps())
+        shell::appAction(a.client, LUMA_APP_QUIT);
+    startTimer(2200, false, [] {
+        if (ending) ending = false;
+    });
+}
+void power(bool restart)
+{
+    dismissOverlay();
+    showAlert(nullptr,
+              {.title = restart ? "Перезапустити MiniOS?" : "Вимкнути MiniOS?",
+               .message = "Спочатку збережіть відкриті документи.",
+               .buttons = {"Скасувати", restart ? "Перезапустити" : "Вимкнути"},
+               .cancel = 0},
+              [restart](int button, bool) {
+                  if (button != 1) return;
+                  auto response = base::AdminConnection().request(
+                      base::Json::object({{"op", "power"}, {"action", restart ? "restart" : "off"}}));
+                  if (!response["ok"].asBool()) message("MiniOS", response["error"].asString());
+              });
+}
+void showAboutSystem()
+{
+    message("MiniOS  " + string(MINIOS_VERSION),
+            "Luma   •   " + base::format("%d × %d", int(ui.screen.w), int(ui.screen.h)) + "\n" +
+                base::format("%d застосунків", int(ui.installed.size())) + "   •   " + base::homeDir());
+}
+static void tick()
+{
+    for (auto it = children.begin(); it != children.end();) {
+        int status = 0;
+        if (waitpid(it->first, &status, WNOHANG) != it->first) {
+            ++it;
+            continue;
+        }
+        if (!ending && (!WIFEXITED(status) || WEXITSTATUS(status)))
+            message("Застосунок завершив роботу", it->second);
+        it = children.erase(it);
+    }
+    if (ending && shell::apps().empty() && children.empty()) {
+        stopBridge();
+        mayQuit = true;
+        ui.desktop->onClose = nullptr;
+        Application::get().quit();
+    }
+}
+static void start()
+{
+    ui.screen = Application::get().screenSize();
+    for (auto& app : base::installedApps())
+        if (!app.hidden && app.id != "luma") {
+            if (app.id == "gallery") app.icon = base::iconPath("apps/studio");
+            if (app.id == "hello") app.icon = base::iconPath("apps/users");
+            ui.installed.push_back(app);
+        }
+    base::Prefs prefs("desktop");
+    ui.wallpaper = prefs.get("wallpaper", "/System/Library/Wallpapers/swell.jpg");
+    ui.magnify = prefs.getBool("dock_magnify", true);
+    shell::subscribe();
+    makeDesktop();
+    makePanel();
+    makeDock();
+    startBridge();
+    shell::onSwitcher = switchWindows;
+    shell::onWindowsChanged = [] { ui.updateIcons(); };
+    shell::onAppsChanged = [] {
+        ui.shelf->invalidate();
+        ui.bar->invalidate();
+        ui.updateIcons();
+    };
+    shell::onMenusChanged = [](uint32_t) { ui.bar->invalidate(); };
+    shell::onLayoutChanged = [] { ui.bar->invalidate(); };
+    shell::setHotkey("Ctrl+Space", [](bool down) {
+        if (down) toggleLauncher();
+    });
+    shell::setHotkey("Super+Space", [](bool down) {
+        if (down) toggleLauncher();
+    });
+    shell::setHotkey("Super+L", [](bool down) {
+        if (down) lock();
+    });
+    shell::setHotkey("Super+E", [](bool down) {
+        if (down) launch("files");
+    });
+    shell::setHotkey("F3", [](bool down) {
+        if (down) shell::showOverview(LUMA_OVERVIEW_ALL);
+    });
+    startTimer(350, true, tick);
+    // Only uncover the desktop once its windows have had a chance to commit.
+    startTimer(120, false, [] {
+        if (write(ui.channel, "R", 1) != 1) _exit(1);
+    });
+}
+}
+
+int main(int argc, char** argv)
+{
+    using namespace luma;
+    const char* channel = getenv("LUMA_SESSION_FD");
+    if (!channel || !getenv("LUMA_TOKEN") || getuid() == 0) return 1;
+    ui.channel = atoi(channel);
+    if (ui.channel < 3 || fcntl(ui.channel, F_SETFD, FD_CLOEXEC) < 0) return 1;
+    unsetenv("LUMA_SESSION_FD");
+    Application app("luma", argc, argv);
+    app.quitWithLastWindow = false;
+    app.onLaunch = start;
+    app.onQuit = [] { return mayQuit; };
+    return app.run();
+}

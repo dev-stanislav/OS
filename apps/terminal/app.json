@@ -1,0 +1,6 @@
+{
+  "id":"terminal","name":"Terminal","names":{"uk":"Термінал"},
+  "version":"1.0.0","developer":"MiniOS","category":"system",
+  "description":"A PTY and the MiniOS console emulator in a window",
+  "icon":"apps/terminal","keywords":["terminal","shell","tty","cmd","консоль","команди"]
+}
