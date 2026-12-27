@@ -121,7 +121,8 @@ Json Authority::networkSet(const Json& m)
     } else if (!address.empty() || !mask.empty() || !gateway.empty()) {
         return failed(TEXT("The request is malformed."));
     }
-    if (!dns.empty() && (!parseAddress(dns, &d) || !isHost(d))) return failed(TEXT("The address of the name server is not valid."));
+    if (!dns.empty() && (!parseAddress(dns, &d) || !isHost(d)))
+        return failed(TEXT("The address of the name server is not valid."));
     int64_t mtu = m["mtu"].asInt(0);
     if (mtu && (mtu < 576 || mtu > 65535)) return failed(TEXT("The packet size is not valid."));
     put("address", address.empty() ? "" : address + format("/%d", __builtin_popcount(n)));

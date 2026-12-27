@@ -98,7 +98,8 @@ Json Authority::mountVolume(Caller& caller, const Json& m)
     for (const char* candidate : {"mnfs", "fat"}) {
         if (!type.empty() && type != candidate) continue;
         // FAT knows no owners: the files belong to whoever mounts them.
-        std::string options = std::strcmp(candidate, "fat") ? "" : format("uid=%u,gid=%u,umask=022", static_cast<unsigned>(caller.uid),
+        std::string options = std::strcmp(candidate, "fat") ? "" :
+            format("uid=%u,gid=%u,umask=022", static_cast<unsigned>(caller.uid),
                                                                           static_cast<unsigned>(caller.gid));
         if (!platform_->mount(name, target, candidate, flags, options)) {
             error = errno;
@@ -141,7 +142,8 @@ Json Authority::formatVolume(const Json& m, const Progress& progress)
     Json problem;
     const std::string &type = m["type"].asString(), &label = m["label"].asString();
     if (type != "mnfs" && type != "fat32") return failed(TEXT("The format of the volume is not known."));
-    if (!label.empty() && !validVolumeName(label, type == "fat32" ? 11 : 31)) return failed(TEXT("The name of the volume is not valid."));
+    if (!label.empty() && !validVolumeName(label, type == "fat32" ? 11 : 31))
+        return failed(TEXT("The name of the volume is not valid."));
     Lock lock(&volumesMutex_);
     if (!findDevice(m["device"].asString(), &device, &problem)) return problem;
     if (m["confirm"].asString() != text(device.name) || static_cast<uint64_t>(m["size"].asInt()) != device.size)
@@ -160,7 +162,8 @@ Json Authority::formatVolume(const Json& m, const Progress& progress)
         if (progress) progress(event);
     };
     base::CommandResult result = platform_->run(argv, options);
-    if (result.status) return failed(TEXT("The disk could not be formatted."), format("status %d %.300s", result.status, result.output.c_str()));
+    if (result.status)
+        return failed(TEXT("The disk could not be formatted."), format("status %d %.300s", result.status, result.output.c_str()));
     return success();
 }
 

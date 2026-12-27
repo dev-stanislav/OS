@@ -285,7 +285,8 @@ const char* addAccount(const std::string& name, const std::string& fullName, con
 
     if (!createHome(base::rootPath(home), *uid)) return TEXT("The home folder could not be created.");
     if (admin) setMember(wheel, name, true);
-    passwd.push_back({name, "x", base::format("%u", static_cast<unsigned>(*uid)), base::format("%u", static_cast<unsigned>(kUsers)),
+    passwd.push_back({name, "x", base::format("%u", static_cast<unsigned>(*uid)),
+                      base::format("%u", static_cast<unsigned>(kUsers)),
                       base::trim(fullName), home, "/System/Commands/sh"});
     if (storeHash(name, hash) && (!admin || writeTable("group", group, 0644)) && writeTable("passwd", passwd, 0644))
         return nullptr;

@@ -1249,7 +1249,8 @@ struct SheetParser {
             if (t >= end) break;
             // prelude: up to ';' or a '{' block
             const CssToken* p = t;
-            while (p < end && p->type != CssToken::LBrace && !(p->type == CssToken::Semicolon && t->type == CssToken::AtKeyword)) {
+            while (p < end && p->type != CssToken::LBrace &&
+                   !(p->type == CssToken::Semicolon && t->type == CssToken::AtKeyword)) {
                 if (p->type == CssToken::Function || p->type == CssToken::LParen || p->type == CssToken::LBracket)
                     p = matchingClose(p, end);
                 if (p < end) p++;

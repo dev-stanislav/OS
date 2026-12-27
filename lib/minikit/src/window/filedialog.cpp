@@ -45,10 +45,12 @@ public:
                 p.icon(part.icon, {x, part.rect.y + (part.rect.h - 14) / 2, 14, 14}, t.textSecondary);
                 x += 14 + 6;
             }
-            p.text(part.name, {x, part.rect.y, part.rect.right() - x - 6, part.rect.h}, last ? t.body.with(Weight::Medium) : t.body,
+            p.text(part.name, {x, part.rect.y, part.rect.right() - x - 6, part.rect.h},
+                   last ? t.body.with(Weight::Medium) : t.body,
                    last ? t.text : t.textSecondary);
             if (!last)
-                p.icon("symbols/chevron-right", {part.rect.right() + 1, part.rect.y + (part.rect.h - 12) / 2, 12, 12}, t.textTertiary);
+                p.icon("symbols/chevron-right", {part.rect.right() + 1, part.rect.y + (part.rect.h - 12) / 2, 12, 12},
+                       t.textTertiary);
         }
     }
     void mouseMove(const MouseEvent& e) override { setHot(partAt(e.pos)); }
@@ -174,7 +176,9 @@ FilePanel::FilePanel(Window* window, FileDialogOptions options)
         name_->name = "name";
         name_->onChange = [this](const std::string&) { updateButton(); };
         name_->onSubmit = [this](const std::string&) { accept(); };
-        name_->accepts = [](const std::string& s) { return s.find('\0') == std::string::npos && s.find('\n') == std::string::npos; };
+        name_->accepts = [](const std::string& s) {
+            return s.find('\0') == std::string::npos && s.find('\n') == std::string::npos;
+        };
     }
     auto* tools = add<HStack>(6.0f, Insets(16, 12, 16, 10));
     back_ = tools->add<Button>("symbols/chevron-left", tr("Back"), [this] {
@@ -423,7 +427,8 @@ void FilePanel::sort()
 std::string FilePanel::selectedName() const
 {
     int row = table_->current();
-    return row >= 0 && row < static_cast<int>(entries_.size()) && !table_->selected().empty() ? entries_[static_cast<size_t>(row)].name : "";
+    return row >= 0 && row < static_cast<int>(entries_.size()) && !table_->selected().empty()
+               ? entries_[static_cast<size_t>(row)].name : "";
 }
 
 void FilePanel::updateButton()
@@ -545,7 +550,8 @@ bool FilePanel::shortcut(const KeyEvent& e)
 void showFileDialog(Window* parent, FileDialogOptions options, std::function<void(const std::vector<std::string>& paths)> done)
 {
     WindowOptions o;
-    o.title = !options.title.empty() ? options.title : options.save ? tr("Save as") : options.folders ? tr("Choose a folder") : tr("Open");
+    o.title = !options.title.empty() ? options.title : options.save ? tr("Save as") :
+              options.folders ? tr("Choose a folder") : tr("Open");
     o.size = {720, 460};
     o.minSize = {520, 340};
     o.style = WindowStyle::Dialog;

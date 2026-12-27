@@ -232,7 +232,8 @@ void Layout::tableIntrinsic(Box* table) {
                 }
             };
             distribute(sizes[i].min - spanSpacing, sumMin, true);
-            for (int k = first; k < last; k++) t.columns[size_t(k)].max = std::max(t.columns[size_t(k)].max, t.columns[size_t(k)].min);
+            for (int k = first; k < last; k++)
+                t.columns[size_t(k)].max = std::max(t.columns[size_t(k)].max, t.columns[size_t(k)].min);
             sumMax = 0;
             for (int k = first; k < last; k++) sumMax += t.columns[size_t(k)].max;
             distribute(sizes[i].max - spanSpacing, sumMax, false);

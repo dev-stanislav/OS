@@ -256,7 +256,8 @@ LaunchResult openPath(const std::string& given)
 {
     std::string scheme = urlScheme(given), path = given;
     if (scheme == "file") {
-        path = percentDecode(startsWith(given, "file://") ? std::string_view(given).substr(7) : std::string_view(given).substr(5));
+        path = percentDecode(startsWith(given, "file://")
+            ? std::string_view(given).substr(7) : std::string_view(given).substr(5));
         if (!startsWith(path, "/")) return failure(tr("The address is not valid."));
     } else if (!scheme.empty() && !exists(given)) {
         std::vector<AppInfo> apps = appsForType("x-scheme-handler/" + scheme);
