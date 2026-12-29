@@ -13,6 +13,8 @@ the licence text of its component; `make lint` checks that nothing is missing he
 | minimp3 (commit 8e80fbd) | `lib/audio/third_party/minimp3` | CC0 1.0 |
 | dr_flac 0.13.5 (commit dfbebc3) | `lib/audio/third_party/dr_flac` | public domain or MIT-0 |
 | stb_vorbis 1.25 (commit 2186693) | `lib/audio/third_party/stb_vorbis` | public domain or MIT |
+| [Noto Sans, Math, Symbols, Symbols 2 and Thai](https://github.com/notofonts/noto-fonts/tree/ffebf8c1ee449e544955a7e813c54f9b73848eac/hinted/ttf) | `assets/dist/Fonts`, fallback faces for web text | SIL Open Font License 1.1, see licenses/Noto-OFL.txt |
+| [Noto Sans JP](https://github.com/google/fonts/tree/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl/notosansjp) | `assets/dist/Fonts/NotoSansJP.ttf` | SIL Open Font License 1.1, see licenses/NotoSansJP-OFL.txt |
 | Inter 4.000, subset | `assets/dist/Fonts`, glyphs rendered into the kernel's boot screen | SIL Open Font License 1.1 |
 | JetBrains Mono 2.304, subset | `assets/dist/Fonts`, glyphs rendered into the kernel's console font | SIL Open Font License 1.1 |
 | Mozilla's root certificates 2.94 | `assets/dist/Certificates` | MPL 2.0 |

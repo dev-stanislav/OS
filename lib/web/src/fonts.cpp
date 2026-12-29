@@ -34,6 +34,22 @@ void load() {
     if (!f.sans[2]) f.sans[2] = f.sans[3];
     if (!f.mono[0]) f.mono[0] = f.mono[1] ? f.mono[1] : f.sans[0];
     if (!f.mono[1]) f.mono[1] = f.mono[0];
+    // The UI fonts are small subsets. Share the same fallback chain across
+    // weights and keep the primary face's metrics for stable line heights.
+    gfx_font* fallback = nullptr;
+    for (const char* name : {"NotoSansJP.ttf", "NotoSansThai-Regular.ttf", "NotoSansSymbols2-Regular.ttf",
+                             "NotoSansSymbols-Regular.ttf", "NotoSansMath-Regular.ttf", "NotoSans-Regular.ttf"}) {
+        auto* font = gfx_font_load((f.directory + "/" + name).c_str());
+        if (!font) continue;
+        gfx_font_set_fallback(font, fallback);
+        if (fallback) gfx_font_release(fallback);
+        fallback = font;
+    }
+    if (fallback) {
+        for (auto* face : f.sans)
+            if (face) gfx_font_set_fallback(face, fallback);
+        gfx_font_release(fallback);
+    }
     // Characters missing in the monospaced font come from Inter.
     for (int i = 0; i < 2; i++)
         if (f.mono[i] && f.sans[i ? 3 : 0] && f.mono[i] != f.sans[i ? 3 : 0])
