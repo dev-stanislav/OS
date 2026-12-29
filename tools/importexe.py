@@ -1,10 +1,12 @@
-"""Copy an EXE into the offline MiniOS user's Downloads/Windows directory.
+"""Copy EXEs into the offline MiniOS user's Downloads/Windows directory.
 
 The file is input data only. All changes are made to a temporary image on
 the same filesystem, checked and installed only after a successful readback.
 """
 import argparse
 import contextlib
+import hashlib
+import itertools
 import os
 from pathlib import Path
 import shutil
@@ -21,15 +23,15 @@ ROOT = Path(__file__).resolve().parents[1]
 LIMIT = 32 << 20
 
 
-def choose_file():
+def choose_files():
     if os.name != 'nt':
         raise ValueError('Supply the path of a Windows .exe file')
     from tkinter import Tk, filedialog
     window = Tk()
     try:
         window.withdraw()
-        return filedialog.askopenfilename(parent=window, title='Import into MiniOS',
-                                          filetypes=[('Windows applications', '*.exe')])
+        return filedialog.askopenfilenames(parent=window, title='Import into MiniOS',
+                                           filetypes=[('Windows applications', '*.exe')])
     finally:
         window.destroy()
 
@@ -127,31 +129,46 @@ def destination(volume, user):
     return parent, uid, gid
 
 
-def copy_program(image, name, data, user):
+def copy_programs(image, files, user):
     place = mnfs.locate(image)
     volume = mnfs.Volume(image, *place, write=True)
     folder, uid, gid = destination(volume, user)
     taken = {os.fsdecode(item).casefold() for item in volume.dir(folder.ino)}
-    desired = name
-    i = 1
-    while name.casefold() in taken:
-        i += 1
-        name = f'{desired[:-4]} ({i}).exe'
-    volume.make_node(folder, name.encode('utf-8'), stat.S_IFREG | 0o600, uid, gid, data)
+    expected = {}
+    for desired, data in files:
+        name = desired
+        i = 1
+        while name.casefold() in taken:
+            i += 1
+            name = f'{desired[:-4]} ({i}).exe'
+        taken.add(name.casefold())
+        volume.make_node(folder, name.encode('utf-8'), stat.S_IFREG | 0o600, uid, gid, data)
+        expected[f'/Users/{user}/Downloads/Windows/{name}'] = (len(data), hashlib.sha256(data).digest())
+        del data
     volume.close()
     os.fsync(image.fileno())
     if mnfs.fsck(image, *place, repair=False):
         raise ValueError('The updated disk did not pass the filesystem check')
     check = mnfs.Volume(image, *place)
-    path = f'/Users/{user}/Downloads/Windows/{name}'
-    node = check.resolve(path, follow=False)
-    if not node.is_file or node.uid != uid or node.size != len(data) or check.read_file(node) != data:
-        raise ValueError('EXE readback failed')
-    return path
+    for path, (length, digest) in expected.items():
+        node = check.resolve(path, follow=False)
+        if (not node.is_file or node.uid != uid or node.gid != gid or node.size != length or
+                hashlib.sha256(check.read_file(node)).digest() != digest):
+            raise ValueError(f'EXE readback failed for {path}')
+    return list(expected)
 
 
 def import_exe(disk, source, user='user'):
-    data = read_program(source)
+    return import_exes(disk, [source], user)[0]
+
+
+def import_exes(disk, sources, user='user'):
+    """Make one copy and one atomic replacement, even for a multi-file drop."""
+    sources = [Path(s) for s in sources]
+    if not sources:
+        return []
+    files = ((path.name, read_program(path)) for path in sources)
+    first = next(files)
     disk = Path(disk).absolute()
     with tempfile.TemporaryDirectory(prefix='.minios-import-', dir=disk.parent) as folder:
         clone = Path(folder) / 'disk.img'
@@ -159,7 +176,7 @@ def import_exe(disk, source, user='user'):
             before = os.fstat(original.fileno())
             with clone.open('x+b') as image:
                 shutil.copyfileobj(original, image, 1 << 20)
-                result = copy_program(image, source.name, data, user)
+                result = copy_programs(image, itertools.chain([first], files), user)
             if os.name != 'nt':
                 os.chmod(clone, stat.S_IMODE(before.st_mode))
             if not os.path.samestat(before, disk.stat()) or disk.stat().st_mtime_ns != before.st_mtime_ns:
@@ -175,15 +192,23 @@ def import_exe(disk, source, user='user'):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('program', nargs='?')
+    parser.add_argument('program', nargs='*')
+    parser.add_argument('--from-drop', type=int, default=0, help=argparse.SUPPRESS)
     parser.add_argument('--image', type=Path, default=ROOT / 'images' / 'luma.img')
     parser.add_argument('--user', default='user')
     args = parser.parse_args()
-    program = args.program or choose_file()
-    if not program:
+    programs = list(args.program)
+    if args.from_drop:
+        for i in range(1, args.from_drop + 1):
+            path = os.environ.get(f'MINIOS_DROP_{i}')
+            if not path:
+                raise ValueError('Missing file in EXE drop')
+            programs.append(path)
+    programs = programs or choose_files()
+    if not programs:
         return
-    result = import_exe(args.image, Path(program), args.user)
-    print('Copied into MiniOS:', result)
+    for path in import_exes(args.image, programs, args.user):
+        print('Copied into MiniOS:', path)
     print('Start MiniOS, press Win+R, type exe, and open My EXEs.')
 
 

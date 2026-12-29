@@ -1,11 +1,14 @@
 """The offline importer must only modify the requested guest directory."""
 import os
 from pathlib import Path
+import shutil
 import stat
 import struct
+import sys
+import unittest
 from unittest import mock
 
-from common import ToolTest
+from common import ROOT, ToolTest
 import importexe
 import mnfs
 
@@ -54,6 +57,36 @@ class ImportExeTest(ToolTest):
                 importexe.import_exe(self.disk, self.exe)
             self.assertEqual(self.disk.read_bytes(), before)
 
+    def test_batch_checks_disk_once_and_reserves_names(self):
+        other = Path(self.write('App & Notes!.exe', self.data + b'gui'))
+        with mock.patch.object(mnfs, 'fsck', wraps=mnfs.fsck) as verify:
+            names = importexe.import_exes(self.disk, [self.exe, other, self.exe])
+        self.assertEqual(verify.call_count, 1)
+        self.assertEqual([Path(n).name for n in names], ['Проба one.EXE', 'App & Notes!.exe', 'Проба one (2).exe'])
+        with mnfs.open_image(self.disk) as image:
+            v = mnfs.Volume(image)
+            self.assertEqual([v.read_file(v.resolve(n)) for n in names], [self.data, self.data + b'gui', self.data])
+
+    def test_bad_file_rolls_back_entire_selection(self):
+        other = Path(self.write('bad.exe', b'not Windows'))
+        before = self.disk.read_bytes()
+        with self.assertRaises(ValueError):
+            importexe.import_exes(self.disk, [self.exe, other])
+        self.assertEqual(self.disk.read_bytes(), before)
+        self.assertFalse(any(p.name.startswith('.minios-import-') for p in self.disk.parent.iterdir()))
+
+    def test_dropped_files_with_spaces_and_unicode(self):
+        other = Path(self.write('Next App.exe', self.data + b'2'))
+        with mock.patch.dict(os.environ, {'MINIOS_DROP_1': str(self.exe), 'MINIOS_DROP_2': str(other)}), \
+                mock.patch.object(importexe.sys, 'argv', ['importexe.py', '--image', str(self.disk), '--from-drop', '2']), \
+                mock.patch('builtins.print'):
+            importexe.main()
+        with mnfs.open_image(self.disk) as image:
+            v = mnfs.Volume(image)
+            for source in [self.exe, other]:
+                node = v.resolve('/Users/user/Downloads/Windows/' + source.name)
+                self.assertEqual(v.read_file(node), source.read_bytes())
+
     def test_failed_verification_keeps_original(self):
         before = self.disk.read_bytes()
         with mock.patch.object(mnfs, 'fsck', return_value=4):
@@ -61,6 +94,26 @@ class ImportExeTest(ToolTest):
                 importexe.import_exe(self.disk, self.exe)
         self.assertEqual(self.disk.read_bytes(), before)
         self.assertFalse(any(p.name.startswith('.minios-import-') for p in self.disk.parent.iterdir()))
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows drag-and-drop launcher')
+    def test_windows_batch_from_another_directory(self):
+        package = Path(self.path('MiniOS Plus'))
+        disk = package / 'images' / 'luma.img'
+        disk.parent.mkdir(parents=True)
+        shutil.copyfile(self.disk, disk)
+        (package / 'tools').mkdir()
+        for file in ['Import EXE.cmd', 'tools/importexe.py', 'tools/mnfs.py']:
+            shutil.copyfile(Path(ROOT) / file, package / file)
+        other = Path(self.write('Box 64!.exe', self.data + b'64'))
+        env = dict(os.environ)
+        env['PATH'] = str(Path(sys.executable).parent) + os.pathsep + env['PATH']
+        self.command('cmd.exe', '/d', '/c', 'call', str(package / 'Import EXE.cmd'), self.exe.name, other.name,
+                     cwd=self.directory, env=env, input=b'\r\n')
+        with mnfs.open_image(disk) as image:
+            volume = mnfs.Volume(image)
+            for source in (self.exe, other):
+                node = volume.resolve('/Users/user/Downloads/Windows/' + source.name)
+                self.assertEqual(volume.read_file(node), source.read_bytes())
 
     def test_in_use_on_windows(self):
         if os.name == 'nt':

@@ -1,6 +1,14 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
-set "FILE=%~f1"
+rem Preserve quoted names, including spaces and shell metacharacters.
+set "MINIOS_DROP_COUNT=0"
+:collect
+if "%~1"=="" goto :start
+set /a MINIOS_DROP_COUNT+=1 >nul
+set "MINIOS_DROP_%MINIOS_DROP_COUNT%=%~f1"
+shift /1
+goto :collect
+:start
 cd /d "%~dp0" || exit /b 1
 set "PYTHONUTF8=1"
 title MiniOS - Import EXE
@@ -15,7 +23,7 @@ if not exist "images\luma.img" (
   echo Start MiniOS once and shut it down before importing an EXE.
   goto :error
 )
-python.exe -I -B -X utf8 "tools\importexe.py" "%FILE%"
+python.exe -I -B -X utf8 "tools\importexe.py" --from-drop %MINIOS_DROP_COUNT%
 if errorlevel 1 goto :error
 pause
 exit /b 0
