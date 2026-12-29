@@ -1,6 +1,7 @@
 #include <minikit/minikit.h>
 #include <pcbridge/apps.h>
 #include <pcbridge/link.h>
+#include "desktop.h"
 
 namespace
 {
@@ -114,6 +115,8 @@ public:
             });
         }
         base::AppInfo terminal;
+        if (Endpoint(Helper::Desktop).port)
+            desktop = add<Button>("Telegram Desktop", [] { base::launchApp("pcapps", {"--linux=telegram"}); });
         if (Endpoint(Helper::Codex).port && base::findApp("terminal", &terminal))
             codex = add<Button>("Codex CLI", [] { base::launchApp("terminal", {"--command=codex"}); });
         host->addShortcut("Ctrl+R", [this] { reload(); });
@@ -128,13 +131,18 @@ public:
         refresh->setFrame({r.w - 147, 32, 123, 32});
         exe->setFrame({r.w - 178, r.h - 42, 163, 32});
         float width = (r.w - 58) / 2;
-        float height = (r.h - (telegram || codex ? 232 : 180)) / 3;
-        if (codex) codex->setFrame({r.w - 130, r.h - 96, 108, 32});
-        if (telegram) {
-            float right = r.w - (codex ? 140 : 22);
-            telegram->setFrame({right - 282, r.h - 96, 136, 32});
-            steam->setFrame({right - 136, r.h - 96, 136, 32});
-        }
+        float height = (r.h - (telegram || codex || desktop ? 232 : 180)) / 3;
+        float right = r.w - 22;
+        auto place = [&](Button* b, float w) {
+            if (!b) return;
+            b->setFrame({right - w, r.h - 96, w, 32});
+            right -= w + 8;
+        };
+        place(codex, 100);
+        place(steam, 132);
+        place(telegram, 126);
+        place(desktop, 148);
+        labelWidth = right - 68;
         for (unsigned i = 0; i < count; ++i)
             tiles[i]->setFrame({22 + (i % 2) * (width + 14), 100 + (i / 2) * (height + 12), width, height});
     }
@@ -149,9 +157,9 @@ public:
         p.text(tr("Open in Windows"), {99, 16, r.w - 260, 32}, {22, Weight::Bold}, t.text);
         p.textBox(tr("Installed apps open in a separate window on this computer."),
                   {100, 49, r.w - 260, 43}, {13}, t.textSecondary);
-        if (telegram || codex) {
+        if (telegram || codex || desktop) {
             p.icon(telegram ? "apps/browser" : "apps/terminal", {24, r.h - 98, 36, 36});
-            p.text(tr("Open in MiniOS"), {68, r.h - 95, r.w - (telegram && codex ? 498 : 385), 30},
+            p.text(labelWidth < 145 ? "MiniOS" : tr("Open in MiniOS"), {68, r.h - 95, labelWidth, 30},
                    {14, Weight::SemiBold}, t.text);
         }
         p.hline(23, r.h - 51, r.w - 46, t.separator);
@@ -164,7 +172,8 @@ public:
 private:
     Tile* tiles[count]{};
     Button *refresh, *exe;
-    Button *telegram = nullptr, *steam = nullptr, *codex = nullptr;
+    Button *telegram = nullptr, *steam = nullptr, *codex = nullptr, *desktop = nullptr;
+    float labelWidth = 0;
     string note;
     Color light = 0;
     void set(const Reply& state, int selected)
@@ -185,6 +194,7 @@ int main(int argc, char** argv)
 {
     using namespace pcbridge;
     using namespace mk;
+    if (argc == 2 && string(argv[1]) == "--linux=telegram") return telegramDesktop(argc, argv);
     int target = -1;
     if (argc == 2 && base::startsWith(argv[1], "--open=")) target = find(argv[1] + 7);
     Reply result = target < 0 ? request() : request(Action::Open, target);
@@ -192,11 +202,12 @@ int main(int argc, char** argv)
     Application app("pcapps", argc, argv);
     app.onLaunch = [&] {
         auto area = app.workArea();
-        bool extra = Endpoint(Helper::Video).port || Endpoint(Helper::Codex).port;
+        bool desktop = Endpoint(Helper::Desktop).port;
+        bool extra = desktop || Endpoint(Helper::Video).port || Endpoint(Helper::Codex).port;
         auto* host = Window::create({.title = tr("PC Apps"),
-                                    .size = {std::min(722.f, area.w - 24),
+                                     .size = {std::min(desktop ? 784.f : 722.f, area.w - 24),
                                              std::min(extra ? 560.f : 508.f, area.h - 16)},
-                                    .minSize = {extra ? 656.f : 610.f, 470}});
+                                    .minSize = {desktop ? 710.f : extra ? 656.f : 610.f, 470}});
         host->setContent<Library>(host, result, target);
         host->show();
         host->activate();

@@ -16,10 +16,15 @@ namespace pcbridge
 // No HTML, script or remote URL can select a socket address or the key.
 Endpoint::Endpoint(Helper service)
 {
-    const std::string key = service == Helper::Codex ? "codexvm=" : service == Helper::Apps ? "pcapps=" :
-                            service == Helper::Video ? "rippleview=" : "ripplegl=";
-    const char* magic = service == Helper::Codex ? "CXT1" : service == Helper::Apps ? "PCA1" :
-                        service == Helper::Video ? "RPV1" : "RGL2";
+    std::string key, magic;
+    switch (service) {
+    case Helper::Graphics: key = "ripplegl="; magic = "RGL2"; break;
+    case Helper::Video: key = "rippleview="; magic = "RPV1"; break;
+    case Helper::Apps: key = "pcapps="; magic = "PCA1"; break;
+    case Helper::Codex: key = "codexvm="; magic = "CXT1"; break;
+    case Helper::Desktop: key = "desktopvm="; magic = "LXA1"; break;
+    default: return;
+    }
     char args[2048] = {};
     auto size = minios_sysinfo(SYSINFO_CMDLINE, args, sizeof(args), 0);
     if (size <= 0 || size > ssize_t(sizeof(args) - 1)) return;

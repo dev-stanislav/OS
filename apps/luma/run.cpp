@@ -81,6 +81,11 @@ void runInput(string input)
         return;
     }
     if (int client = pcbridge::find(key); client >= 0) {
+        if (string(pcbridge::clients[client].id) == "telegram" && !base::endsWith(key, ".exe") &&
+            pcbridge::Endpoint(pcbridge::Helper::Desktop).port) {
+            launch("pcapps", {"--linux=telegram"});
+            return;
+        }
         launch("pcapps", {"--open=" + string(pcbridge::clients[client].id)});
         return;
     }

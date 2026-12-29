@@ -37,6 +37,15 @@ links to their source and licensing information. The binaries are downloaded
 on demand and are not vendored here. Windows desktop clients are installed
 separately by the user.
 
+The optional Telegram Desktop kit is assembled locally by `tools/desktopkit.py`.
+[Telegram Desktop](https://desktop.telegram.org/) 7.4.4 (GPL-3.0), the Alpine
+Linux base, Xvfb, Openbox, TinyCC, Qt, Mesa, libjpeg-turbo and their dependencies
+come from [Alpine 3.25](https://dl-cdn.alpinelinux.org/alpine/v3.25/).
+The complete package names and digests are in `tools/desktopvm/alpine.lock`.
+The [Alpine package catalog](https://pkgs.alpinelinux.org/packages?branch=v3.25)
+provides source and license information. The repository contains build
+instructions and the MiniOS display adapter, without these package binaries.
+
 Bootable images additionally contain GRUB 2 (GPL 3 or later), built and shipped
 by the machine which runs `make iso` or `make disk`; its source is available from
 <https://www.gnu.org/software/grub/>. GRUB only loads the kernel and is not linked

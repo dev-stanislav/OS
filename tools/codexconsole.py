@@ -4,16 +4,16 @@ from pathlib import Path
 import select
 import secrets
 import socket
-import socketserver
 import struct
 import subprocess
-import threading
 import time
 
 if __package__:
     from . import fat
+    from .linuxvm import LocalSession, VMDriver, read_exact
 else:
     import fat
+    from linuxvm import LocalSession, VMDriver, read_exact
 
 ROOT = Path(__file__).resolve().parents[1]
 KIT = ROOT / 'images/codexvm'
@@ -58,20 +58,7 @@ def prepare_workspace(kit):
         fat.format_volume(disk, 0, 128 << 20, 'WORKSPACE')
 
 
-def read_exact(sock, size):
-    data = bytearray()
-    deadline = time.monotonic() + 3
-    while len(data) < size:
-        if time.monotonic() > deadline:
-            raise socket.timeout
-        part = sock.recv(size - len(data))
-        if not part:
-            raise EOFError
-        data.extend(part)
-    return data
-
-
-class Session(socketserver.BaseRequestHandler):
+class Session(LocalSession):
     def handle(self):
         server, sock = self.server, self.request
         sock.settimeout(2)
@@ -91,22 +78,6 @@ class Session(socketserver.BaseRequestHandler):
                 server.slot.release()
         except (EOFError, OSError):
             pass
-
-    @staticmethod
-    def listen(resources):
-        listener = resources.enter_context(socket.socket())
-        listener.bind(('127.0.0.1', 0))
-        listener.listen(1)
-        listener.settimeout(5)
-        return listener
-
-    @staticmethod
-    def accept(resources, listener):
-        stream = resources.enter_context(listener.accept()[0])
-        listener.close()
-        stream.settimeout(2)
-        stream.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        return stream
 
     def run_console(self, mode, rows, cols):
         server, sock = self.server, self.request
@@ -215,33 +186,9 @@ class Session(socketserver.BaseRequestHandler):
                     pass
 
 
-class ConsoleDriver(socketserver.ThreadingTCPServer):
+class ConsoleDriver(VMDriver):
     def __init__(self, emulator, kit=KIT, accelerated=True, disposable=False):
-        self.kit, self.emulator = Path(kit), Path(emulator).resolve(strict=True)
-        self.accelerated, self.disposable = accelerated, disposable
-        if not available(self.kit):
+        if not available(Path(kit)):
             raise ValueError('Build the Codex kit first')
-        self.slot = threading.Lock()
-        self.clients = threading.BoundedSemaphore(4)
-        self.stopping = threading.Event()
-        super().__init__(('127.0.0.1', 0), Session)
-        key = secrets.token_hex(16)
-        self.hello = b'CXT1' + key.encode('ascii')
-        self.option = f'codexvm={self.server_address[1]},{key}'
-        self.thread = threading.Thread(target=self.serve_forever, args=(0.1,), daemon=True)
-        self.thread.start()
-
-    def verify_request(self, request, client_address):
-        return not self.stopping.is_set() and self.clients.acquire(blocking=False)
-
-    def process_request_thread(self, request, client_address):
-        try:
-            super().process_request_thread(request, client_address)
-        finally:
-            self.clients.release()
-
-    def stop(self):
-        self.stopping.set()
-        self.shutdown()
-        self.thread.join()
-        self.server_close()
+        self.disposable = disposable
+        super().__init__(Session, 'codexvm', b'CXT1', emulator, kit, accelerated)

@@ -1,0 +1,44 @@
+#!/bin/sh
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin LC_ALL=C.UTF-8
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+exec </dev/null >/dev/null 2>&1
+shutdown() {
+    trap - EXIT
+    poweroff -f
+    while :; do sleep 1; done
+}
+trap shutdown EXIT
+set -e
+mount -t tmpfs tmpfs /run
+mkdir -p /run/upper /run/work /run/lower /run/desktop
+for m in virtio_blk e1000 squashfs overlay; do insmod /modules/$m.ko; done
+mount -t squashfs -o ro /dev/vda /run/lower
+mount -t overlay overlay -o lowerdir=/run/lower,upperdir=/run/upper,workdir=/run/work /run/desktop
+ip link set lo up
+ip link set eth0 up
+ip addr add 10.0.2.15/24 dev eth0
+ip route add default via 10.0.2.2
+hostname minios
+mkdir -p /dev/shm /dev/pts
+mount -t tmpfs tmpfs /dev/shm
+mount -t devpts devpts /dev/pts
+ln -sf /proc/self/fd /dev/fd
+cd /run/desktop
+mkdir -p dev proc sys tmp run home/desktop
+mkdir -p tmp/.X11-unix tmp/.ICE-unix
+chmod 1777 tmp tmp/.X11-unix tmp/.ICE-unix
+mount -o rbind /dev dev
+mount -o bind /proc proc
+mount -o bind /sys sys
+echo 'nameserver 10.0.2.3' > etc/resolv.conf
+echo '127.0.0.1 localhost minios' > etc/hosts
+echo 'desktop:x:1000:1000:Desktop:/home/desktop:/bin/sh' >> etc/passwd
+echo 'desktop:x:1000:' >> etc/group
+chown 1000:1000 home/desktop /dev/vport0p1
+mkdir -p run/desktop
+chmod 700 run/desktop
+chown 1000:1000 run/desktop
+cp /window.c /session /openbox.xml tmp/
+chroot . /bin/su desktop -c 'cd /home/desktop && exec /bin/sh /tmp/session'

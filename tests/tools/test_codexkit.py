@@ -12,6 +12,7 @@ from unittest import mock
 from common import ToolTest
 import codexconsole as console
 import codexkit as kit
+import linuxkit
 
 
 class CodexKit(ToolTest):
@@ -22,7 +23,7 @@ class CodexKit(ToolTest):
     def test_offline_cache(self):
         digest = hashlib.sha256(b"linux").hexdigest()
         with mock.patch.dict(kit.FILES, {"kernel": ("https://example.invalid", 5, digest)}, clear=True), \
-                mock.patch.object(kit.urllib.request, "urlopen") as download:
+                mock.patch.object(linuxkit.urllib.request, "urlopen") as download:
             with self.assertRaises(ValueError):
                 kit.acquire(self.kit, True)
             self.write("kernel", b"Linux")
@@ -37,15 +38,15 @@ class CodexKit(ToolTest):
             self.assertEqual(len(bytes.fromhex(checksum)), 32)
 
     def test_ramdisk(self):
-        image = kit.Ramdisk()
-        for i, module in enumerate(kit.MODULES):
+        image = linuxkit.Ramdisk()
+        for i, module in enumerate(linuxkit.MODULES):
             image.add(f"lib/modules/net/{module}.ko", stat.S_IFREG | 0o644, bytes(i + 1))
         image.add("lib/modules/unrelated.ko", stat.S_IFREG | 0o644, b"omitted")
         path = self.write("modules.gz", image.finish())
-        modules = kit.unpack_modules(path)
-        self.assertEqual(modules, {m + ".ko": bytes(i + 1) for i, m in enumerate(kit.MODULES)})
+        modules = linuxkit.unpack_modules(path)
+        self.assertEqual(modules, {m + ".ko": bytes(i + 1) for i, m in enumerate(linuxkit.MODULES)})
         with self.assertRaises(ValueError):
-            kit.unpack_modules(self.write("broken.gz", gzip.compress(b"invalid")))
+            linuxkit.unpack_modules(self.write("broken.gz", gzip.compress(b"invalid")))
 
     def test_workspace(self):
         path = self.kit / "workspace.img"

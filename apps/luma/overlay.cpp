@@ -99,6 +99,10 @@ class Overlay final : public View
                 pcbridge::Endpoint(pcbridge::Helper::Codex).port)
                 matches.push_back({"Codex CLI · Linux", "terminal", "--command=codex", Icon("apps/terminal")});
             int exact = pcbridge::find(s);
+            if ((base::matches("Telegram Desktop", s) ||
+                 (exact >= 0 && string(pcbridge::clients[exact].id) == "telegram")) &&
+                !base::endsWith(base::lower(s), ".exe") && pcbridge::Endpoint(pcbridge::Helper::Desktop).port)
+                matches.push_back({"Telegram Desktop · Linux", "pcapps", "--linux=telegram", Icon("apps/pcapps")});
             for (unsigned i = 0; i < pcbridge::count; ++i) {
                 const auto& client = pcbridge::clients[i];
                 if (exact != int(i) && !base::matches(client.title, s) && !base::matches(client.id, s)) continue;

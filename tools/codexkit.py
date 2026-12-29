@@ -1,27 +1,22 @@
 """Prepare the optional headless Linux VM for Codex. No installation on Windows."""
 import argparse
-import gzip
-import hashlib
 from pathlib import Path
 import os
 import shutil
-import stat
 import sys
 import tarfile
 import tempfile
-import urllib.request
 
 if __package__:
-    from . import fat
+    from . import fat, linuxkit
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import fat
+    import linuxkit
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = linuxkit.ROOT
 INIT = ROOT / 'tools/codexvm/init'
 OUT = ROOT / 'images/codexvm'
-ALPINE = 'https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/'
-NETBOOT = ALPINE + 'netboot-3.25.1/'
 CODEX = 'https://registry.npmjs.org/@openai/codex/-/codex-0.162.1-linux-x64.tgz'
 MAIN = 'https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/'
 # Signed Git packages and their dependencies, checked again by apk in the VM.
@@ -53,116 +48,21 @@ GIT = {
 }
 FILES = {
     **{name: (MAIN + name, *info) for name, info in GIT.items()},
-    'rootfs.tgz': (ALPINE + 'alpine-minirootfs-3.25.1-x86_64.tar.gz', 3722961,
-                   'b1382140c8e6c1b83d2aa7a1e2f1ea96d049110e9e75f79ea64af63ec0fa5a53'),
-    'vmlinuz-virt': (NETBOOT + 'vmlinuz-virt', 13521408,
-                     'e0d2b6564c86a6979191387635e362b980ae948046dc0e4c85112064245adea2'),
-    'initramfs-virt': (NETBOOT + 'initramfs-virt', 9621066,
-                       '229a8c43670fb2bebcfa8d8970cd91db64475b96ac00e7b949f6b681ff61c878'),
+    **linuxkit.BASE,
     'codex.tgz': (CODEX, 165453522,
                   '7417711678b464eee70664126e39e88bb3c84c2928da0e71f14b56e04ff5c09f'),
 }
-MODULES = ('virtio_blk', 'e1000', 'fat', 'vfat', 'nls_cp437', 'nls_iso8859-1', 'nls_utf8')
-
-
-def verify(path, size, digest):
-    if not path.is_file() or path.stat().st_size != size:
-        return False
-    h = hashlib.sha256()
-    with path.open('rb') as stream:
-        while data := stream.read(1 << 20):
-            h.update(data)
-    return h.hexdigest() == digest
 
 
 def acquire(cache, offline):
-    cache.mkdir(parents=True, exist_ok=True)
-    for name, (url, size, digest) in FILES.items():
-        path = cache / name
-        if verify(path, size, digest):
-            continue
-        if offline:
-            raise ValueError('Missing or incorrect local file: ' + name)
-        print('Downloading', name, flush=True)
-        with tempfile.TemporaryDirectory(dir=cache) as folder:
-            partial = Path(folder) / name
-            with urllib.request.urlopen(url, timeout=90) as response, partial.open('xb') as stream:
-                if not response.geturl().startswith('https://'):
-                    raise ValueError('Unexpected download protocol')
-                while chunk := response.read(1 << 20):
-                    stream.write(chunk)
-                    if stream.tell() > size:
-                        raise ValueError('Unexpected download size: ' + name)
-            if not verify(partial, size, digest):
-                raise ValueError('Download integrity check failed: ' + name)
-            os.replace(partial, path)
-
-
-def unpack_modules(path):
-    with gzip.open(path) as stream:
-        data = stream.read(64 << 20)
-    found = {}
-    at = 0
-    while data[at:at + 6] == b'070701':
-        size = int(data[at + 54:at + 62], 16)
-        length = int(data[at + 94:at + 102], 16)
-        name = data[at + 110:at + 109 + length].decode('utf8')
-        at = (at + 110 + length + 3) & ~3
-        if not 0 < length <= 4096 or at + size > len(data):
-            raise ValueError('Invalid Alpine netboot archive')
-        base = name.rsplit('/', 1)[-1]
-        if base.endswith('.ko') and base[:-3] in MODULES:
-            found[base] = data[at:at + size]
-        at = (at + size + 3) & ~3
-    if len(found) != len(MODULES):
-        raise ValueError('Incomplete set of kernel modules')
-    return found
-
-
-class Ramdisk:
-    """A newc archive. No tar paths or symlinks touch the Windows filesystem."""
-    def __init__(self):
-        self.data = bytearray()
-        self.index = 0
-
-    def add(self, name, mode, contents=b'', device=(0, 0)):
-        self.index += 1
-        path = name.encode('utf8') + b'\0'
-        fields = [self.index, mode, 0, 0, 1, 0, len(contents), 0, 0, *device, len(path), 0]
-        self.data.extend(b'070701' + b''.join(b'%08x' % n for n in fields))
-        self.data.extend(path)
-        self.data.extend(bytes(-len(self.data) & 3))
-        self.data.extend(contents)
-        self.data.extend(bytes(-len(self.data) & 3))
-
-    def finish(self):
-        self.add('TRAILER!!!', 0)
-        self.data.extend(bytes(-len(self.data) & 511))
-        return gzip.compress(bytes(self.data), compresslevel=3, mtime=0)
+    linuxkit.acquire(cache, FILES, offline)
 
 
 def rootfs(cache, startup):
-    image = Ramdisk()
-    with tarfile.open(cache / 'rootfs.tgz') as archive:
-        for item in archive:
-            name = item.name.removeprefix('./')
-            if name in ('', '.'):
-                continue
-            if item.isdir():
-                image.add(name, stat.S_IFDIR | item.mode)
-            elif item.issym():
-                image.add(name, stat.S_IFLNK | 0o777, item.linkname.encode('utf8'))
-            elif item.isfile() or item.islnk():
-                image.add(name, stat.S_IFREG | item.mode, archive.extractfile(item).read())
-    image.add('dev/console', stat.S_IFCHR | 0o600, device=(5, 1))
-    image.add('modules', stat.S_IFDIR | 0o755)
-    for name, contents in unpack_modules(cache / 'initramfs-virt').items():
-        image.add('modules/' + name, stat.S_IFREG | 0o644, contents)
-    image.add('packages', stat.S_IFDIR | 0o755)
+    files = {'packages': None}
     for name in GIT:
-        image.add('packages/' + name, stat.S_IFREG | 0o644, (cache / name).read_bytes())
-    image.add('init', stat.S_IFREG | 0o755, startup.replace(b'\r\n', b'\n'))
-    return image.finish()
+        files['packages/' + name] = (cache / name).read_bytes()
+    return linuxkit.rootfs(cache, startup, files=files)
 
 
 def tool_disk(cache, destination):

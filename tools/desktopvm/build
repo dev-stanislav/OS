@@ -1,0 +1,30 @@
+#!/bin/sh
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin LC_ALL=C.UTF-8
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+exec </dev/ttyS0 >/dev/ttyS0 2>&1
+end() {
+    trap - EXIT
+    echo "$1"
+    sync
+    poweroff -f
+    while :; do sleep 1; done
+}
+trap 'end BUILD_FAILED' EXIT
+set -e
+echo 'Checking installer disk'
+for m in virtio_blk nls_cp437 nls_iso8859-1 nls_utf8 fat vfat; do insmod /modules/$m.ko; done
+mount -t vfat -o ro,iocharset=iso8859-1,utf8 /dev/vda /mnt
+echo 'Installing signed packages'
+apk add --no-progress --repositories-file /dev/null --no-network --force-non-repository --quiet /mnt/*.apk
+echo OK_PACKAGES
+command -v Xvfb
+command -v Telegram
+command -v tcc
+command -v mksquashfs
+tcc -version
+umount /mnt
+echo 'Compressing the desktop'
+mksquashfs / /dev/vdb -comp gzip -Xcompression-level 1 -processors 2 -mem 96M -noappend -no-progress -no-recovery -no-exports -one-file-system -e init modules
+end BUILD_OK
