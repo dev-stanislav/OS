@@ -104,16 +104,28 @@ struct Callback {
     CallChain chain;
 };
 
+struct MergeSort {
+    Word gate = 0, base = 0, compare = 0;
+    size_t depth = 0;
+    unsigned n = 0, size = 0, width = 1, start = 0, i = 0, j = 0, pos = 0;
+    vector<unsigned> order, merged;
+    bool waiting = false;
+};
+
 struct FontObject {
     bool brush = false;
     uint32_t color = 0;
     int width = 1;
+    int size = 0;
+    bool bold = false;
 };
 
 struct DrawingContext {
     bool used = false;
     int x = 0, y = 0;
     Word pen = 0x507, brush = 0x500, bitmap = 0;
+    Word font = 0x50d;
+    int left = 0, top = 0, right = 4096, bottom = 4096;
     uint32_t textColor = 0xff101010, bgColor = 0xffffffff;
     unsigned align = 0, backgroundMode = 2, stretchMode = 1;
 };
@@ -188,6 +200,8 @@ struct Process {
     vector<Allocation> blocks;
     unsigned usedHeap = 0;
     vector<Callback> callbacks;
+    vector<MergeSort> sorts;
+    Word secondParam = 0;
     CallChain pending;
     vector<Word> atExit;
     Word exceptionFilter = 0, invalidHandler = 0, mathHandler = 0;
@@ -215,6 +229,9 @@ struct Process {
     unsigned codePage = 65001;
     unsigned randomSeed = 1;
     Word focus = Main;
+    unsigned commonClasses = 0;
+    unsigned menuItems = 0;
+    unsigned moduleRefs[12] = {};
     unsigned nextTimer = 1;
     string error, output, input;
     bool eof = false;
@@ -228,6 +245,8 @@ struct Process {
     Word classAtom = 0;
     Word createStruct = 0;
     Word userData = 0;
+    unsigned mainStyle = 0;
+    size_t destroying = 0;
     int messageX = 0, messageY = 0;
     Byte keys[256] = {};
     bool active = true;
@@ -272,6 +291,7 @@ struct Process {
     Word arg(unsigned n);
     bool api();
     bool systemCall(const string& name, Word& value, unsigned& count);
+    bool moduleCall(const string& name, Word& value, unsigned& count);
     Resource resource(Word type, Word name, bool wide, unsigned language = 0);
     bool resourceCall(const string& name, Word& value, unsigned& count);
     bool dialogCall(bool indirect, bool wide, Word& value);
@@ -295,7 +315,11 @@ struct Process {
     bool fileCall(const string& name, Word& value, unsigned& count);
     bool streamCall(const string& name, Word& value);
     bool crtCall(const string& name, Word& value);
+    bool sortCall();
     bool userCall(const string& name, Word& value, unsigned& count);
+    bool menuCall(string_view fn, bool wide, Word& value, unsigned& count);
+    bool rectCall(string_view fn, bool wide, Word& value, unsigned& count);
+    bool fontCall(const string& name, Word& value, unsigned& count);
     bool windowCall(const string& name, Word& value, unsigned& count);
     bool drawCall(const string& name, Word& value, unsigned& count);
     DrawingContext* context(Word id);

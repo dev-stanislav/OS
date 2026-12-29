@@ -44,6 +44,7 @@ struct Control {
     uint32_t style = 0;
     string text;
     bool visible = true, enabled = true, checked = false;
+    bool status = false;
     int value = 0, limit = 100;
     vector<string> options;
     vector<uint64_t> itemData;
@@ -55,7 +56,21 @@ struct Drawing {
     int x = 0, y = 0, x2 = 0, y2 = 0;
     uint32_t color = 0xff000000, fill = 0;
     int thickness = 1;
+    int fontSize = 14;
+    bool bold = false;
     string text;
+};
+
+struct Command {
+    string text;
+    unsigned id = 0, submenu = 0;
+    bool separator = false, enabled = true, checked = false;
+};
+
+struct Menu {
+    static constexpr unsigned first = 0x3000;
+    vector<Command> entries;
+    bool exists = false;
 };
 
 struct Window {
@@ -67,6 +82,8 @@ struct Window {
     int initialFocus = -1;
     uint32_t background = 0xfff4f5f7;
     vector<Control> controls;
+    vector<Menu> menus;
+    unsigned menu = 0, menuRevision = 0;
     // Top-down opaque ARGB. Allocated on the first bitmap operation.
     vector<uint32_t> pixels;
     vector<Drawing> drawing;
@@ -110,6 +127,7 @@ public:
     void answer(int result);
     void click(unsigned index);
     void choose(unsigned index, int option);
+    void command(unsigned menu, unsigned index);
     void edit(unsigned index, const string& text);
     void mouse(int x, int y, bool down, unsigned button = 1);
     void move(int x, int y);

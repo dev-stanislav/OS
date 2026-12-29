@@ -84,6 +84,10 @@ bool Process::scan(const string& name, Word& result)
         }
         if (i >= format.size()) return fail("Incomplete input format");
         char type = format[i];
+        if (type == 'n') {
+            if (!skip) write(parameter(), bytes, wide ? encodeWide(source.substr(0, pos)).size() / 2 : pos);
+            continue;
+        }
         if (type != 'c' && type != 'C') whitespace();
         if (pos >= source.size()) { incomplete = true; break; }
         bool array = type == 's' || type == 'S' || type == 'c' || type == 'C';

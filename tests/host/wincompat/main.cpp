@@ -257,6 +257,11 @@ static void standard()
     Runtime r;
     display();
     auto console = example("standard.exe");
+    if (check(r.load(console, {"standard.exe", "board"}), "CRT game board")) {
+        advance(r, State::Exited);
+        if (r.exitCode()) fprintf(stderr, "Board check failed with code %u\n", r.exitCode());
+        check(r.exitCode() == 0, "CRT qsort callbacks, scanning, character classes and geometry");
+    }
     if (check(r.load(console, {"standard.exe", "15", "27"}), "CRT console")) {
         advance(r, State::Exited);
         check(r.output() == "Sum of 2 values: 42\natexit\n", "CRT startup, arguments and shutdown");

@@ -94,10 +94,15 @@ Pixels::Pixels(Byte* bytes, const BitmapFormat& f, vector<Drawing>* text)
 Pixels::Pixels(Process& p, DrawingContext* dc)
 {
     if (!dc) return;
+    auto clip = [&] {
+        left = std::max(0, dc->left); top = std::max(0, dc->top);
+        right = std::min(width, dc->right); bottom = std::min(height, dc->bottom);
+    };
     if (dc != &p.screen) {
         auto* item = p.bitmap(dc->bitmap);
         if (item && p.lengthOf(item->address) >= item->format.bytes())
             *this = Pixels(p.heap.data + (item->address - p.heap.base), item->format, &item->labels);
+        clip();
         return;
     }
     auto& win = p.window;
@@ -112,6 +117,7 @@ Pixels::Pixels(Process& p, DrawingContext* dc)
     }
     data = reinterpret_cast<Byte*>(win.pixels.data());
     labels = &win.drawing;
+    clip();
 }
 
 uint32_t Pixels::read(int x, int y) const
@@ -162,9 +168,9 @@ void Pixels::put(int x, int y, uint32_t c)
 
 void Pixels::fill(int x, int y, int end, uint32_t color)
 {
-    if (!color || y < 0 || y >= height) return;
-    x = std::max(x, 0);
-    end = std::min(end, width);
+    if (!color || y < top || y >= bottom || y >= height) return;
+    x = std::max(x, left);
+    end = std::min(end, std::min(width, right));
     if (x >= end) return;
     if (depth == 32 && !(reinterpret_cast<uintptr_t>(row(y)) & 3)) {
         auto* out = reinterpret_cast<uint32_t*>(row(y));

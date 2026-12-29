@@ -8,6 +8,7 @@ namespace wincompat
 struct Pixels {
     Byte* data = nullptr;
     int width = 0, height = 0, pitch = 0, depth = 32;
+    int left = 0, top = 0, right = 4096, bottom = 4096;
     const BitmapFormat* format = nullptr;
     vector<Drawing>* labels = nullptr;
 
@@ -15,7 +16,10 @@ struct Pixels {
     Pixels(Process& process, DrawingContext* dc);
     Pixels(Byte* bytes, const BitmapFormat& layout, vector<Drawing>* text = nullptr);
     Byte* row(int y) const { return data + y * pitch; }
-    bool inside(int x, int y) const { return data && unsigned(x) < unsigned(width) && unsigned(y) < unsigned(height); }
+    bool inside(int x, int y) const
+    {
+        return data && x >= left && y >= top && x < std::min(right, width) && y < std::min(bottom, height);
+    }
     uint32_t read(int x, int y) const;
     void put(int x, int y, uint32_t color);
     void fill(int x, int y, int end, uint32_t color);

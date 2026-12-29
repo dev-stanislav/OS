@@ -123,6 +123,17 @@ bool Decoder::vectorOp(unsigned op)
         c.flags &= ~(OF | SF | AF);
         return true;
     }
+    case 0xc2: { // CMPPS, CMPPD, CMPSS, CMPSD
+        unsigned condition = byte() & 7;
+        Vec128 v = load(scalar ? w / 8 : 16);
+        for (unsigned i = 0; i < (scalar ? 1 : 128 / w); ++i) {
+            double x = real(lane(dest, i, w), w), y = real(lane(v, i, w), w);
+            bool match = (condition & 3) == 0 ? x == y : (condition & 3) == 1 ? x < y :
+                         (condition & 3) == 2 ? x <= y : std::isnan(x) || std::isnan(y);
+            replace(dest, i, w, match != (condition >= 4) ? mask(w) : 0);
+        }
+        return true;
+    }
     case 0x50: case 0xd7: {
         if (!a.direct) return false;
         Word x = 0;
@@ -166,6 +177,13 @@ bool Decoder::vectorOp(unsigned op)
     case 0x70: case 0xc6: {
         unsigned pattern = byte();
         Vec128 x = dest, y = load(16);
+        if (op == 0x70 && scalar) { // PSHUFHW, PSHUFLW
+            dest = y;
+            unsigned start = rep == 0xf3 ? 4 : 0;
+            for (unsigned i = 0; i < 4; ++i)
+                replace(dest, start + i, 16, lane(y, start + ((pattern >> (2 * i)) & 3), 16));
+            return true;
+        }
         if (op == 0x70 && !small) return false;
         unsigned width = op == 0x70 ? 32 : w;
         unsigned unit = 128 / width == 2 ? 1 : 2;
@@ -201,6 +219,67 @@ bool Decoder::vectorOp(unsigned op)
         for (unsigned i = 0; i < 128 / width; ++i) replace(dest, i, width, lane(i & 1 ? y : x, start + i / 2, width));
         return true;
     }
+    case 0xc4: case 0xc5: {
+        if (!small) return false;
+        unsigned index = byte() & 7;
+        if (op == 0xc4) replace(dest, index, 16, get(a, 16));
+        else if (a.direct) setReg(reg, 32, lane(src, index, 16));
+        else return false;
+        return true;
+    }
+    case 0x5b: case 0xe6: {
+        if (op == 0xe6 && !small && !scalar) return false;
+        bool toFloat = op == 0x5b ? !small && !scalar : rep == 0xf3;
+        unsigned width = op == 0x5b ? 32 : 64;
+        Vec128 data = load(toFloat ? 512 / width : 16);
+        dest = {};
+        for (unsigned i = 0; i < 128 / width; ++i) {
+            if (toFloat) replace(dest, i, width, binary(double(signed32(lane(data, i, 32))), width));
+            else {
+                double x = real(lane(data, i, width), width);
+                bool truncate = op == 0xe6 ? small : rep == 0xf3;
+                x = truncate ? std::trunc(x) : std::nearbyint(x);
+                replace(dest, i, 32, x >= -2147483648.0 && x < 2147483648.0 ? Word(int64_t(x)) : 0x80000000);
+            }
+        }
+        return true;
+    }
+    case 0xd1: case 0xd2: case 0xd3: case 0xe1: case 0xe2: case 0xf1: case 0xf2: case 0xf3: {
+        if (!small) return false;
+        Word count = load(16).lo;
+        unsigned width = 8u << (op & 3);
+        for (unsigned i = 0; i < 128 / width; ++i) {
+            Word x = lane(dest, i, width);
+            if (op == 0xe1 || op == 0xe2)
+                x = Word(int64_t(extend(x, width)) >> std::min(count, Word(width - 1)));
+            else x = count >= width ? 0 : op < 0xe0 ? x >> count : x << count;
+            replace(dest, i, width, x);
+        }
+        return true;
+    }
+    case 0xf4: case 0xd5: case 0xe4: case 0xe5: {
+        if (!small) return false;
+        Vec128 v = load(16);
+        if (op == 0xf4) {
+            dest = {Word(uint32_t(dest.lo)) * uint32_t(v.lo), Word(uint32_t(dest.hi)) * uint32_t(v.hi)};
+        } else for (unsigned i = 0; i < 8; ++i) {
+            Word x = lane(dest, i, 16), y = lane(v, i, 16);
+            Word result = op == 0xe5 ? extend(x, 16) * extend(y, 16) : x * y;
+            replace(dest, i, 16, op == 0xd5 ? result : result >> 16);
+        }
+        return true;
+    }
+    case 0xda: case 0xde: case 0xea: case 0xee: { // PMINUB, PMAXUB, PMINSW, PMAXSW
+        if (!small) return false;
+        const unsigned width = op < 0xe0 ? 8 : 16;
+        const Word bias = width == 16 ? sign(16) : 0;
+        Vec128 v = load(16);
+        for (unsigned i = 0; i < 128 / width; ++i) {
+            Word x = lane(dest, i, width), y = lane(v, i, width);
+            if (((x ^ bias) < (y ^ bias)) == bool(op & 4)) replace(dest, i, width, y);
+        }
+        return true;
+    }
     case 0x63: case 0x67: case 0x6b: { // PACKSSWB, PACKUSWB, PACKSSDW
         if (!small) return false;
         const unsigned width = op == 0x6b ? 16 : 8;
@@ -213,7 +292,7 @@ bool Decoder::vectorOp(unsigned op)
         }
         return true;
     }
-    case 0x74: case 0x75: case 0x76: case 0xd4:
+    case 0x64: case 0x65: case 0x66: case 0x74: case 0x75: case 0x76: case 0xd4:
     case 0xf8: case 0xf9: case 0xfa: case 0xfb: case 0xfc: case 0xfd: case 0xfe: {
         if (!small) return false;
         unsigned width = op == 0xd4 ? 64 : 8u << (op & 3);
@@ -221,6 +300,7 @@ bool Decoder::vectorOp(unsigned op)
         for (unsigned i = 0; i < 128 / width; ++i) {
             Word x = lane(dest, i, width), y = lane(value, i, width);
             Word result = op < 0x80 ? (x == y ? mask(width) : 0) : op >= 0xf8 && op <= 0xfb ? x - y : x + y;
+            if (op < 0x70) result = int64_t(extend(x, width)) > int64_t(extend(y, width)) ? mask(width) : 0;
             replace(dest, i, width, result);
         }
         return true;

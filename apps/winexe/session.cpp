@@ -1,4 +1,5 @@
 #include "surface.h"
+#include "commandbar.h"
 #include <wincompat/storage.h>
 
 namespace winexe
@@ -15,6 +16,7 @@ public:
         scroll = add<ScrollView>();
         scroll->horizontal = true;
         surface = scroll->setContent<Surface>(run, [this] { schedule(1); });
+        bar = add<CommandBar>(run, [this] { schedule(1); });
         host->onActivate = [this] { run.activate(true); schedule(1); };
         host->onDeactivate = [this] { run.activate(false); schedule(1); };
         console = add<TextView>();
@@ -90,7 +92,9 @@ public:
             return;
         }
         bool enter = input->visible();
-        scroll->setFrame({0, 0, r.w, r.h - 46});
+        float top = bar->visible() ? 32 : 0;
+        if (top) bar->setFrame({0, 0, r.w, top});
+        scroll->setFrame({0, top, r.w, r.h - 46 - top});
         console->setFrame({0, 0, r.w, r.h - (enter ? 100 : 46)});
         input->setFrame({14, r.h - 91, r.w - 146, 33});
         send->setFrame({r.w - 122, r.h - 91, 108, 33});
@@ -124,6 +128,7 @@ private:
     wincompat::Storage storage;
     ScrollView* scroll;
     Surface* surface;
+    CommandBar* bar;
     TextView* console;
     TextField* input;
     Button *send, *action, *more;
@@ -249,7 +254,7 @@ private:
     void update()
     {
         if (problem.empty()) {
-            run.step(base::nowMs(), 10000);
+            run.step(base::nowMs(), 100000);
             storage.commit(run, problem);
         }
         auto state = run.state();
@@ -271,12 +276,15 @@ private:
             host->destroy();
             return;
         }
+        bool menu = visible && run.window().menu && state != State::Input;
+        bool resized = bar->visible() != menu;
+        bar->setVisible(menu);
         if (visible) {
             auto& w = run.window();
-            if (generation != w.generation) {
+            if (generation != w.generation || resized) {
                 auto a = Application::get().workArea();
                 host->resize({std::min(a.w - 30, std::max(396.f, w.width + 12.f)),
-                              std::min(a.h - 20, std::max(224.f, w.height + 98.f))});
+                              std::min(a.h - 20, std::max(224.f, w.height + (menu ? 130.f : 98.f)))});
             }
             opened = true;
             if (host->title() != w.title && !w.title.empty()) host->setTitle(w.title);

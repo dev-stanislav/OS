@@ -157,6 +157,7 @@ void Process::callback(Word address, Message m, bool result)
     callbackAddress = address;
     callbackPending = true;
     invoke = m;
+    secondParam = m.id;
     useResult = result;
 }
 
@@ -181,13 +182,13 @@ void Process::enterCallback()
     if (info.x64) {
         cpu.r[SP] -= 32;
         cpu.r[CX] = invoke.target;
-        cpu.r[DX] = invoke.id;
+        cpu.r[DX] = secondParam;
         cpu.r[R8] = invoke.w;
         cpu.r[R9] = invoke.l;
     } else {
         push(invoke.l);
         push(invoke.w);
-        push(invoke.id);
+        push(secondParam);
         push(invoke.target);
     }
     push(returned);
@@ -198,6 +199,11 @@ void Process::leaveCallback()
 {
     if (callbacks.empty()) { quit(uint32_t(cpu.r[AX])); return; }
     Word result = cpu.r[AX];
+    if (destroying == callbacks.size()) {
+        destroying = 0;
+        window.exists = false;
+        userData = 0;
+    }
     auto& callback = callbacks.back();
     cpu = callback.saved;
     bool stop = callback.chain.stopOnError && uint32_t(result);
@@ -235,6 +241,19 @@ bool Process::api()
         ok = systemCall(name, result, count);
     else if (lib == "user32.dll") ok = userCall(name, result, count);
     else if (lib == "ddraw.dll") ok = displayCall(name, result, count);
+    else if (lib == "comctl32.dll") {
+        if (name == "InitCommonControls" || name == "#17") {
+            commonClasses |= 255;
+            ok = true;
+        } else if (name == "InitCommonControlsEx") {
+            if (arg(0) && read(arg(0), 4) == 8) {
+                commonClasses |= unsigned(read(arg(0) + 4, 4));
+                result = 1;
+            }
+            count = 1;
+            ok = true;
+        }
+    }
     else if (lib == "shell32.dll" || lib == "shfolder.dll") ok = shellCall(name, result, count);
     else if (lib == "gdi32.dll" || lib == "msimg32.dll") ok = drawCall(name, result, count);
     else if (lib == "winmm.dll") {
@@ -254,7 +273,8 @@ bool Process::api()
     if (state != State::Running && state != State::Sleeping) return state != State::Error;
     // A modal dialog keeps its caller suspended. Restore the same import
     // frame after each dialog procedure, until EndDialog supplies the result.
-    if (callbackPending && modal.gate == cpu.ip && modal.depth == callbacks.size()) {
+    bool comparing = !sorts.empty() && sorts.back().gate == cpu.ip && sorts.back().depth == callbacks.size();
+    if (callbackPending && (comparing || (modal.gate == cpu.ip && modal.depth == callbacks.size()))) {
         enterCallback();
         return true;
     }
@@ -275,7 +295,10 @@ void Process::pump(uint64_t now, unsigned budget)
     if (state != State::Running) return;
     unsigned cost = 0;
     while (state == State::Running && cost < budget) {
-        if (work >= MaxWork) { fail("Instruction limit reached without waiting for user input"); return; }
+        if (work >= (info.graphical ? 6 * MaxWork : MaxWork)) {
+            fail("Instruction limit reached without waiting for user input");
+            return;
+        }
         ++total;
         ++work;
         ++cost;

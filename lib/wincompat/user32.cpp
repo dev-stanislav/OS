@@ -87,10 +87,14 @@ bool Process::userCall(const string& name, Word& result, unsigned& count)
         if (window.exists) return fail("Only one top-level window is supported");
         if (!procedure || (type != classAtom && cls != className)) { lastError = 1407; return call(12, 0); }
         window.exists = true;
+        mainStyle = style;
+        userData = 0;
         window.modal = false;
         ++window.generation;
         window.initialFocus = -1;
         window.title = std::move(title);
+        window.menu = unsigned(arg(9));
+        ++window.menuRevision;
         window.controls.clear();
         window.pixels.clear();
         window.drawing.clear();
@@ -156,8 +160,9 @@ bool Process::userCall(const string& name, Word& result, unsigned& count)
     if (fn == "DefWindowProc" || fn == "DestroyWindow" || fn == "CloseWindow") {
         bool def = fn == "DefWindowProc";
         unsigned msg = def ? unsigned(arg(1)) : 16;
-        if (msg == 16 && a == Main && window.exists) {
-            window.visible = window.exists = false;
+        if (msg == 16 && a == Main && window.exists && !destroying) {
+            window.visible = false;
+            destroying = callbacks.size() + 1;
             timers.clear();
             queue.clear();
             changed();
@@ -188,7 +193,7 @@ bool Process::userCall(const string& name, Word& result, unsigned& count)
         string s = format(arg(1), wide, 2, fn == "wvsprintf" ? arg(2) : 0);
         return call(fn == "wvsprintf" ? 3 : 0, putText(a, s, wide, 1024));
     }
-    if (inputCall(fn, result, count)) return true;
+    if (inputCall(fn, result, count) || menuCall(fn, wide, result, count) || rectCall(fn, wide, result, count)) return true;
     return windowCall(name, result, count);
 }
 }

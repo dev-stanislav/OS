@@ -225,6 +225,7 @@ void Surface::arrange()
     for (size_t i = 0; i < controls.size() && i < run.window().controls.size(); ++i) {
         auto& c = run.window().controls[i];
         Rect r{origin.x + c.x, origin.y + c.y, float(c.w), float(c.h)};
+        if (c.status) r = {r.x + 6, r.y, std::max(1.f, r.w - 12), r.h};
         if (c.kind == ControlKind::Edit && (c.style & 4)) r = r.inset(1);
         if (c.kind == ControlKind::Combo) r.h = std::min(32.f, r.h);
         if (c.kind == ControlKind::Group) r = {r.x + 12, r.y, r.w - 24, 20};
@@ -244,7 +245,7 @@ void Surface::paint(Painter& p)
     for (auto& d : w.drawing) {
         Rect r{float(d.x), float(d.y), float(d.x2 - d.x), float(d.y2 - d.y)};
         if (d.kind == Drawing::Text) {
-            Font font{14};
+            Font font{float(d.fontSize), d.bold ? Weight::SemiBold : Weight::Regular};
             if (r.w <= 0) r.w = std::max(1.f, font.width(d.text) + 2);
             if (r.h <= 0) r.h = 20;
             if (d.fill) p.fill(r, d.fill);

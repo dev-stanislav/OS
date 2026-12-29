@@ -117,10 +117,14 @@ bool Process::systemCall(const string& name, Word& result, unsigned& count)
         return call(5, 1);
     }
     if (name == "GetCommandLineA" || name == "GetCommandLineW") return call(0, wide ? commandW : commandA);
-    if (name == "GetModuleHandleA" || name == "GetModuleHandleW") {
-        if (!a || lower(text(a, wide, 4096)) == lower(info.name)) return call(1, mainHandle);
-        return errorCode(1, 126);
+    if (name == "MulDiv") {
+        int64_t product = int64_t(signed32(a)) * signed32(arg(1)), divisor = signed32(arg(2));
+        if (!divisor) return call(3, 0xffffffffu);
+        if (divisor < 0) { product = -product; divisor = -divisor; }
+        int64_t answer = (product + (product < 0 ? -divisor / 2 : divisor / 2)) / divisor;
+        return call(3, answer < -2147483647 || answer > 2147483647 ? 0xffffffffu : uint32_t(answer));
     }
+    if (moduleCall(name, result, count)) return true;
     if (name == "GetModuleFileNameA" || name == "GetModuleFileNameW") {
         if (a && a != mainHandle) return errorCode(3, 6);
         return call(3, putText(arg(1), text(pointer(wide ? argsW : argsA), wide), wide, unsigned(arg(2))));

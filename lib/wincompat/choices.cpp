@@ -12,6 +12,14 @@ bool Process::appendControl(Control item, Word atom, const string& cls)
     } else if (cls == "static" || atom == 0x82) item.kind = ControlKind::Label;
     else if (cls == "edit" || atom == 0x81) item.kind = ControlKind::Edit;
     else if (cls == "msctls_progress32") item.kind = ControlKind::Progress;
+    else if (cls == "msctls_statusbar32") {
+        item.kind = ControlKind::Label;
+        item.status = true;
+        item.x = 0;
+        item.w = window.width;
+        item.h = 24;
+        item.y = window.height - item.h;
+    }
     else if (cls == "combobox" || atom == 0x85) item.kind = ControlKind::Combo;
     else return fail("Unsupported Windows control: " + (cls.empty() ? hex(atom) : cls));
     window.controls.push_back(std::move(item));

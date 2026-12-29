@@ -1,4 +1,5 @@
 #include "engine.h"
+#include <cmath>
 #include <ctime>
 
 namespace wincompat
@@ -6,6 +7,7 @@ namespace wincompat
 bool Process::crtCall(const string& name, Word& result)
 {
     auto value = [&](Word v) { result = v; return true; };
+    if (name == "qsort") return sortCall();
     if (name[0] == 'f' || name == "remove" || name == "rewind" || name == "putc" || name == "getc" ||
         name == "clearerr" || name == "vfprintf" || name.find("_w") == 0 || name == "_unlink" ||
         name == "_fseeki64" || name == "_ftelli64" || name.find("__stdio_common_vf") == 0) {
@@ -167,6 +169,21 @@ bool Process::crtCall(const string& name, Word& result)
         string s = text(a, wide, n);
         return value(wide ? encodeWide(s).size() / 2 : s.size());
     }
+    if (name == "strncpy" || name == "wcsncpy") {
+        bool wide = name[0] == 'w';
+        if (arg(2) > MaxOutput) return fail("String copy too large");
+        unsigned n = unsigned(arg(2));
+        if (!n) return value(a);
+        unsigned bytes = n * (wide ? 2 : 1);
+        string input = text(arg(1), wide, n);
+        if (wide) input = encodeWide(input);
+        if (auto* dest = span(a, bytes, Write)) {
+            size_t used = std::min(size_t(bytes), input.size());
+            memcpy(dest, input.data(), used);
+            memset(dest + used, 0, bytes - used);
+        }
+        return value(a);
+    }
     if (name == "strcpy" || name == "wcscpy" || name == "strcat" || name == "wcscat") {
         bool wide = name[0] == 'w';
         string s = name[4] == 'a' ? text(a, wide) : string();
@@ -196,6 +213,99 @@ bool Process::crtCall(const string& name, Word& result)
     }
     if (name == "atoi" || name == "atol" || name == "_wtoi" || name == "_wtol")
         return value(uint32_t(std::strtol(text(a, name[0] == '_').c_str(), nullptr, 10)));
+    if (name == "strspn" || name == "strcspn") {
+        bool set[256] = {};
+        for (unsigned char c : text(arg(1), false)) set[c] = true;
+        size_t n = 0;
+        for (unsigned char c : text(a, false)) {
+            if (set[c] != (name == "strspn")) break;
+            ++n;
+        }
+        return value(n);
+    }
+    if (name == "_open_osfhandle") {
+        auto* file = handle(a);
+        if (!file) return value(0xffffffff);
+        file->binary = (arg(1) & 0x8000) != 0;
+        return value(a);
+    }
+    if (name == "_fdopen") return value(handle(a) ? a : 0);
+    if (name == "isspace") return value(a == ' ' || (a >= 9 && a <= 13));
+    if (name.starts_with("is")) {
+        unsigned c = unsigned(a);
+        bool upper = c >= 'A' && c <= 'Z', lower = c >= 'a' && c <= 'z', digit = c >= '0' && c <= '9';
+        if (name == "isalpha") return value(upper || lower);
+        if (name == "isalnum") return value(upper || lower || digit);
+        if (name == "isdigit") return value(digit);
+        if (name == "isupper") return value(upper);
+        if (name == "islower") return value(lower);
+        if (name == "isxdigit") return value(digit || (upper && c <= 'F') || (lower && c <= 'f'));
+        if (name == "isprint") return value(c >= 32 && c <= 126);
+        if (name == "isgraph") return value(c >= 33 && c <= 126);
+        if (name == "ispunct") return value(c >= 33 && c <= 126 && !upper && !lower && !digit);
+        if (name == "iscntrl") return value(c < 32 || c == 127);
+    }
+    // MSVC i386 intrinsics bypass the usual stack argument slots.
+    if (!info.x64 && name == "_CIatan2") {
+        double x = cpu.fp[cpu.fpTop];
+        cpu.fpTop = (cpu.fpTop + 1) & 7;
+        cpu.fp[cpu.fpTop] = std::atan2(cpu.fp[cpu.fpTop], x);
+        return value(0);
+    }
+    if (!info.x64 && name == "_libm_sse2_atan_precise") {
+        double x;
+        memcpy(&x, &cpu.xmm[0].lo, 8);
+        x = std::atan(x);
+        memcpy(&cpu.xmm[0].lo, &x, 8);
+        return value(0);
+    }
+    if (name == "sqrtf" || name == "sqrt" || name == "atof" || name == "roundf" || name == "round" ||
+        name == "floorf" || name == "floor" || name == "ceilf" || name == "ceil" || name == "cosf" ||
+        name == "cos" || name == "sinf" || name == "sin" || name == "fabs" || name == "fabsf" ||
+        name == "atan" || name == "atanf" || name == "atan2" || name == "atan2f" ||
+        name == "acos" || name == "acosf" || name == "asin" || name == "asinf" ||
+        name == "tan" || name == "tanf" || name == "pow" || name == "powf" ||
+        name == "log" || name == "logf" || name == "exp" || name == "expf" ||
+        name == "fmod" || name == "fmodf") {
+        bool single = name.back() == 'f' && name != "atof";
+        double x = 0;
+        if (name == "atof") x = std::strtod(text(a, false).c_str(), nullptr);
+        else {
+            auto number = [&](unsigned i) {
+                unsigned width = single ? 4 : 8;
+                Word bits = info.x64 ? cpu.xmm[i].lo : read(cpu.r[SP] + 4 + i * width, width);
+                if (single) { float f; memcpy(&f, &bits, 4); return double(f); }
+                double d;
+                memcpy(&d, &bits, 8);
+                return d;
+            };
+            x = number(0);
+            if (name.find("sqrt") == 0) x = std::sqrt(x);
+            else if (name.starts_with("atan2")) x = std::atan2(x, number(1));
+            else if (name.starts_with("atan")) x = std::atan(x);
+            else if (name.starts_with("acos")) x = std::acos(x);
+            else if (name.starts_with("asin")) x = std::asin(x);
+            else if (name.starts_with("tan")) x = std::tan(x);
+            else if (name.starts_with("pow")) x = std::pow(x, number(1));
+            else if (name.starts_with("fmod")) x = std::fmod(x, number(1));
+            else if (name.starts_with("log")) x = std::log(x);
+            else if (name.starts_with("exp")) x = std::exp(x);
+            else if (name.find("sin") == 0) x = std::sin(x);
+            else if (name.find("cos") == 0) x = std::cos(x);
+            else if (name.find("floor") == 0) x = std::floor(x);
+            else if (name.find("ceil") == 0) x = std::ceil(x);
+            else if (name.find("fabs") == 0) x = std::fabs(x);
+            else x = std::round(x);
+        }
+        if (info.x64) {
+            if (single) { float f = float(x); memcpy(&cpu.xmm[0].lo, &f, 4); }
+            else memcpy(&cpu.xmm[0].lo, &x, 8);
+        } else {
+            cpu.fpTop = (cpu.fpTop + 7) & 7;
+            cpu.fp[cpu.fpTop] = x;
+        }
+        return value(0);
+    }
     if (name == "toupper") return value(a >= 'a' && a <= 'z' ? a - 32 : a);
     if (name == "tolower") return value(a >= 'A' && a <= 'Z' ? a + 32 : a);
     if (name == "srand") { randomSeed = unsigned(a); return value(0); }

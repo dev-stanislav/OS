@@ -196,6 +196,14 @@ void Server::onWindowGeometry(Client* c, Window* w, const luma_window_geometry& 
         return;                         // the state decides the size
     }
     r = constrainSize(w, r);
+    // A program may learn its actual client size only after the first frame.
+    // Keep newly exposed content clear of the Dock without undoing a user drag.
+    if (!free && !w->userPlaced) {
+        if (r.w > w->rect.w && r.w <= workArea.w && r.right() > workArea.right())
+            r.x = workArea.right() - r.w;
+        if (r.h > w->rect.h && r.h <= workArea.h && r.bottom() > workArea.bottom())
+            r.y = workArea.bottom() - r.h;
+    }
     setRect(w, r, false);
     if (!w->userPlaced && (w->kind == LUMA_KIND_POPUP || w->kind == LUMA_KIND_TOOLTIP)) placePopup(w);
     if (isManaged(w)) keepReachable(w);

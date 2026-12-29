@@ -65,9 +65,10 @@ bool Process::windowCall(const string& name, Word& result, unsigned& count)
         } else if (index == -12 && item) {
             old = item->id;
             if (set) item->id = uint32_t(arg(2));
-        } else if (index == -16 && item) {
-            old = item->style;
-            if (set) { item->style = uint32_t(arg(2)); changed(); }
+        } else if (index == -16 && (item || main)) {
+            auto& style = item ? item->style : mainStyle;
+            old = style;
+            if (set) { style = uint32_t(arg(2)); changed(); }
         } else lastError = 87;
         return call(set ? 3 : 2, old);
     }
@@ -119,9 +120,15 @@ bool Process::windowCall(const string& name, Word& result, unsigned& count)
             int height = std::clamp(int(signed32(arg(i + 3))), 1, 1536);
             if (item) { item->w = width; item->h = height; }
             else {
+                if (mainStyle & 0xc00000) {
+                    width = std::max(1, width - 16);
+                    height = std::max(1, height - 39);
+                }
+                if (width == window.width && height == window.height) return call(move ? 6 : 7, 1);
                 if (window.width != width || window.height != height) window.pixels.clear();
                 window.width = width;
                 window.height = height;
+                for (auto& c : window.controls) if (c.status) { c.w = width; c.y = height - c.h; }
                 post({Main, 5, 0, Word(width) | (Word(height) << 16)});
             }
         }
@@ -134,8 +141,9 @@ bool Process::windowCall(const string& name, Word& result, unsigned& count)
         int y = item && fn == "GetWindowRect" ? item->y : 0;
         write(dest, 4, x);
         write(dest + 4, 4, y);
-        write(dest + 8, 4, x + (item ? item->w : window.width));
-        write(dest + 12, 4, y + (item ? item->h : window.height));
+        bool frame = main && fn == "GetWindowRect" && (mainStyle & 0xc00000);
+        write(dest + 8, 4, x + (item ? item->w : window.width) + (frame ? 16 : 0));
+        write(dest + 12, 4, y + (item ? item->h : window.height) + (frame ? 39 : 0));
         return call(2, main || item);
     }
     if (fn == "SendMessage" || fn == "SendDlgItemMessage" || fn == "DefWindowProc") {
@@ -150,6 +158,16 @@ bool Process::windowCall(const string& name, Word& result, unsigned& count)
         }
         if (!item && !main) return true;
         auto& content = item ? item->text : window.title;
+        if (item && item->status) {
+            if (msg == 0x401 || msg == 0x40b) {
+                content = l ? text(l, msg == 0x40b, 2048) : string();
+                changed();
+                return call(i + 3, 1);
+            }
+            if (msg == 0x402 || msg == 0x40d) return call(i + 3, putText(l, content, msg == 0x40d, 2049));
+            if (msg == 0x403 || msg == 0x40c) return call(i + 3, msg == 0x40c ? encodeWide(content).size() / 2 : content.size());
+            if (msg == 0x404) return call(i + 3, w == 1);
+        }
         if (msg == 12) { content = text(l, wide); result = 1; changed(); }
         else if (msg == 13) result = putText(l, content, wide, unsigned(w));
         else if (msg == 14) result = wide ? encodeWide(content).size() / 2 : content.size();

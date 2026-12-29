@@ -90,8 +90,9 @@ bool blit(Process& p, Pixels to, Region dst, Pixels from, Region src, unsigned o
                 op == MergePaint || op == SrcErase;
     if (!copy && op != PatCopy && op != Black && op != White && op != Invert && op != PatInvert) return false;
     if (!to.data || dst.w <= 0 || dst.h <= 0 || (copy && (!from.data || src.w <= 0 || src.h <= 0))) return false;
-    int x0 = std::max(dst.x, 0), y0 = std::max(dst.y, 0);
-    int x1 = std::min(dst.x + dst.w, to.width), y1 = std::min(dst.y + dst.h, to.height);
+    int x0 = std::max(dst.x, to.left), y0 = std::max(dst.y, to.top);
+    int x1 = std::min(dst.x + dst.w, std::min(to.width, to.right));
+    int y1 = std::min(dst.y + dst.h, std::min(to.height, to.bottom));
     if (x1 <= x0 || y1 <= y0) return true;
     charge(p, x1 - x0, y1 - y0);
     vector<Byte> temp;
