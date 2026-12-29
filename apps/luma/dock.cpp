@@ -99,7 +99,7 @@ class Shelf final : public View
         if (i < 0) return;
         const string& id = tiles[i].id;
         if (id == "launcher")
-            toggleLauncher();
+            toggleStart();
         else if (id == "controls")
             showControls();
         else if (id == "trash") {
@@ -118,7 +118,7 @@ public:
             if (auto* app = installedApp(id)) add(id, app->name, app->icon);
         };
         pin("files");
-        add("launcher", "Застосунки", "apps/launcher");
+        add("launcher", "Пуск", "apps/launcher");
         for (auto id : {"browser", "editor", "terminal", "calculator", "gallery", "hello"})
             pin(id);
         add("controls", "Параметри", "apps/settings");

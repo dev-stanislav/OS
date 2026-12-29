@@ -137,6 +137,10 @@ Json result(const Json& msg)
         auto item = msg["what"].asString();
         if (item == "launcher" || item == "search")
             toggleLauncher();
+        else if (item == "start")
+            toggleStart();
+        else if (item == "run")
+            showRun();
         else if (item == "calendar")
             showCalendar();
         else if (item == "control")

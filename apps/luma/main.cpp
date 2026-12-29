@@ -1,6 +1,7 @@
 #include "desktop.h"
 
 #include <fcntl.h>
+#include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include <cstdlib>
@@ -116,7 +117,8 @@ static void tick()
             ++it;
             continue;
         }
-        if (!ending && (!WIFEXITED(status) || WEXITSTATUS(status)))
+        bool stopped = WIFSIGNALED(status) && (WTERMSIG(status) == SIGTERM || WTERMSIG(status) == SIGKILL);
+        if (!ending && !stopped && (!WIFEXITED(status) || WEXITSTATUS(status)))
             message("Застосунок завершив роботу", it->second);
         it = children.erase(it);
     }
@@ -153,6 +155,17 @@ static void start()
     };
     shell::onMenusChanged = [](uint32_t) { ui.bar->invalidate(); };
     shell::onLayoutChanged = [] { ui.bar->invalidate(); };
+    auto startMenu = [](bool down) {
+        if (down) toggleStart();
+    };
+    shell::setHotkey(KEY_LEFTMETA, {}, startMenu);
+    shell::setHotkey(KEY_ESC, {.ctrl = true}, startMenu);
+    shell::setHotkey("Super+R", [](bool down) {
+        if (down) showRun();
+    });
+    shell::setHotkey("Super+I", [](bool down) {
+        if (down) showSettings();
+    });
     shell::setHotkey("Ctrl+Space", [](bool down) {
         if (down) toggleLauncher();
     });
@@ -164,6 +177,9 @@ static void start()
     });
     shell::setHotkey("Super+E", [](bool down) {
         if (down) launch("files");
+    });
+    shell::setHotkey(KEY_ESC, {.shift = true, .ctrl = true}, [](bool down) {
+        if (down) launch("activity");
     });
     shell::setHotkey("F3", [](bool down) {
         if (down) shell::showOverview(LUMA_OVERVIEW_ALL);

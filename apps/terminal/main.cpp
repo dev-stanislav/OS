@@ -450,7 +450,17 @@ int main(int argc, char** argv)
                                   .autosave = "terminal"});
         auto* terminal = w->setContent<Terminal>(w);
         w->show();
-        terminal->launch(argc >= 3 && string(argv[1]) == "--run" ? argv + 2 : nullptr);
+        string arg = argc > 1 ? argv[1] : "";
+        if (base::startsWith(arg, "--cwd=")) {
+            if (chdir(arg.substr(6).c_str()) < 0)
+                showError(w, "Не вдалося перейти до папки", base::errorText(errno));
+        }
+        if (base::startsWith(arg, "--command=")) {
+            char shell[] = "/System/Commands/sh", option[] = "-c";
+            char* command[] = {shell, option, argv[1] + 10, nullptr};
+            terminal->launch(command);
+        } else
+            terminal->launch(argc >= 3 && arg == "--run" ? argv + 2 : nullptr);
     };
     return app.run();
 }

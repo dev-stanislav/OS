@@ -1,0 +1,6 @@
+{
+  "id":"activity","name":"Task Manager","names":{"uk":"Диспетчер завдань"},
+  "version":"1.0.0","developer":"MiniOS","category":"system","icon":"apps/activity",
+  "description":"Inspect live CPU and memory usage, processes and threads",
+  "keywords":["taskmgr","activity","monitor","процеси","система","диспетчер","cpu"],"singleInstance":true
+}

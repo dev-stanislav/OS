@@ -64,6 +64,31 @@ def test_session(context):
         wait_desktop(vm)
         shot("desktop")
 
+        # Resolve names from Start and launch a real command via Run.
+        vm.key("meta_l")
+        wait_pixel(vm, 435, 194, lambda r, g, b: min(r, g, b) > 206)
+        shot("start")
+        vm.type_text("notepad\n")
+        wait_app(vm, "editor")
+        time.sleep(.7)
+        vm.key("alt", "f4")
+        wait_app(vm, "editor", False)
+        vm.key("meta_l", "r")
+        wait_pixel(vm, 478, 400, lambda r, g, b: min(r, g, b) > 235)
+        vm.type_text("echo launch >Documents/command.txt\n")
+        wait_app(vm, "terminal")
+        time.sleep(.85)
+        assert vm.run("cat /Users/user/Documents/command.txt", check=True) == "launch"
+        vm.key("alt", "f4")
+        wait_app(vm, "terminal", False)
+        vm.key("ctrl", "shift", "esc")
+        wait_app(vm, "activity")
+        wait_pixel(vm, 492, 221, lambda r, g, b: min(r, g, b) > 233)
+        shot("activity")
+        vm.key("alt", "f4")
+        wait_app(vm, "activity", False)
+        wait_desktop(vm)
+
         # Open Documents from the desktop. Save a file using the editor and
         # read it from a separate process so stale in-memory text cannot pass.
         vm.double_click(1216, 173)

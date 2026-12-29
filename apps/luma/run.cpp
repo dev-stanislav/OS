@@ -1,0 +1,86 @@
+#include "desktop.h"
+#include <unistd.h>
+
+namespace luma
+{
+vector<string> pinnedApps()
+{
+    base::Prefs pref("desktop");
+    auto ids = pref.has("dock_items") ? pref.getList("dock_items")
+                                     : vector<string>{"files", "browser", "editor", "terminal", "calculator"};
+    vector<string> out;
+    for (auto& id : ids)
+        if (installedApp(id) && std::find(out.begin(), out.end(), id) == out.end()) out.push_back(id);
+    return out;
+}
+
+void pinApp(const string& id, bool pin)
+{
+    auto pins = pinnedApps();
+    auto i = std::find(pins.begin(), pins.end(), id);
+    if (i != pins.end()) pins.erase(i);
+    if (pin && installedApp(id)) pins.push_back(id);
+    if (!base::Prefs("desktop").setList("dock_items", pins))
+        message("Dock", "Не вдалося зберегти список програм.");
+    else if (ui.reloadDock)
+        ui.reloadDock();
+}
+
+void showSettings()
+{
+    if (installedApp("settings"))
+        launch("settings");
+    else
+        showControls();
+}
+
+void runInput(string input)
+{
+    input = base::trim(input);
+    if (input.empty()) return;
+    dismissOverlay();
+    if (input.size() > 2048 || input.find('\n') != string::npos || input.find('\r') != string::npos) {
+        message("Виконати", "Введіть одну команду.");
+        return;
+    }
+    if (base::startsWith(input, "https://") || base::startsWith(input, "http://")) {
+        launch("browser", {input});
+        return;
+    }
+    if (input == "~") input = base::homeDir();
+    if (base::startsWith(input, "~/")) input = base::pathJoin(base::homeDir(), input.substr(2));
+    string file = input.front() == '/' ? input : base::pathJoin(base::homeDir(), input);
+    if (access(file.c_str(), F_OK) == 0) {
+        open(base::pathNormalize(file));
+        return;
+    }
+    string key = base::lower(input);
+    if (key == "control" || key == "settings") {
+        showSettings();
+        return;
+    }
+    if (key == "trash") {
+        base::makeDirs(base::trashDir(), 0700);
+        open(base::trashDir());
+        return;
+    }
+    static const std::map<string, string> aliases = {
+        {"taskmgr", "activity"}, {"cmd", "terminal"}, {"explorer", "files"}, {"notepad", "editor"},
+        {"calc", "calculator"}, {"mspaint", "paint"}, {"ripple", "browser"}};
+    auto match = aliases.find(key);
+    if (match != aliases.end()) key = match->second;
+    for (auto& a : ui.installed)
+        if (a.id == key || base::lower(a.name) == key) {
+            launch(a.id);
+            return;
+        }
+    // Only the explicit Run field can start a shell command. Searching the
+    // Start menu or opening a document never passes a string to the shell.
+    string name = input.substr(0, input.find(' '));
+    if (name.find('/') == string::npos && access(("/System/Commands/" + name).c_str(), X_OK) == 0) {
+        launch("terminal", {"--command=" + input});
+        return;
+    }
+    message("Не знайдено", input + "\nПеревірте назву програми або шлях.");
+}
+}

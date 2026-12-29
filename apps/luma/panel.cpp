@@ -6,13 +6,17 @@ namespace luma
 Menu systemMenu()
 {
     return Menu({{"Про MiniOS", showAboutSystem},
-                 {"Параметри системи…", showControls},
+                 {"Параметри системи…", showSettings, "Super+I"},
                  MenuItem::line(),
                  {"Заблокувати екран", lock, "Super+L"},
                  {"Вийти з облікового запису", logout},
                  MenuItem::line(),
                  {"Перезапустити…", [] { power(true); }},
-                 {"Вимкнути…", [] { power(false); }}});
+                 {"Вимкнути…", [] { power(false); }},
+                 MenuItem::line(),
+                 {"Диспетчер завдань", [] { launch("activity"); }, "Ctrl+Shift+Esc"},
+                 {"Виконати…", showRun, "Super+R"},
+                 {"Пуск", toggleStart, "Ctrl+Esc"}});
 }
 namespace
 {
