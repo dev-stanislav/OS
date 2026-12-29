@@ -247,6 +247,12 @@ include userspace/ports/rules.mk
 
 user: $(PROGRAMS)
 
+# These are Windows input files for wincompat, never host build tools.
+WIN_EXAMPLES := $(patsubst examples/windows/%.c,$(STAGE)/Library/Windows/%.exe,$(wildcard examples/windows/*.c))
+$(STAGE)/Library/Windows/%.exe: examples/windows/%.c examples/windows/win.h tools/winexamples.py
+	$(call say,PE,$@)
+	$(Q)$(PYTHON) tools/winexamples.py $@
+
 # ---------------------------------------------------------------------------
 # Root filesystem, images
 # ---------------------------------------------------------------------------
@@ -254,7 +260,7 @@ user: $(PROGRAMS)
 # same no matter what the build machine's filesystem supports.
 ROOTFS_STATIC := $(call rwildcard,rootfs assets/dist,*) $(wildcard apps/*/app.json apps/*/*.lang) $(call rwildcard,$(wildcard apps/*/resources),*)
 rootfs: $(B)/rootfs.manifest
-$(B)/rootfs.manifest: $(PROGRAMS) $(ROOTFS_STATIC) tools/rootfs.py
+$(B)/rootfs.manifest: $(PROGRAMS) $(WIN_EXAMPLES) $(ROOTFS_STATIC) tools/rootfs.py
 	$(call say,ROOTFS,$@)
 	$(Q)$(PYTHON) tools/rootfs.py --stage $(STAGE) --version $(VERSION) --revision $(GIT_REV) --arch $(ARCH) --output $@
 

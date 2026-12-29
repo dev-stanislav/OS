@@ -1,0 +1,234 @@
+#include "engine.h"
+
+namespace wincompat
+{
+Runtime::Runtime() : p(new Process) {}
+Runtime::~Runtime() { delete p; }
+
+bool Runtime::load(string_view file, const vector<string>& args)
+{
+    delete p;
+    p = new Process;
+    return p->load(file, args);
+}
+
+State Runtime::step(uint64_t now, unsigned budget)
+{
+    p->pump(now, std::min(budget, 200000u));
+    return p->state;
+}
+
+State Runtime::state() const { return p->state; }
+const Program& Runtime::program() const { return p->info; }
+const string& Runtime::output() const { return p->output; }
+const string& Runtime::error() const { return p->error; }
+uint32_t Runtime::exitCode() const { return p->status; }
+uint64_t Runtime::instructions() const { return p->total; }
+const Dialog& Runtime::dialog() const { return p->dialog; }
+const Window& Runtime::window() const { return p->window; }
+
+void Runtime::submit(const string& line)
+{
+    if (p->state != State::Input || p->eof) return;
+    if (line.size() > MaxString) { p->fail("Input line too long"); return; }
+    p->input = line + "\r\n";
+    p->print(line + "\n");
+    if (p->state != State::Error) p->state = State::Running;
+}
+
+void Runtime::endInput()
+{
+    p->eof = true;
+    if (p->state == State::Input) p->state = State::Running;
+}
+
+void Runtime::answer(int result)
+{
+    if (p->state != State::Dialog || !result) return;
+    p->answer = result;
+    p->state = State::Running;
+}
+
+void Runtime::click(unsigned i)
+{
+    if (!p->window.visible || i >= p->window.controls.size()) return;
+    auto& control = p->window.controls[i];
+    if (!control.enabled || !control.visible) return;
+    if (control.kind != ControlKind::Check && control.kind != ControlKind::Button) return;
+    if (control.kind == ControlKind::Check && (control.style & 15) == 3) {
+        control.checked = !control.checked;
+        p->changed();
+    }
+    p->focus = Process::First + i;
+    p->post({Process::Main, 0x111, control.id & 65535, Process::First + i});
+}
+
+void Runtime::edit(unsigned i, const string& value)
+{
+    if (i >= p->window.controls.size() || value.size() > MaxString) return;
+    auto& control = p->window.controls[i];
+    if (!control.visible || !control.enabled || control.kind != ControlKind::Edit ||
+        (control.style & 0x800) || value == control.text) return;
+    control.text = value;
+    p->focus = Process::First + i;
+    p->post({Process::Main, 0x111, (control.id & 65535) | 0x03000000, Process::First + i});
+    p->changed();
+}
+
+void Runtime::mouse(int x, int y, bool down)
+{
+    if (!p->window.visible) return;
+    Word position = uint16_t(x) | (Word(uint16_t(y)) << 16);
+    p->post({Process::Main, down ? 0x201u : 0x202u, unsigned(down), position});
+}
+
+void Runtime::key(unsigned code, bool down, unsigned character)
+{
+    if (!p->window.visible) return;
+    p->post({Process::Main, down ? 0x100u : 0x101u, code, down ? 1u : 0xc0000001u});
+    if (down && character) p->post({Process::Main, 0x102, character, 1});
+}
+
+void Runtime::requestClose()
+{
+    if (p->window.exists && !p->closePending) {
+        p->post({Process::Main, 0x10});
+        p->closePending = true;
+    } else stop();
+}
+
+void Runtime::stop()
+{
+    if (p->state != State::Error && p->state != State::Exited && p->state != State::Empty) p->quit(130);
+}
+
+void Process::quit(uint32_t code)
+{
+    if (state == State::Error) return;
+    status = code;
+    state = State::Exited;
+    window.exists = window.visible = false;
+    changed();
+}
+
+void Process::post(Message m)
+{
+    if (state == State::Exited || state == State::Error || state == State::Empty) return;
+    if (m.id == 15 || m.id == 275) {
+        for (const auto& item : queue)
+            if (item.id == m.id && m.target == item.target && m.w == item.w) return;
+    }
+    if (queue.size() >= MaxMessages) { fail("Too many pending window messages"); return; }
+    queue.push_back(m);
+    if (state == State::Messages) state = State::Running;
+}
+
+void Process::tickTimers()
+{
+    for (auto& t : timers) {
+        if (ticks < t.next) continue;
+        t.next = ticks + t.period;
+        post({Main, 275, t.id, t.procedure});
+    }
+}
+
+void Process::callback(Word address, Message m, bool result)
+{
+    if (!address || callbacks.size() >= 24 || callbackPending) {
+        fail("Invalid or deeply nested Windows callback");
+        return;
+    }
+    callbackAddress = address;
+    callbackPending = true;
+    invoke = m;
+    useResult = result;
+}
+
+void Process::enterCallback()
+{
+    callbackPending = false;
+    callbacks.push_back({cpu, useResult});
+    cpu.r[SP] &= ~Word(15);
+    if (info.x64) {
+        cpu.r[SP] -= 32;
+        cpu.r[CX] = invoke.target;
+        cpu.r[DX] = invoke.id;
+        cpu.r[R8] = invoke.w;
+        cpu.r[R9] = invoke.l;
+    } else {
+        push(invoke.l);
+        push(invoke.w);
+        push(invoke.id);
+        push(invoke.target);
+    }
+    push(returned);
+    cpu.ip = callbackAddress;
+}
+
+void Process::leaveCallback()
+{
+    if (callbacks.empty()) { quit(uint32_t(cpu.r[AX])); return; }
+    Word result = cpu.r[AX];
+    auto& callback = callbacks.back();
+    cpu = callback.saved;
+    if (callback.keepResult) cpu.r[AX] = result;
+    callbacks.pop_back();
+}
+
+Word Process::arg(unsigned n)
+{
+    if (info.x64 && n < 4) {
+        constexpr unsigned regs[] = {CX, DX, R8, R9};
+        return cpu.r[regs[n]];
+    }
+    return pointer(trim(cpu.r[SP] + Word(n + 1) * ptr()));
+}
+
+bool Process::api()
+{
+    Word slot = (cpu.ip - gate) / 16;
+    if (slot >= imports.size() || (cpu.ip - gate) % 16) return fail("Invalid application function");
+    auto& fn = imports[size_t(slot)];
+    const string& name = fn.name;
+    const string& lib = fn.library;
+    Word result = 0;
+    unsigned count = 0;
+    bool ok = false;
+    if (fn.crt) ok = crtCall(name, result);
+    else if (lib == "kernel32.dll" || lib == "kernelbase.dll" || lib.find("api-ms-win-core-") == 0)
+        ok = systemCall(name, result, count);
+    else if (lib == "user32.dll") ok = userCall(name, result, count);
+    else if (lib == "gdi32.dll") ok = drawCall(name, result, count);
+    if (!ok) return fail("Unsupported Windows call: " + lib + "!" + name);
+    if (state != State::Running && state != State::Sleeping) return state != State::Error;
+    cpu.ip = pop();
+    if (!info.x64) cpu.r[SP] = trim(cpu.r[SP] + count * 4);
+    cpu.r[AX] = trim(result);
+    if (callbackPending && state == State::Running) enterCallback();
+    return true;
+}
+
+void Process::pump(uint64_t now, unsigned budget)
+{
+    if (state == State::Error || state == State::Exited || state == State::Empty) return;
+    if (!started) { started = true; start = now; }
+    ticks = std::max(now, ticks);
+    tickTimers();
+    if (state == State::Sleeping && ticks >= wake) state = State::Running;
+    if (state != State::Running) return;
+    unsigned cost = 0;
+    while (state == State::Running && cost < budget) {
+        if (work >= MaxWork) { fail("Instruction limit reached without waiting for user input"); return; }
+        ++total;
+        ++work;
+        ++cost;
+        if (cpu.ip == returned) leaveCallback();
+        else if (cpu.ip >= gate && cpu.ip < returned) {
+            api();
+            work += 64;
+            cost += 64;
+        } else instruction();
+    }
+    if (state == State::Messages || state == State::Input || state == State::Dialog) work = 0;
+}
+}

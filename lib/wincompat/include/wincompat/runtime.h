@@ -1,0 +1,95 @@
+// Windows application compatibility in MiniOS userspace.
+// Each instance owns a virtual CPU and memory. The executable is data only:
+// no instruction in the input file runs on the host processor.
+#pragma once
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace wincompat
+{
+using std::string;
+using std::vector;
+
+enum class State { Empty, Running, Sleeping, Input, Dialog, Messages, Exited, Error };
+enum class ControlKind { Label, Button, Edit, Check, Group, Progress };
+
+struct Program {
+    string name;
+    bool x64 = false;
+    bool graphical = false;
+    uint32_t imageBytes = 0;
+    uint32_t entryRva = 0;
+    uint32_t imports = 0;
+    vector<string> libraries;
+};
+
+struct Dialog {
+    string title, message;
+    unsigned style = 0;
+};
+
+struct Control {
+    uint32_t id = 0;
+    int x = 0, y = 0, w = 0, h = 0;
+    ControlKind kind = ControlKind::Label;
+    uint32_t style = 0;
+    string text;
+    bool visible = true, enabled = true, checked = false;
+    int value = 0, limit = 100;
+};
+
+struct Drawing {
+    enum Kind { Text, Line, Box, Ellipse, Fill } kind = Text;
+    int x = 0, y = 0, x2 = 0, y2 = 0;
+    uint32_t color = 0xff000000, fill = 0;
+    int thickness = 1;
+    string text;
+};
+
+struct Window {
+    string title;
+    int width = 480, height = 300;
+    bool exists = false, visible = false;
+    uint32_t background = 0xfff4f5f7;
+    vector<Control> controls;
+    vector<Drawing> drawing;
+    uint32_t revision = 0;
+};
+
+class Runtime
+{
+public:
+    Runtime();
+    ~Runtime();
+    Runtime(const Runtime&) = delete;
+    Runtime& operator=(const Runtime&) = delete;
+
+    // First argument is the program's display name. Nothing in the image
+    // grants access to MiniOS paths, devices, services or host DLLs.
+    bool load(std::string_view file, const vector<string>& args);
+    State step(uint64_t monotonicMs, unsigned budget = 20000);
+    State state() const;
+    const Program& program() const;
+    const string& error() const;
+    const string& output() const;
+    uint32_t exitCode() const;
+    uint64_t instructions() const;
+    const Dialog& dialog() const;
+    const Window& window() const;
+
+    void submit(const string& line);
+    void endInput();
+    void answer(int result);
+    void click(unsigned index);
+    void edit(unsigned index, const string& text);
+    void mouse(int x, int y, bool down);
+    void key(unsigned code, bool down, unsigned character = 0);
+    void requestClose();
+    void stop();
+
+private:
+    struct Process* p;
+};
+}

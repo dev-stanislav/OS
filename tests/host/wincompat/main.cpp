@@ -1,0 +1,177 @@
+// These tests read PE files as data. They never start a native Windows process.
+#include "engine.h"
+#include <cstdio>
+#include <fstream>
+#include <iterator>
+
+using namespace wincompat;
+
+static int failed;
+static string folder;
+static string current;
+
+static bool check(bool ok, const char* what)
+{
+    if (!ok) {
+        fprintf(stderr, "FAIL %s: %s\n", current.c_str(), what);
+        ++failed;
+    }
+    return ok;
+}
+
+static string example(const string& name)
+{
+    current = name;
+    std::ifstream stream(folder + "/" + name, std::ios::binary);
+    check(stream.good(), "missing EXE");
+    return string(std::istreambuf_iterator<char>(stream), {});
+}
+
+static bool advance(Runtime& r, State expected, unsigned tick = 1000)
+{
+    for (int i = 0; i < 40; ++i) {
+        if (r.step(tick, 5000) != State::Running) break;
+    }
+    if (r.state() != expected)
+        fprintf(stderr, "%s: state=%d, %s, output=%s\n", current.c_str(), int(r.state()), r.error().c_str(), r.output().c_str());
+    return check(r.state() == expected, "unexpected execution state");
+}
+
+static bool start(Runtime& r, string name, State expected)
+{
+    bool ok = r.load(example(name), {name, "Mini OS", "two"});
+    if (!check(ok, r.error().c_str())) return false;
+    if (!advance(r, expected)) return false;
+    printf("OK %-17s %s, %u imports, %llu instructions\n", name.c_str(), r.program().x64 ? "x64" : "x86",
+           r.program().imports, (unsigned long long)r.instructions());
+    return true;
+}
+
+static void examples()
+{
+    Runtime r;
+    if (start(r, "Hello32.exe", State::Exited)) {
+        check(!r.program().x64 && !r.program().graphical, "x86 console image");
+        check(r.exitCode() == 0, "exit status");
+        check(r.output().find("Sum 1..10 = 55") != string::npos, "integer calculation and formatting");
+        check(r.output().find("\"Mini OS\" two") != string::npos, "quoted command line");
+    }
+    if (start(r, "Echo64.exe", State::Input)) {
+        check(r.program().x64 && !r.program().graphical, "x64 console image");
+        r.submit("Вась");
+        advance(r, State::Exited);
+        check(r.output().find("Hello, Вась!") != string::npos, "round-trip console input");
+        check(r.exitCode() == 0, "successful write");
+    }
+    if (start(r, "Welcome32.exe", State::Dialog)) {
+        check(r.dialog().message.find("Вітаю") == 0 && r.dialog().style == 0x24, "Ukrainian wide message box");
+        r.answer(6);
+        advance(r, State::Dialog);
+        check(r.dialog().title == "Unicode", "dialog callback");
+        r.answer(1);
+        advance(r, State::Exited);
+    }
+    if (start(r, "Counter.exe", State::Messages)) {
+        const auto& v = r.window().controls;
+        check(r.program().graphical && r.window().visible, "visible top-level window");
+        if (check(v.size() == 5, "counter controls")) {
+            r.click(4);
+            r.click(4);
+            r.click(2);
+            advance(r, State::Messages);
+            check(v[1].text == "1", "queued click messages");
+            r.click(3);
+            advance(r, State::Messages);
+            check(v[1].text == "0", "reset button");
+        }
+        r.requestClose();
+        advance(r, State::Exited);
+        check(!r.window().visible && !r.exitCode(), "WM_CLOSE, WM_DESTROY and WM_QUIT");
+    }
+    if (start(r, "Convert.exe", State::Messages)) {
+        const auto& v = r.window().controls;
+        if (check(v.size() == 5, "converter controls")) {
+            r.edit(1, "-40");
+            r.click(2);
+            advance(r, State::Messages);
+            check(v[4].text == "-40.0 F", "negative conversion");
+            r.edit(1, "212");
+            r.click(3);
+            advance(r, State::Messages);
+            check(v[4].text == "100.0 C", "conversion and division");
+            r.edit(1, "bad");
+            r.click(2);
+            advance(r, State::Messages);
+            check(v[4].text == "Enter a whole number", "invalid input");
+        }
+    }
+    if (start(r, "Stopwatch32.exe", State::Messages)) {
+        check(r.window().drawing.size() == 4, "GDI paint");
+        r.click(0);
+        advance(r, State::Messages, 1200);
+        advance(r, State::Messages, 3570);
+        if (check(!r.window().drawing.empty(), "timer paint"))
+            check(r.window().drawing.back().text == "00:02.3", "elapsed time with tenths");
+        r.click(0);
+        advance(r, State::Messages, 3600);
+        auto steps = r.instructions();
+        advance(r, State::Messages, 9900);
+        check(r.instructions() == steps, "idle after KillTimer");
+        r.requestClose();
+        advance(r, State::Exited, 10000);
+    }
+}
+
+static void validation()
+{
+    Runtime r;
+    string source = example("Hello32.exe");
+    if (source.size() < 512) return;
+    auto u32 = [&](unsigned offset) {
+        uint32_t x = 0;
+        memcpy(&x, source.data() + offset, 4);
+        return x;
+    };
+    unsigned pe = u32(60), opt = pe + 24;
+    auto bad = [&](size_t offset, uint32_t x, const char* reason) {
+        string file = source;
+        memcpy(file.data() + offset, &x, 4);
+        check(!r.load(file, {}) && r.state() == State::Error && r.error().find(reason) != string::npos, reason);
+    };
+    bad(0, 0, "MZ");
+    bad(60, 0xfffffffc, "PE");
+    bad(pe + 4, 0xaa64, "CPU");
+    bad(opt + 16, 0, "entry point");
+    bad(opt + 56, 0x70000000, "48 MiB");
+    bad(opt + 96 + 14 * 8, 32, ".NET");
+    bad(opt + 104, 0xfffffffc, "import directory");
+    for (size_t n : {0u, 31u, 63u, 74u, 192u, 256u, 511u})
+        check(!r.load(string_view(source).substr(0, n), {}), "truncated image");
+    check(r.load(source, {"ok.exe"}), "can load again after errors");
+    r.step(500, 1);
+    check(r.instructions() == 1, "scheduler budget");
+    r.stop();
+    check(r.state() == State::Exited && r.exitCode() == 130, "cancel");
+    check(decodeWide(encodeWide("Україна 🚀")) == "Україна 🚀", "UTF-16 surrogate pairs");
+    Process p;
+    if (check(p.load(source, {}), "image permissions")) {
+        p.write(p.cpu.ip, 1, 0);
+        check(p.state == State::Error, "read-only code");
+    }
+    Process q;
+    if (check(q.load(source, {}), "data permissions")) {
+        q.cpu.ip = q.argsA;
+        q.instruction();
+        check(q.state == State::Error, "no instructions in virtual data areas");
+    }
+}
+
+int main(int argc, char** argv)
+{
+    if (argc < 2) return 2;
+    folder = argv[1];
+    examples();
+    validation();
+    printf("Wincompat checks: %d failures\n", failed);
+    return failed ? 1 : 0;
+}
