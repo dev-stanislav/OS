@@ -66,6 +66,14 @@ void runInput(string input)
             return;
         }
     }
+    if (key == "tgweb" || key == "telegram web" || key == "telegramweb") {
+        launch("browser", {"https://web.telegram.org/k/"});
+        return;
+    }
+    if (key == "steamweb" || key == "steam store") {
+        launch("browser", {"https://store.steampowered.com/"});
+        return;
+    }
     if (int client = pcbridge::find(key); client >= 0) {
         launch("pcapps", {"--open=" + string(pcbridge::clients[client].id)});
         return;

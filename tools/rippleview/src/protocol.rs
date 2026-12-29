@@ -1,4 +1,4 @@
-//! Only a bounded YouTube viewport crosses this channel. Never accept
+//! Only a bounded viewport on a supported site crosses this channel. Never accept
 //! JavaScript, browser commands, host paths or an arbitrary origin.
 use anyhow::{ensure, Result};
 use serde::Deserialize;
@@ -9,25 +9,45 @@ pub const MAX_REQUEST: usize = 32 * 1024;
 pub const MAX_PICTURE: usize = 2 * 1024 * 1024;
 pub const MAX_METADATA: usize = 16 * 1024;
 
-pub fn allowed(raw: &str) -> bool {
-    if raw.len() > 4096 || raw.contains('\\') || raw.chars().any(char::is_control) {
-        return false;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Site {
+    YouTube,
+    Telegram,
+    Steam,
+}
+
+impl Site {
+    pub fn parse(raw: &str) -> Option<Self> {
+        if raw.len() > 4096 || raw.contains('\\') || raw.chars().any(char::is_control) {
+            return None;
+        }
+        let u = Url::parse(raw).ok()?;
+        if u.scheme() != "https"
+            || !u.username().is_empty()
+            || u.password().is_some()
+            || u.port().is_some()
+        {
+            return None;
+        }
+        match u.host_str()? {
+            "youtube.com"
+            | "www.youtube.com"
+            | "m.youtube.com"
+            | "youtu.be"
+            | "consent.youtube.com" => Some(Self::YouTube),
+            "web.telegram.org" => Some(Self::Telegram),
+            "store.steampowered.com" => Some(Self::Steam),
+            _ => None,
+        }
     }
-    let Ok(u) = Url::parse(raw) else { return false };
-    u.scheme() == "https"
-        && u.username().is_empty()
-        && u.password().is_none()
-        && u.port().is_none()
-        && matches!(
-            u.host_str(),
-            Some(
-                "youtube.com"
-                    | "www.youtube.com"
-                    | "m.youtube.com"
-                    | "youtu.be"
-                    | "consent.youtube.com"
-            )
-        )
+
+    pub fn allows(self, target: &str) -> bool {
+        Self::parse(target) == Some(self)
+    }
+}
+
+pub fn allowed(raw: &str) -> bool {
+    Site::parse(raw).is_some()
 }
 
 #[derive(Deserialize)]
@@ -196,7 +216,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_youtube_https() {
+    fn supported_https_origins() {
+        assert!(Site::Telegram.allows("https://web.telegram.org/k/"));
+        assert!(Site::Steam.allows("https://store.steampowered.com/search/?term=game"));
+        assert!(!Site::YouTube.allows("https://web.telegram.org/"));
+        assert!(!Site::Steam.allows("https://www.youtube.com/"));
+        assert!(!Site::Telegram.allows("https://store.steampowered.com/"));
+        assert!(!allowed("https://store.steampowered.com.test/"));
+        assert!(!allowed("https://web.telegram.org.invalid/"));
+        assert!(!allowed("http://web.telegram.org/"));
+        assert!(!allowed("https://web.telegram.org:444/"));
+        assert!(!allowed("tg://resolve"));
+        assert!(!allowed("steam://open/main"));
         assert!(allowed(
             "https://www.youtube.com/results?search_query=MiniOS"
         ));

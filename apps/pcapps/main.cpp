@@ -1,5 +1,6 @@
 #include <minikit/minikit.h>
 #include <pcbridge/apps.h>
+#include <pcbridge/link.h>
 
 namespace
 {
@@ -103,6 +104,15 @@ public:
         refresh = add<Button>(tr("Refresh"), [this] { reload(); });
         refresh->setIcon("symbols/refresh");
         exe = add<Button>(tr("Open EXE library"), [] { base::launchApp("winexe"); }, ButtonStyle::Link);
+        base::AppInfo browser;
+        if (Endpoint(Helper::Video).port && base::findApp("browser", &browser)) {
+            telegram = add<Button>("Telegram Web", [] {
+                base::launchApp("browser", {"https://web.telegram.org/k/"});
+            });
+            steam = add<Button>(tr("Steam Store"), [] {
+                base::launchApp("browser", {"https://store.steampowered.com/"});
+            });
+        }
         host->addShortcut("Ctrl+R", [this] { reload(); });
         set(initial, selected);
     }
@@ -115,7 +125,11 @@ public:
         refresh->setFrame({r.w - 147, 32, 123, 32});
         exe->setFrame({r.w - 178, r.h - 42, 163, 32});
         float width = (r.w - 58) / 2;
-        float height = (r.h - 180) / 3;
+        float height = (r.h - (telegram ? 232 : 180)) / 3;
+        if (telegram) {
+            telegram->setFrame({r.w - 345, r.h - 96, 153, 32});
+            steam->setFrame({r.w - 182, r.h - 96, 160, 32});
+        }
         for (unsigned i = 0; i < count; ++i)
             tiles[i]->setFrame({22 + (i % 2) * (width + 14), 100 + (i / 2) * (height + 12), width, height});
     }
@@ -130,6 +144,10 @@ public:
         p.text(tr("Open in Windows"), {99, 16, r.w - 260, 32}, {22, Weight::Bold}, t.text);
         p.textBox(tr("Installed apps open in a separate window on this computer."),
                   {100, 49, r.w - 260, 43}, {13}, t.textSecondary);
+        if (telegram) {
+            p.icon("apps/browser", {24, r.h - 98, 36, 36});
+            p.text(tr("Open in MiniOS"), {68, r.h - 95, r.w - 425, 30}, {14, Weight::SemiBold}, t.text);
+        }
         p.hline(23, r.h - 51, r.w - 46, t.separator);
         p.circle({30, r.h - 25}, 4, light);
         Font font{12, Weight::Medium};
@@ -140,6 +158,7 @@ public:
 private:
     Tile* tiles[count]{};
     Button *refresh, *exe;
+    Button *telegram = nullptr, *steam = nullptr;
     string note;
     Color light = 0;
     void set(const Reply& state, int selected)
@@ -168,8 +187,9 @@ int main(int argc, char** argv)
     app.onLaunch = [&] {
         auto area = app.workArea();
         auto* host = Window::create({.title = tr("PC Apps"),
-                                    .size = {std::min(722.f, area.w - 24), std::min(508.f, area.h - 16)},
-                                    .minSize = {610, 430}});
+                                    .size = {std::min(722.f, area.w - 24),
+                                             std::min(Endpoint(Helper::Video).port ? 560.f : 508.f, area.h - 16)},
+                                    .minSize = {610, 470}});
         host->setContent<Library>(host, result, target);
         host->show();
         host->activate();

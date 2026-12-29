@@ -1,13 +1,13 @@
 //! One private WebView2 controller on a dedicated STA per Ripple tab.
 //! The controller only renders its own content. No access to existing Edge
 //! windows, accounts, browser profiles or the Windows desktop is needed.
-use crate::protocol::{allowed, Request, MAX_PICTURE};
+use crate::protocol::{Request, Site, MAX_PICTURE};
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use std::{
     cell::Cell,
     path::Path,
     rc::Rc,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicUsize, Ordering},
     time::{Duration, Instant},
 };
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
@@ -163,7 +163,10 @@ impl Preview {
     }
 }
 
+static NEXT_PROFILE: AtomicUsize = AtomicUsize::new(0);
+
 pub struct View {
+    site: Site,
     web: ICoreWebView2_18,
     control: ICoreWebView2Controller4,
     parent: Parent,
@@ -191,7 +194,13 @@ impl Drop for View {
 impl View {
     pub fn new(folder: &Path, request: &Request) -> Result<Self> {
         let url = request.url.as_deref().context("missing initial URL")?;
-        ensure!(allowed(url));
+        let site = Site::parse(url).context("unsupported site")?;
+        // Credentials, cookies and service workers never migrate between tabs
+        // or the user's installed browsers. The launcher owns this temporary root.
+        let folder = folder.join(format!(
+            "tab-{}",
+            NEXT_PROFILE.fetch_add(1, Ordering::Relaxed)
+        ));
         unsafe {
             let parent = Parent(CreateWindowExW(
                 WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
@@ -263,6 +272,7 @@ impl View {
             settings.SetIsBuiltInErrorPageEnabled(false)?;
 
             let mut result = Self {
+                site,
                 web,
                 control,
                 parent,
@@ -272,24 +282,26 @@ impl View {
                 size: (0, 0, 0),
                 active: false,
                 muted: true,
-                silent: std::env::var_os("RIPPLEVIEW_SILENT").is_some(),
+                silent: site != Site::YouTube || std::env::var_os("RIPPLEVIEW_SILENT").is_some(),
                 started: Instant::now(),
                 last: Vec::new(),
                 preview: None,
             };
             result.configure_events()?;
-            let installed = Rc::new(Cell::new(None));
-            let output = installed.clone();
-            result.web.AddScriptToExecuteOnDocumentCreated(
-                &HSTRING::from(include_str!("player.js")),
-                &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(
-                    move |status, _| {
-                        output.set(Some(status));
-                        Ok(())
-                    },
-                )),
-            )?;
-            wait(installed, 2)?;
+            if site == Site::YouTube {
+                let installed = Rc::new(Cell::new(None));
+                let output = installed.clone();
+                result.web.AddScriptToExecuteOnDocumentCreated(
+                    &HSTRING::from(include_str!("player.js")),
+                    &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(
+                        move |status, _| {
+                            output.set(Some(status));
+                            Ok(())
+                        },
+                    )),
+                )?;
+                wait(installed, 2)?;
+            }
             result.resize(request)?;
             result.web.Navigate(&HSTRING::from(url))?;
             Ok(result)
@@ -298,6 +310,7 @@ impl View {
 
     fn configure_events(&self) -> Result<()> {
         let web = &self.web;
+        let site = self.site;
         let mut token = 0;
         let blocked = self.blocked.clone();
         let ready = self.ready.clone();
@@ -307,7 +320,7 @@ impl View {
                 &NavigationStartingEventHandler::create(Box::new(move |_, arg| {
                     if let Some(arg) = arg {
                         let url = string_from(|s| arg.Uri(s)).unwrap_or_default();
-                        if !allowed(&url) {
+                        if !site.allows(&url) {
                             blocked.set(true);
                             arg.SetCancel(true)?;
                         } else {
@@ -513,11 +526,18 @@ impl View {
                 let picture = self.preview.as_ref().unwrap().poll()?;
                 unsafe {
                     url = string_from(|s| self.web.Source(s))?;
-                    ensure!(allowed(&url), "unexpected source");
-                    title = string_from(|s| self.web.DocumentTitle(s))?
-                        .chars()
-                        .take(160)
-                        .collect();
+                    ensure!(self.site.allows(&url), "unexpected source");
+                    if self.site == Site::Telegram {
+                        // Never put a conversation title or a chat fragment in
+                        // the guest's address history, bookmarks or task switcher.
+                        url = "https://web.telegram.org/k/".into();
+                        title = "Telegram Web".into();
+                    } else {
+                        title = string_from(|s| self.web.DocumentTitle(s))?
+                            .chars()
+                            .take(160)
+                            .collect();
+                    }
                     self.web.IsDocumentPlayingAudio(&mut audio)?;
                 }
                 if let Some(picture) = picture {

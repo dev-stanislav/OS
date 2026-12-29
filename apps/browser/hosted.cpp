@@ -1,6 +1,6 @@
-// The Windows WebView2 companion handles the public YouTube site only.
+// Each Windows WebView2 tab is confined to one supported site.
 // Ripple owns the tabs, navigation history, input focus and presentation.
-#include "youtube.h"
+#include "hosted.h"
 #include "../../lib/web/src/url.h"
 
 namespace ripple
@@ -8,7 +8,7 @@ namespace ripple
 using std::string;
 using base::Json;
 
-string youtubeUrl(const string& url)
+string hostedUrl(const string& url)
 {
     if (url.size() > 4096 || url.find('\\') != string::npos) return {};
     for (char c : url)
@@ -20,12 +20,20 @@ string youtubeUrl(const string& url)
         return {};
     const auto& h = site.host;
     if (h != "youtube.com" && h != "www.youtube.com" && h != "m.youtube.com" &&
-        h != "youtu.be" && h != "consent.youtube.com")
+        h != "youtu.be" && h != "consent.youtube.com" && h != "web.telegram.org" && h != "store.steampowered.com")
         return {};
     site.scheme = "https";
     site.port.clear();
     if (site.path.empty()) site.path = "/";
     return site.str();
+}
+
+string hostedName(const string& url)
+{
+    auto name = web::parseUrl(url).host;
+    if (name == "web.telegram.org") return "Telegram Web";
+    if (name == "store.steampowered.com") return "Steam";
+    return "YouTube";
 }
 
 namespace
@@ -36,7 +44,7 @@ struct Response {
     mk::Image image;
     string error;
 
-    void read(HostLink& link, const string& request, bool first)
+    void read(HostLink& link, const string& request, bool first, const string& site)
     {
         error = "Немає зв’язку з RippleView. Перевірте запуск MiniOS і натисніть F5.";
         if (request.empty() || request.size() > 32768) return;
@@ -62,17 +70,18 @@ struct Response {
         if (data.has("error")) {
             error = data["error"].asString() == "runtime"
                         ? "Не вдалося відкрити WebView2 у Windows. Перевірте, чи встановлено WebView2 Runtime."
-                        : "Не вдалося завантажити YouTube. Перевірте мережу та натисніть F5.";
+                        : "Не вдалося завантажити сайт. Перевірте мережу та натисніть F5.";
             return;
         }
         const auto& source = data["url"].asString();
-        if ((!source.empty() && youtubeUrl(source).empty()) || (reply[1] && source.empty())) return;
+        if (reply[1] && source.empty()) return;
+        if (!source.empty() && (hostedUrl(source).empty() || hostedName(source) != site)) return;
         if (reply[1]) {
             string jpeg(reply[1], '\0');
             if (!link.transfer(jpeg.data(), jpeg.size(), false, until)) return;
             int w = 0, h = 0;
             const char* format = nullptr;
-            error = "Ripple не вдалося декодувати кадр YouTube. Натисніть F5.";
+            error = "Ripple не вдалося декодувати зображення. Натисніть F5.";
             if (jpeg.size() < 2 || uint8_t(jpeg[0]) != 255 || uint8_t(jpeg[1]) != 216 ||
                 !gfx_image_info(jpeg.data(), jpeg.size(), &w, &h, &format) ||
                 w < 1 || h < 1 || w > 1440 || h > 960)
@@ -85,19 +94,20 @@ struct Response {
 };
 }
 
-YouTubeView::YouTubeView(string initial) : url(std::move(initial)), title("YouTube")
+HostedView::HostedView(string initial) : site(hostedName(initial)), url(std::move(initial)), title(site)
 {
+    silent = site != "YouTube";
     if (!Endpoint(Helper::Video).port)
-        error = "Для YouTube потрібен RippleView. Запустіть оновлений Start MiniOS.cmd у Windows.";
+        error = "Для цього сайту потрібен RippleView. Запустіть оновлений Start MiniOS.cmd у Windows.";
 }
 
-YouTubeView::~YouTubeView()
+HostedView::~HostedView()
 {
     alive.reset();
     if (timer) mk::stopTimer(timer);
 }
 
-void YouTubeView::sync(mk::Rect rect, float zoom, bool visible)
+void HostedView::sync(mk::Rect rect, float zoom, bool visible)
 {
     area = rect;
     int w = std::clamp(int(rect.w + .5f), 240, 1440);
@@ -117,14 +127,14 @@ void YouTubeView::sync(mk::Rect rect, float zoom, bool visible)
     schedule();
 }
 
-void YouTubeView::toggleSound()
+void HostedView::toggleSound()
 {
     if (silent || !active || !image || !error.empty()) return;
     sound = !sound;
     schedule();
 }
 
-void YouTubeView::queue(Json event)
+void HostedView::queue(Json event)
 {
     if (!active || !image || !error.empty()) return;
     if (!input.empty() && input.back()["kind"].asString() == "move" && event["kind"].asString() == "move")
@@ -136,7 +146,7 @@ void YouTubeView::queue(Json event)
     schedule();
 }
 
-void YouTubeView::pointer(const char* kind, mk::Point point, int value)
+void HostedView::pointer(const char* kind, mk::Point point, int value)
 {
     if (!active || area.empty()) return;
     int x = std::clamp(int((point.x - area.x) * width / area.w), 0, width - 1);
@@ -146,13 +156,13 @@ void YouTubeView::pointer(const char* kind, mk::Point point, int value)
     queue(Json::object({{"kind", name}, {"x", x}, {"y", y}, {parameter, value}}));
 }
 
-void YouTubeView::key(const string& key, bool down, bool shift)
+void HostedView::key(const string& key, bool down, bool shift)
 {
     if (key.empty() || key.size() > 20 || !base::utf8Valid(key)) return;
     queue(Json::object({{"kind", "key"}, {"key", key}, {"down", down}, {"shift", shift}}));
 }
 
-void YouTubeView::paste(string text)
+void HostedView::paste(string text)
 {
     if (text.empty() || text.size() > 2048 || !base::utf8Valid(text)) return;
     for (char& c : text)
@@ -160,7 +170,7 @@ void YouTubeView::paste(string text)
     queue(Json::object({{"kind", "text"}, {"text", std::move(text)}}));
 }
 
-void YouTubeView::schedule(int delay)
+void HostedView::schedule(int delay)
 {
     if (busy || !error.empty()) return;
     if (timer && immediate && !delay && active) return;
@@ -174,7 +184,7 @@ void YouTubeView::schedule(int delay)
     });
 }
 
-void YouTubeView::request()
+void HostedView::request()
 {
     auto msg = Json::object({{"w", width}, {"h", height}, {"zoom", percent}, {"active", active}, {"sound", sound},
                             {"events", Json::array(std::move(input))}});
@@ -189,7 +199,9 @@ void YouTubeView::request()
     std::weak_ptr<int> guard = alive;
     uint64_t start = base::nowMs();
     mk::runAsync(
-        [reply, link = channel, packet = msg.dump(), opening] { reply->read(*link, packet, opening); },
+        [reply, link = channel, packet = msg.dump(), opening, name = site] {
+            reply->read(*link, packet, opening, name);
+        },
         [this, reply, guard, start] {
             if (guard.expired()) return;
             busy = false;
@@ -210,7 +222,7 @@ void YouTubeView::request()
             if (!data["url"].asString().empty()) update(url, data["url"].asString());
             if (!data["title"].asString().empty()) update(title, data["title"].asString());
             update(audio, data["audio"].asBool());
-            update(silent, data["silent"].asBool());
+            update(silent, site != "YouTube" || data["silent"].asBool());
             update(blocked, data["blocked"].asBool());
             update(loading, data["loading"].asBool());
             bool changed = metadata || bool(reply->image);

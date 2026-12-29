@@ -4,17 +4,19 @@
 
 namespace ripple
 {
-// Nonempty only for supported public YouTube URLs. Plain HTTP is upgraded.
-std::string youtubeUrl(const std::string& url);
+// Nonempty only for sites supported by the Windows companion. Plain HTTP is upgraded.
+std::string hostedUrl(const std::string& url);
+std::string hostedName(const std::string& url);
 
 // The UI owns one of these per tab. No network or frame decoding on the
 // main thread. At most one request is outstanding, including while resizing.
-class YouTubeView
+class HostedView
 {
 public:
-    explicit YouTubeView(std::string initial);
-    ~YouTubeView();
-    std::function<void(YouTubeView&, bool)> onChange; // true if metadata changed
+    explicit HostedView(std::string initial);
+    ~HostedView();
+    std::function<void(HostedView&, bool)> onChange; // true if metadata changed
+    const std::string site;
     std::string url, title, error;
     bool active = false, audio = false, blocked = false, loading = true;
     bool sound = false, silent = false;

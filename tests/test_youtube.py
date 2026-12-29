@@ -9,7 +9,7 @@ import threading
 
 from tests.test_boot import power_off
 from tests.test_browser import color, open_url
-from tests.test_gui import login
+from tests.test_gui import login, wait_app
 
 KIND = "gui"
 
@@ -31,6 +31,7 @@ def test_youtube_tab(context):
             self.request.settimeout(10)
             if self.rfile.read(36) != b"RPV1" + key.encode("ascii"):
                 return
+            source = ""
             try:
                 while header := self.rfile.read(4):
                     size, = struct.unpack("<I", header)
@@ -45,9 +46,11 @@ def test_youtube_tab(context):
                         hidden.set()
                     elif hidden.is_set():
                         visible.set()
-                    meta = json.dumps(dict(url="https://www.youtube.com/", title="RPV1 test",
+                    if "url" in msg:
+                        source = msg["url"]
+                    meta = json.dumps(dict(url=source, title="RPV1 test",
                                            audio=False, muted=True, loading=False)).encode()
-                    picture = jpeg if len(seen) == 1 else b""
+                    picture = jpeg if "url" in msg else b""
                     self.wfile.write(struct.pack("<II", len(meta), len(picture)) + meta + picture)
             except (BrokenPipeError, ConnectionResetError):
                 pass
@@ -77,6 +80,20 @@ def test_youtube_tab(context):
                 assert closed.wait(5), "tab kept its connection after closing"
                 assert all(m["sound"] is False for m in seen)
                 assert all("url" not in m for m in seen[1:])
+                for command, expected in (("tgweb", "https://web.telegram.org/k/"),
+                                          ("steamweb", "https://store.steampowered.com/")):
+                    # The blank tab from Ctrl+T keeps this window alive.
+                    wait_app(vm, "browser")
+                    closed.clear()
+                    open_url(vm, command)
+                    color(vm, (220, 40, 40), 640, 260)
+                    last = [packet for packet in seen if "url" in packet][-1]
+                    assert last["url"] == expected, last
+                    if command == "tgweb":
+                        assert last["zoom"] == 80, last
+                    vm.key("ctrl", "w")
+                    assert closed.wait(5), "hosted tab kept its connection after closing"
+                assert all(m["sound"] is False for m in seen)
                 power_off(vm)
         finally:
             server.shutdown()
