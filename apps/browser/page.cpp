@@ -8,7 +8,7 @@ namespace ripple
 namespace
 {
 constexpr size_t maxDocument = 1536 * 1024;
-// A script-free view for pages whose layout depends on a canvas or JS.
+// A reading view for pages whose layout depends on a canvas or JS.
 // This styles the DOM from the network, including real text, URLs and ids.
 constexpr auto readingStyle = R"CSS(
 html {background:#f3f6ff;color:#172744;}
@@ -47,12 +47,12 @@ bool supported(const string& url)
     auto parsed = web::parseUrl(url);
     return parsed.valid && (parsed.scheme == "http" || parsed.scheme == "https") && !parsed.host.empty();
 }
+}
 bool sameOrigin(const string& a, const string& b)
 {
     http::Url x, y;
     return http::Url::parse(a, &x) && http::Url::parse(b, &y) && x.scheme == y.scheme && x.host == y.host &&
            x.effectivePort() == y.effectivePort();
-}
 }
 string Page::resolve(std::string_view ref) const
 {
@@ -102,6 +102,7 @@ void Page::load(const string& request)
     url = baseUrl = web::urlWithoutFragment(response.url);
     auto hash = request.find('#');
     if (hash != string::npos) url += request.substr(hash);
+    applyPolicy(response.header("content-security-policy"));
     status = response.status;
     secure = response.secure;
     string type = response.contentType();
@@ -142,7 +143,10 @@ void Page::decode(string body, const string& type)
                 string other = resolve(e->attrValue("href"));
                 if (!other.empty()) baseUrl = other;
             }
-            if (e->is(web::T_canvas)) canvas = true;
+            if (e->is(web::T_meta) && base::lower(e->attrValue("http-equiv")) == "content-security-policy")
+                applyPolicy(string(e->attrValue("content")));
+            for (const auto& a : e->attrs)
+                if (base::startsWith(*a.name, "on") && a.name->size() > 2) scripted = true;
             if (e->is(web::T_script)) {
                 scripted = true;
                 if (base::contains(e->attrValue("src"), "three.")) canvas = true;
@@ -150,13 +154,21 @@ void Page::decode(string body, const string& type)
         }
     if (title.empty()) title = web::parseUrl(url).host;
     if (title.empty()) title = base::pathName(url);
+    setTitle(std::move(title));
+    titleChanged = false;
+    loadAssets();
+    reader = canvas && scripted && styles.empty();
+    if (scripted && allowJS && !cancel.load()) loadScripts();
+}
+void Page::setTitle(string text)
+{
+    title = std::move(text);
+    titleChanged = true;
     if (title.size() > 160) {
         title.resize(160);
         while (!title.empty() && !base::utf8Valid(title))
             title.pop_back();
     }
-    loadAssets();
-    reader = canvas && scripted && styles.empty();
 }
 void Page::loadAssets()
 {
@@ -169,7 +181,7 @@ void Page::loadAssets()
     for (auto* n = doc.firstChild; n && !cancel.load(); n = n->nextInOrder()) {
         auto* e = n->asElement();
         if (!e) continue;
-        if (e->is(web::T_style) && styles.size() < 60) styles.push_back({baseUrl, e->textContent()});
+        if (e->is(web::T_style) && styles.size() < 60) styles.push_back({baseUrl, {}, e});
         if (time(nullptr) - start >= 10) continue;
         if (e->is(web::T_link) && e->attrValue("rel") == "stylesheet" && sheets < 6 && bytes < 1024 * 1024) {
             auto src = resolve(e->attrValue("href"));
@@ -179,7 +191,7 @@ void Page::loadAssets()
             if (fetch(src, res, 384 * 1024, 4200) && res.ok() && sameOrigin(url, res.url) &&
                 res.contentType() == "text/css") {
                 bytes += res.body.size();
-                styles.push_back({src, std::move(res.body)});
+                styles.push_back({src, std::move(res.body), e});
             }
         }
         if (!e->is(web::T_img) || images >= 10 || bytes > 3500000 || !e->hasAttr("src")) continue;
@@ -254,10 +266,20 @@ string Page::submit(Element* el)
 }
 void Page::layout(float w, float h, bool force)
 {
+    force = force || dirty;
     if (!error.empty() || w < 32 || h < 16 || (!force && width == w && height == h && tree)) return;
     width = w;
     height = h;
     tree.reset();
+    // Inline declarations cache values and calc handles from their original
+    // style engine. A new engine must parse the current attributes again.
+    for (auto* n = doc.firstChild; n; n = n->nextInOrder())
+        if (auto* e = n->asElement()) e->extra.reset();
+    if (dirty) {
+        hits.clear();
+        vectors.clear();
+        dirty = false;
+    }
     css = std::make_unique<web::StyleEngine>(&doc);
     web::MediaEnvironment env;
     env.width = w;
@@ -266,9 +288,23 @@ void Page::layout(float w, float h, bool force)
     css->setBaseUrl(baseUrl);
     if (reader)
         css->addSheet(web::parseStylesheet(readingStyle, css->parseContext(baseUrl)));
-    else
-        for (auto& sheet : styles)
-            css->addSheet(web::parseStylesheet(sheet.content, css->parseContext(sheet.url)));
+    else {
+        unsigned count = 0;
+        for (auto* n = doc.firstChild; n && count < 60; n = n->nextInOrder()) {
+            auto* e = n->asElement();
+            if (!e || e->hasAttr("disabled")) continue;
+            if (e->is(web::T_style)) {
+                css->addSheet(web::parseStylesheet(e->textContent(), css->parseContext(baseUrl)));
+                count++;
+            } else if (e->is(web::T_link)) {
+                for (const auto& sheet : styles)
+                    if (sheet.owner == e && sheet.url == resolve(e->attrValue("href"))) {
+                        css->addSheet(web::parseStylesheet(sheet.content, css->parseContext(sheet.url)));
+                        count++;
+                    }
+            }
+        }
+    }
     css->rebuild();
     css->resolveAll();
     tree = std::make_unique<web::LayoutTree>(css.get(), this);

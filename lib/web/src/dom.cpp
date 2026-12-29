@@ -105,7 +105,7 @@ sv Element::attrValue(sv attrName) const {
 }
 
 void Element::setAttr(sv attrName, sv value) {
-    Document* doc = document();
+    Document* doc = owner ? owner : document();
     auto update = [&] {
         if (attrName == "id" && doc) id = value.empty() ? nullptr : doc->atoms.get(value);
         if (attrName == "class" && doc) {
@@ -188,6 +188,7 @@ void Document::clear() {
 
 Element* Document::createElement(sv lowerName, Namespace ns) {
     Element* e = new Element;
+    e->owner = this;
     e->name = atoms.get(lowerName);
     e->ns = ns;
     e->tag = tagFromName(lowerName);

@@ -1,0 +1,756 @@
+// One closure per document. The only native object in the realm is the
+// private bridge argument. Handles are indices into this document, never
+// process addresses. No shell, filesystem or QuickJS standard modules.
+(function (native, allowHandlers, allowEval) {
+    'use strict';
+
+    const win = globalThis;
+    const Handle = Symbol('node');
+    const wrappers = new Map();
+    const listeners = new WeakMap();
+    const clock = () => native('now');
+    const Handler = Function;
+    const log = (parts, failed = false) => {
+        const strings = parts.map(part => {
+            if (part && typeof part === 'object') {
+                if (part instanceof Error) return String(part) + '\n' + (part.stack || '');
+                try { return JSON.stringify(part) ?? String(part); } catch {}
+            }
+            return String(part);
+        });
+        native('log', 0, strings.join(' ').slice(0, 420), +failed);
+    };
+    const report = error => log([error], true);
+    const run = (fn, target, args) => {
+        try { return fn.apply(target, args); } catch (error) { report(error); }
+    };
+
+    class Event {
+        constructor(type, options = {}) {
+            this.type = String(type);
+            this.bubbles = !!options.bubbles;
+            this.cancelable = !!options.cancelable;
+            this.timeStamp = clock();
+            this.target = this.currentTarget = null;
+            this.defaultPrevented = this.cancelBubble = false;
+            this.eventPhase = 0;
+            this.isTrusted = false;
+        }
+        preventDefault() { if (this.cancelable && !this._passive) this.defaultPrevented = true; }
+        stopPropagation() { this.cancelBubble = true; }
+        stopImmediatePropagation() { this.cancelBubble = this._stop = true; }
+        get returnValue() { return !this.defaultPrevented; }
+        set returnValue(value) { if (!value) this.preventDefault(); }
+        composedPath() { return [...(this._path || [])]; }
+        initEvent(type, bubbles, cancelable) {
+            this.type = String(type);
+            this.bubbles = !!bubbles;
+            this.cancelable = !!cancelable;
+        }
+    }
+    class CustomEvent extends Event {
+        constructor(type, options = {}) { super(type, options); this.detail = options.detail ?? null; }
+        initCustomEvent(type, bubbles, cancelable, detail) {
+            this.initEvent(type, bubbles, cancelable);
+            this.detail = detail;
+        }
+    }
+    class MouseEvent extends Event {
+        constructor(type, options = {}) {
+            super(type, options);
+            this.clientX = this.x = this.pageX = options.clientX || 0;
+            this.clientY = this.y = options.clientY || 0;
+            this.pageY = this.y + win.scrollY;
+            this.button = options.button || 0;
+            this.buttons = options.buttons || 0;
+            this.detail = options.detail || 0;
+            this.ctrlKey = !!options.ctrlKey;
+            this.altKey = !!options.altKey;
+            this.shiftKey = !!options.shiftKey;
+            this.metaKey = !!options.metaKey;
+        }
+        get offsetX() { return this.x - (this.target?.getBoundingClientRect?.().left || 0); }
+        get offsetY() { return this.y - (this.target?.getBoundingClientRect?.().top || 0); }
+    }
+    class KeyboardEvent extends Event {
+        constructor(type, options = {}) {
+            super(type, options);
+            this.key = options.key || '';
+            this.code = options.code || this.key;
+            this.keyCode = this.which = options.keyCode || 0;
+            this.shiftKey = !!options.shiftKey;
+            this.repeat = !!options.repeat;
+            this.metaKey = this.altKey = this.ctrlKey = false;
+        }
+    }
+    class EventTarget {
+        addEventListener(type, callback, options = {}) {
+            if (callback == null) return;
+            const target = this || win;
+            if (!listeners.has(target)) listeners.set(target, new Map());
+            const events = listeners.get(target);
+            type = String(type);
+            if (!events.has(type)) events.set(type, []);
+            const list = events.get(type);
+            const capture = options === true || !!options?.capture;
+            if (list.some(item => item.callback === callback && item.capture === capture)) return;
+            list.push({ callback, capture, once: !!options?.once, passive: !!options?.passive });
+        }
+        removeEventListener(type, callback, options = {}) {
+            const list = listeners.get(this || win)?.get(String(type));
+            if (!list) return;
+            const capture = options === true || !!options?.capture;
+            const index = list.findIndex(item => item.callback === callback && item.capture === capture);
+            if (index >= 0) list.splice(index, 1);
+        }
+        dispatchEvent(event) {
+            const path = [this || win];
+            let parent = path[0];
+            while (parent instanceof Node && parent !== document && (parent = parent.parentNode)) path.push(parent);
+            if (path[path.length - 1] === document) path.push(win);
+            event.target = path[0];
+            event._path = path;
+            const invoke = (current, capture) => {
+                event.currentTarget = current;
+                event.eventPhase = current === path[0] ? 2 : capture ? 1 : 3;
+                const list = listeners.get(current)?.get(event.type);
+                if (list) {
+                    for (const entry of [...list]) {
+                        if (event._stop || capture !== entry.capture || !list.includes(entry)) continue;
+                        if (entry.once) list.splice(list.indexOf(entry), 1);
+                        event._passive = entry.passive;
+                        if (typeof entry.callback === 'function') run(entry.callback, current, [event]);
+                        else if (entry.callback?.handleEvent) run(entry.callback.handleEvent, entry.callback, [event]);
+                        event._passive = false;
+                    }
+                }
+                if (capture || event._stop) return;
+                const key = 'on' + event.type;
+                let handler = current[key];
+                if (handler === undefined && allowHandlers && current instanceof Element) {
+                    const code = current.getAttribute(key);
+                    if (code) {
+                        try { handler = Handler('event', code); } catch (error) { report(error); }
+                    }
+                }
+                if (typeof handler === 'function' && run(handler, current, [event]) === false)
+                    event.preventDefault();
+            };
+            for (let i = path.length - 1; i > 0 && !event.cancelBubble; --i) invoke(path[i], true);
+            if (!event.cancelBubble) {
+                invoke(path[0], true);
+                if (!event._stop) invoke(path[0], false);
+            }
+            if (event.bubbles)
+                for (let i = 1; i < path.length && !event.cancelBubble; ++i) invoke(path[i], false);
+            event.currentTarget = null;
+            event.eventPhase = 0;
+            return !event.defaultPrevented;
+        }
+    }
+
+    function wrap(id) {
+        if (!id) return null;
+        if (!wrappers.has(id)) {
+            const type = native('type', id);
+            let ctor = type === 9 ? Document : type === 1 ? Element : type === 3 ? Text : Node;
+            if (type === 1 && native('tag', id) === 'canvas') ctor = HTMLCanvasElement;
+            wrappers.set(id, new ctor(id));
+        }
+        return wrappers.get(id);
+    }
+    const idOf = node => node?.[Handle] || 0;
+    const collection = ids => {
+        const list = ids.map(wrap);
+        Object.defineProperty(list, 'item', { value: index => list[index] || null });
+        Object.defineProperty(list, 'namedItem', { value: key => list.find(n => n.id === key || n.name === key) || null });
+        return list;
+    };
+    const asNode = item => item instanceof Node ? item : document.createTextNode(String(item));
+    const escapeCSS = s => String(s).replace(/[^a-zA-Z0-9_-]/g, ch => '\\' + ch);
+    class Node extends EventTarget {
+        constructor(id) { super(); Object.defineProperty(this, Handle, { value: id }); }
+        get nodeType() { return native('type', idOf(this)); }
+        get nodeName() { return this.tagName || ({ 9: '#document', 3: '#text', 8: '#comment' })[this.nodeType] || ''; }
+        get ownerDocument() { return this === document ? null : document; }
+        get parentNode() { return wrap(native('parent', idOf(this))); }
+        get parentElement() { const p = this.parentNode; return p instanceof Element ? p : null; }
+        get firstChild() { return wrap(native('first', idOf(this))); }
+        get lastChild() { return wrap(native('last', idOf(this))); }
+        get previousSibling() { return wrap(native('prev', idOf(this))); }
+        get nextSibling() { return wrap(native('next', idOf(this))); }
+        get previousElementSibling() {
+            let n = this.previousSibling;
+            while (n && !(n instanceof Element)) n = n.previousSibling;
+            return n;
+        }
+        get nextElementSibling() {
+            let n = this.nextSibling;
+            while (n && !(n instanceof Element)) n = n.nextSibling;
+            return n;
+        }
+        get childNodes() { return collection(native('childNodes', idOf(this))); }
+        get children() { return collection(native('children', idOf(this))); }
+        get firstElementChild() { return this.children[0] || null; }
+        get lastElementChild() { return this.children.at(-1) || null; }
+        get childElementCount() { return this.children.length; }
+        get textContent() { return native('text', idOf(this)); }
+        set textContent(value) { native('setText', idOf(this), String(value ?? '')); }
+        get nodeValue() { return this.nodeType === 3 ? this.textContent : null; }
+        set nodeValue(v) { if (this.nodeType === 3) this.textContent = v; }
+        get isConnected() { return document.contains(this); }
+        contains(node) { return native('contains', idOf(this), idOf(node)); }
+        hasChildNodes() { return !!this.firstChild; }
+        remove() { native('remove', idOf(this)); }
+        removeChild(child) {
+            if (child?.parentNode !== this) throw new TypeError('not a child');
+            child.remove();
+            return child;
+        }
+        insertBefore(child, ref) {
+            if (!(child instanceof Node)) throw new TypeError('expected a Node');
+            if (child._fragment) {
+                for (const item of child.childNodes) this.insertBefore(item, ref);
+            } else native('insert', idOf(this), idOf(child), idOf(ref));
+            return child;
+        }
+        appendChild(child) { return this.insertBefore(child, null); }
+        append(...items) { items.forEach(item => this.appendChild(asNode(item))); }
+        prepend(...items) {
+            const ref = this.firstChild;
+            items.forEach(item => this.insertBefore(asNode(item), ref));
+        }
+        before(...items) { items.forEach(item => this.parentNode?.insertBefore(asNode(item), this)); }
+        after(...items) {
+            const ref = this.nextSibling;
+            items.forEach(item => this.parentNode?.insertBefore(asNode(item), ref));
+        }
+        replaceWith(...items) { this.before(...items); this.remove(); }
+        replaceChildren(...items) { this.textContent = ''; this.append(...items); }
+        replaceChild(child, old) { this.insertBefore(child, old); return this.removeChild(old); }
+        cloneNode(deep = false) {
+            if (this instanceof Text) return document.createTextNode(this.data);
+            const copy = document.createElement(this.localName);
+            for (const key of this.getAttributeNames()) copy.setAttribute(key, this.getAttribute(key));
+            if (deep) for (const child of this.childNodes)
+                if (child instanceof Text || child instanceof Element) copy.appendChild(child.cloneNode(true));
+            return copy;
+        }
+        querySelector(s) { return wrap(native('one', idOf(this), String(s))); }
+        querySelectorAll(s) { return collection(native('all', idOf(this), String(s))); }
+        getElementsByTagName(tag) { return this.querySelectorAll(tag); }
+        getElementsByClassName(text) {
+            return this.querySelectorAll('.' + String(text).trim().split(/\s+/).map(escapeCSS).join('.'));
+        }
+    }
+    Object.assign(Node, { ELEMENT_NODE: 1, TEXT_NODE: 3, DOCUMENT_NODE: 9 });
+    class Text extends Node {
+        get data() { return this.textContent; }
+        set data(v) { this.textContent = v; }
+        get length() { return this.data.length; }
+        appendData(v) { this.data += String(v); }
+    }
+
+    const kebab = key => String(key).replace(/[A-Z]/g, ch => '-' + ch.toLowerCase());
+    const camel = key => key.replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+    const styles = new WeakMap(), datasets = new WeakMap(), tokens = new WeakMap();
+    function declarations(el) {
+        const result = new Map();
+        for (const part of (el.getAttribute('style') || '').split(/;(?![^()]*\))/)) {
+            const i = part.indexOf(':');
+            if (i > 0) result.set(part.slice(0, i).trim(), part.slice(i + 1).trim());
+        }
+        return result;
+    }
+    function styleFor(el) {
+        const api = {
+            get cssText() { return el.getAttribute('style') || ''; },
+            set cssText(v) { el.setAttribute('style', v); },
+            get length() { return declarations(el).size; },
+            item(i) { return [...declarations(el).keys()][i] || ''; },
+            getPropertyValue(key) { return declarations(el).get(key) || ''; },
+            setProperty(key, value, priority = '') {
+                const props = declarations(el);
+                if (value === '' || value == null) props.delete(key);
+                else props.set(key, String(value) + (priority === 'important' ? ' !important' : ''));
+                this.cssText = [...props].map(([k, v]) => k + ': ' + v + ';').join(' ');
+            },
+            removeProperty(key) {
+                const old = this.getPropertyValue(key);
+                this.setProperty(key, '');
+                return old;
+            }
+        };
+        return new Proxy(api, {
+            get: (o, key) => key in o ? o[key] : o.getPropertyValue(kebab(key)),
+            set(o, key, value) {
+                if (key === 'cssText') o.cssText = value;
+                else o.setProperty(kebab(key), value);
+                return true;
+            }
+        });
+    }
+    class DOMTokenList {
+        constructor(element) { this.element = element; }
+        get value() { return this.element.className; }
+        set value(v) { this.element.className = v; }
+        get tokens() { return this.value.trim().split(/\s+/).filter(Boolean); }
+        get length() { return this.tokens.length; }
+        item(index) { return this.tokens[index] || null; }
+        contains(name) { return this.tokens.includes(String(name)); }
+        add(...names) { this.value = [...new Set([...this.tokens, ...names])].join(' '); }
+        remove(...names) { this.value = this.tokens.filter(n => !names.includes(n)).join(' '); }
+        toggle(name, force = !this.contains(name)) {
+            if (force) this.add(name); else this.remove(name);
+            return !!force;
+        }
+        replace(from, to) {
+            if (!this.contains(from)) return false;
+            this.value = this.tokens.map(n => n === from ? to : n).join(' ');
+            return true;
+        }
+        [Symbol.iterator]() { return this.tokens[Symbol.iterator](); }
+        forEach(callback, that) { this.tokens.forEach(callback, that); }
+        toString() { return this.value; }
+    }
+    class Element extends Node {
+        get localName() { return native('tag', idOf(this)); }
+        get tagName() { return this.localName.toUpperCase(); }
+        get innerText() { return this.textContent; }
+        set innerText(value) { this.textContent = value; }
+        get innerHTML() { return native('html', idOf(this)); }
+        set innerHTML(value) { native('markup', idOf(this), String(value ?? ''), 0, 1); }
+        get outerHTML() { return native('outer', idOf(this)); }
+        set outerHTML(value) { this.insertAdjacentHTML('beforebegin', value); this.remove(); }
+        insertAdjacentHTML(position, value) {
+            let parent = this, ref = null;
+            switch (position.toLowerCase()) {
+            case 'beforebegin': parent = this.parentNode; ref = this; break;
+            case 'afterbegin': ref = this.firstChild; break;
+            case 'beforeend': break;
+            case 'afterend': parent = this.parentNode; ref = this.nextSibling; break;
+            default: throw new SyntaxError('invalid position');
+            }
+            if (parent) native('markup', idOf(parent), String(value), idOf(ref), 0);
+        }
+        getAttribute(key) { return native('attr', idOf(this), String(key).toLowerCase()); }
+        setAttribute(key, value) { native('set', idOf(this), String(key).toLowerCase(), String(value)); }
+        hasAttribute(key) { return this.getAttribute(key) !== null; }
+        removeAttribute(key) { native('unset', idOf(this), String(key).toLowerCase()); }
+        getAttributeNames() { return native('attrs', idOf(this)); }
+        get attributes() { return this.getAttributeNames().map(name => ({ name, value: this.getAttribute(name) })); }
+        toggleAttribute(key, force = !this.hasAttribute(key)) {
+            if (force) { if (!this.hasAttribute(key)) this.setAttribute(key, ''); }
+            else this.removeAttribute(key);
+            return !!force;
+        }
+        setAttributeNS(ns, key, value) { this.setAttribute(key, value); }
+        getAttributeNS(ns, key) { return this.getAttribute(key); }
+        matches(selector) { return native('matches', idOf(this), String(selector)); }
+        closest(selector) {
+            for (let e = this; e; e = e.parentElement) if (e.matches(selector)) return e;
+            return null;
+        }
+        get style() {
+            if (!styles.has(this)) styles.set(this, styleFor(this));
+            return styles.get(this);
+        }
+        set style(value) { this.style.cssText = value; }
+        get classList() {
+            if (!tokens.has(this)) tokens.set(this, new DOMTokenList(this));
+            return tokens.get(this);
+        }
+        get dataset() {
+            if (!datasets.has(this)) datasets.set(this, new Proxy(Object.create(null), {
+                get: (_, k) => this.getAttribute('data-' + kebab(k)) ?? undefined,
+                set: (_, k, v) => { this.setAttribute('data-' + kebab(k), v); return true; },
+                deleteProperty: (_, k) => { this.removeAttribute('data-' + kebab(k)); return true; },
+                has: (_, k) => this.hasAttribute('data-' + kebab(k)),
+                ownKeys: () => this.getAttributeNames().filter(k => k.startsWith('data-')).map(k => camel(k.slice(5))),
+                getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true })
+            }));
+            return datasets.get(this);
+        }
+        get value() { return native('value', idOf(this)); }
+        set value(value) { native('setValue', idOf(this), String(value)); }
+        get form() { return this.closest('form'); }
+        get elements() { return this.querySelectorAll('input,button,select,textarea'); }
+        getBoundingClientRect() {
+            const [x, y, width, height] = native('rect', idOf(this));
+            return { x, y, left: x, top: y, right: x + width, bottom: y + height, width, height };
+        }
+        get clientWidth() { return this === document.documentElement ? win.innerWidth : this.offsetWidth; }
+        get clientHeight() { return this === document.documentElement ? win.innerHeight : this.offsetHeight; }
+        get offsetWidth() { return Math.round(this.getBoundingClientRect().width); }
+        get offsetHeight() { return Math.round(this.getBoundingClientRect().height); }
+        get offsetLeft() { return Math.round(this.getBoundingClientRect().left); }
+        get offsetTop() { return Math.round(this.getBoundingClientRect().top + win.scrollY); }
+        get scrollHeight() {
+            return this === document.documentElement || this === document.body ? native('extent') : this.offsetHeight;
+        }
+        get scrollTop() { return this === document.documentElement || this === document.body ? win.scrollY : 0; }
+        set scrollTop(v) { win.scrollTo(0, v); }
+        scrollIntoView() { win.scrollTo(0, this.offsetTop); }
+        focus() {
+            native('focus', idOf(this), 1);
+            this.dispatchEvent(new Event('focus'));
+        }
+        blur() {
+            if (document.activeElement === this) native('focus', idOf(this), 0);
+            this.dispatchEvent(new Event('blur'));
+        }
+        click() {
+            if (this.disabled) return;
+            const ok = this.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+            if (ok && this.localName === 'a' && this.href) location.assign(this.href);
+        }
+    }
+    for (const key of ['id', 'className', 'name', 'type', 'title', 'role', 'placeholder', 'alt', 'target',
+                        'lang', 'rel', 'method', 'action', 'htmlFor', 'tabIndex', 'text', 'src', 'href']) {
+        const attr = ({ className: 'class', htmlFor: 'for' })[key] || key;
+        Object.defineProperty(Element.prototype, key, {
+            get() {
+                if (key === 'text') return this.textContent;
+                const v = this.getAttribute(attr) || '';
+                if ((key === 'href' || key === 'src') && v) return native('resolve', 0, v, document.baseURI) || v;
+                return v;
+            },
+            set(v) { if (key === 'text') this.textContent = v; else this.setAttribute(attr, v); }
+        });
+    }
+    for (const key of ['hidden', 'disabled', 'checked', 'selected', 'required', 'readOnly', 'multiple', 'autofocus']) {
+        Object.defineProperty(Element.prototype, key, {
+            get() { return this.hasAttribute(key); },
+            set(value) { this.toggleAttribute(key, !!value); }
+        });
+    }
+    class HTMLCanvasElement extends Element {
+        get width() { return Number(this.getAttribute('width') ?? 300); }
+        set width(value) { this.setAttribute('width', Math.max(0, value | 0)); }
+        get height() { return Number(this.getAttribute('height') ?? 150); }
+        set height(value) { this.setAttribute('height', Math.max(0, value | 0)); }
+        getContext() { return null; }
+    }
+    let readyState = 'loading', currentScript = null;
+    class Document extends Node {
+        get documentElement() { return wrap(native('root')); }
+        get body() { return wrap(native('body')); }
+        get head() { return wrap(native('head')); }
+        get title() { return this.querySelector('title')?.textContent || ''; }
+        set title(v) {
+            let el = this.querySelector('title');
+            if (!el && this.head) {
+                el = this.createElement('title');
+                this.head.appendChild(el);
+            }
+            if (el) el.textContent = v;
+            native('setTitle', 0, String(v));
+        }
+        get activeElement() { return wrap(native('active')); }
+        get defaultView() { return win; }
+        get URL() { return location.href; }
+        get baseURI() { return native('base'); }
+        get location() { return location; }
+        set location(v) { location.assign(v); }
+        get readyState() { return readyState; }
+        get currentScript() { return currentScript; }
+        get scripts() { return this.querySelectorAll('script'); }
+        get forms() { return this.querySelectorAll('form'); }
+        get links() { return this.querySelectorAll('a[href]'); }
+        get images() { return this.querySelectorAll('img'); }
+        get designMode() { return 'off'; }
+        get characterSet() { return 'UTF-8'; }
+        get contentType() { return 'text/html'; }
+        get visibilityState() { return 'visible'; }
+        get hidden() { return false; }
+        getElementById(key) { return wrap(native('byId', 0, String(key))); }
+        getElementsByName(name) { return this.querySelectorAll('[name="' + escapeCSS(name) + '"]'); }
+        createElement(tag) { return wrap(native('create', 0, String(tag), 0)); }
+        createElementNS(ns, tag) { return wrap(native('create', 0, String(tag), +(ns === 'http://www.w3.org/2000/svg'))); }
+        createTextNode(data) { return wrap(native('createText', 0, String(data))); }
+        createDocumentFragment() {
+            const fragment = this.createElement('ripple-fragment');
+            fragment._fragment = true;
+            return fragment;
+        }
+        createEvent(type) { return type === 'CustomEvent' ? new CustomEvent('') : new Event(''); }
+        write(...args) {
+            const before = currentScript?.nextSibling;
+            if (currentScript && this.body?.contains(currentScript))
+                native('markup', idOf(currentScript.parentNode), args.join(''), idOf(before), 0);
+            else this.body?.insertAdjacentHTML('beforeend', args.join(''));
+        }
+        writeln(...args) { this.write(...args, '\n'); }
+    }
+    const document = wrap(1);
+
+    class URLSearchParams {
+        constructor(init = '') {
+            this._list = [];
+            if (typeof init === 'string') {
+                const decode = text => decodeURIComponent(text.replace(/\+/g, ' '));
+                for (const pair of init.replace(/^\?/, '').split('&')) {
+                    if (!pair) continue;
+                    const [name, ...rest] = pair.split('=');
+                    this.append(decode(name), decode(rest.join('=')));
+                }
+            } else for (const [k, v] of init[Symbol.iterator] ? init : Object.entries(init)) this.append(k, v);
+        }
+        append(key, value) { this._list.push([String(key), String(value)]); }
+        get(key) { return this._list.find(p => p[0] === String(key))?.[1] ?? null; }
+        getAll(key) { return this._list.filter(p => p[0] === String(key)).map(p => p[1]); }
+        has(key) { return this.get(key) !== null; }
+        delete(key) { this._list = this._list.filter(p => p[0] !== String(key)); }
+        set(key, value) { this.delete(key); this.append(key, value); }
+        toString() {
+            const enc = v => encodeURIComponent(v).replace(/%20/g, '+');
+            return this._list.map(p => p.map(enc).join('=')).join('&');
+        }
+        entries() { return this._list[Symbol.iterator](); }
+        keys() { return this._list.map(p => p[0])[Symbol.iterator](); }
+        values() { return this._list.map(p => p[1])[Symbol.iterator](); }
+        [Symbol.iterator]() { return this.entries(); }
+        forEach(fn, that) { for (const [k, v] of this._list) fn.call(that, v, k, this); }
+    }
+    class URL {
+        constructor(input, base) {
+            let href = String(input);
+            if (base !== undefined) href = native('resolve', 0, href, String(base));
+            const match = /^([a-z][\w+.-]*:)\/\/([^/?#]*)([^?#]*)(\?[^#]*)?(#.*)?$/i.exec(href);
+            if (!match) throw new TypeError('Invalid URL');
+            this.protocol = match[1];
+            this.host = match[2];
+            this.hostname = this.host.replace(/:\d+$/, '');
+            this.port = this.host.slice(this.hostname.length + 1);
+            this.pathname = match[3] || '/';
+            this.searchParams = new URLSearchParams(match[4]);
+            this.hash = match[5] || '';
+        }
+        get origin() { return this.protocol === 'file:' ? 'null' : this.protocol + '//' + this.host; }
+        get search() { const value = String(this.searchParams); return value ? '?' + value : ''; }
+        set search(value) { this.searchParams = new URLSearchParams(value); }
+        get href() { return this.protocol + '//' + this.host + this.pathname + this.search + this.hash; }
+        set href(value) { Object.assign(this, new URL(value)); }
+        toString() { return this.href; }
+        toJSON() { return this.href; }
+    }
+    const location = {
+        get href() { const url = native('url'); return url.startsWith('/') ? 'file://' + url : url; },
+        set href(v) { this.assign(v); },
+        get hash() { return this.href.includes('#') ? '#' + this.href.split('#').slice(1).join('#') : ''; },
+        set hash(v) { this.assign('#' + String(v).replace(/^#/, '')); },
+        assign(url) { native('go', 0, String(url)); },
+        replace(url) { this.assign(url); },
+        toString() { return this.href; }
+    };
+    for (const key of ['origin', 'host', 'hostname', 'port', 'pathname', 'protocol', 'search'])
+        Object.defineProperty(location, key, { get() { return new URL(this.href)[key]; } });
+
+    const timers = new Map(), requests = new Map();
+    let sequence = 0;
+    function arm() {
+        let next = Infinity;
+        for (const item of timers.values()) next = Math.min(item.when, next);
+        native('wake', 0, next === Infinity ? -1 : Math.max(0, next - clock()));
+    }
+    function schedule(fn, delay, repeat, frame, args) {
+        if (timers.size >= 128) throw new RangeError('too many timers');
+        if (typeof fn !== 'function') {
+            if (!allowEval) throw new TypeError('string timers blocked by content policy');
+            fn = Handler(String(fn));
+        }
+        delay = Math.max(repeat ? 16 : 0, Math.min(2147483647, Number(delay) || 0));
+        const id = ++sequence;
+        timers.set(id, { fn, args, when: clock() + delay, repeat, delay, frame });
+        arm();
+        return id;
+    }
+    function tick() {
+        const now = clock();
+        let budget = 24;
+        for (const [id, timer] of [...timers]) {
+            if (!timers.has(id) || timer.when > now) continue;
+            if (timer.repeat) timer.when = now + timer.delay;
+            else timers.delete(id);
+            run(timer.fn, win, timer.frame ? [now] : timer.args);
+            if (--budget === 0) break;
+        }
+        arm();
+    }
+    const cancelTimer = id => { timers.delete(Number(id)); arm(); };
+
+    class Response {
+        constructor(body = '', init = {}) {
+            this._body = String(body);
+            this.status = init.status ?? 200;
+            this.ok = this.status >= 200 && this.status < 300;
+            this.url = init.url || '';
+            this.bodyUsed = false;
+        }
+        async text() {
+            if (this.bodyUsed) throw new TypeError('body already read');
+            this.bodyUsed = true;
+            return this._body;
+        }
+        async json() { return JSON.parse(await this.text()); }
+        clone() {
+            if (this.bodyUsed) throw new TypeError('body already read');
+            return new Response(this._body, this);
+        }
+    }
+    function fetch(input, init = {}) {
+        return new Promise((resolve, reject) => {
+            const target = String(input?.url ?? input);
+            const id = ++sequence;
+            if (String(init.method ?? input?.method ?? 'GET').toUpperCase() !== 'GET' ||
+                init.body != null || init.signal?.aborted || !native('fetch', 0, target, id))
+                return reject(new TypeError('only same-origin HTTP(S) GET is available'));
+            requests.set(id, { resolve, reject, url: native('resolve', 0, target, document.baseURI) });
+        });
+    }
+    class XMLHttpRequest extends EventTarget {
+        constructor() {
+            super();
+            this.readyState = this.status = 0;
+            this.response = null;
+            this.responseText = this.responseType = '';
+            this._rev = 0;
+        }
+        _state(state) { this.readyState = state; this.dispatchEvent(new Event('readystatechange')); }
+        open(method, url, async = true) {
+            if (!async || String(method).toUpperCase() !== 'GET') throw new TypeError('async GET only');
+            this._url = String(url);
+            ++this._rev;
+            this._state(1);
+        }
+        send(body = null) {
+            const rev = ++this._rev;
+            fetch(this._url, { body }).then(async response => {
+                if (rev !== this._rev) return;
+                this.status = response.status;
+                this.responseURL = response.url;
+                this._state(2);
+                this.responseText = await response.text();
+                if (rev !== this._rev) return;
+                this._state(3);
+                this.response = this.responseText;
+                if (this.responseType === 'json') {
+                    try { this.response = JSON.parse(this.responseText); } catch { this.response = null; }
+                }
+                this._state(4);
+                this.dispatchEvent(new Event('load'));
+                this.dispatchEvent(new Event('loadend'));
+            }, () => {
+                if (rev !== this._rev) return;
+                this.status = 0;
+                this._state(4);
+                this.dispatchEvent(new Event('error'));
+                this.dispatchEvent(new Event('loadend'));
+            });
+        }
+        abort() {
+            ++this._rev;
+            this.status = this.readyState = 0;
+            this.dispatchEvent(new Event('abort'));
+        }
+    }
+    Object.assign(XMLHttpRequest, { UNSENT: 0, OPENED: 1, HEADERS_RECEIVED: 2, LOADING: 3, DONE: 4 });
+
+    const console = {};
+    for (const level of ['log', 'debug', 'info', 'warn', 'error', 'dir', 'table'])
+        console[level] = (...values) => log(values, level === 'error');
+    console.assert = (value, ...args) => { if (!value) log(['Assertion failed', ...args], true); };
+    Object.assign(win, {
+        window: win, self: win, top: win, parent: win, document, console,
+        Event, CustomEvent, MouseEvent, KeyboardEvent, EventTarget, Node, Element, Text, Document,
+        HTMLElement: Element, HTMLCanvasElement, DOMTokenList, URL, URLSearchParams, Response, fetch, XMLHttpRequest,
+        performance: { now: clock, timeOrigin: Date.now() - clock() }, devicePixelRatio: 1,
+        navigator: {
+            userAgent: 'Mozilla/5.0 (MiniOS; x86) Ripple/1.1', platform: 'MiniOS',
+            language: 'uk-UA', languages: ['uk-UA', 'uk', 'en'], cookieEnabled: false, maxTouchPoints: 0
+        },
+        CSS: { escape: escapeCSS },
+        alert: value => native('alert', 0, String(value)),
+        setTimeout: (fn, delay, ...args) => schedule(fn, delay, false, false, args),
+        setInterval: (fn, delay, ...args) => schedule(fn, delay, true, false, args),
+        requestAnimationFrame: fn => schedule(fn, 32, false, true, []),
+        cancelAnimationFrame: cancelTimer, clearTimeout: cancelTimer, clearInterval: cancelTimer,
+        queueMicrotask: fn => Promise.resolve().then(fn).catch(report),
+        scrollTo: (x, y) => native('scroll', 0, Number(x?.top ?? y ?? 0)),
+        scrollBy: (x, y) => win.scrollTo(0, win.scrollY + Number(x?.top ?? y ?? 0))
+    });
+    win.scroll = win.scrollTo;
+    for (const key of ['addEventListener', 'removeEventListener', 'dispatchEvent'])
+        win[key] = EventTarget.prototype[key].bind(win);
+    Object.defineProperties(win, {
+        location: { get: () => location, set: value => location.assign(value) },
+        innerWidth: { get: () => native('width') },
+        innerHeight: { get: () => native('height') },
+        scrollX: { get: () => 0 },
+        scrollY: { get: () => native('top') },
+        pageXOffset: { get: () => 0 },
+        pageYOffset: { get: () => win.scrollY }
+    });
+    win.screen = { get width() { return win.innerWidth; }, get height() { return win.innerHeight; } };
+    win.Image = function Image(width, height) {
+        const el = document.createElement('img');
+        if (width) el.setAttribute('width', width);
+        if (height) el.setAttribute('height', height);
+        return el;
+    };
+    if (!allowEval) {
+        const blocked = function () { throw new TypeError('dynamic evaluation blocked by content policy'); };
+        for (const fn of [Handler, async function () {}, function* () {}, async function* () {}])
+            Object.defineProperty(Object.getPrototypeOf(fn), 'constructor', { value: blocked, configurable: false });
+        win.eval = win.Function = blocked;
+    }
+
+    return function dispatch(type, id, data, x, y) {
+        if (type === 'current') { currentScript = wrap(id); return false; }
+        if (type === 'ready') {
+            currentScript = null;
+            readyState = 'interactive';
+            document.dispatchEvent(new Event('readystatechange'));
+            document.dispatchEvent(new Event('DOMContentLoaded', { bubbles: true }));
+            readyState = 'complete';
+            document.dispatchEvent(new Event('readystatechange'));
+            document.body?.dispatchEvent(new Event('load'));
+            win.dispatchEvent(new Event('load'));
+            return false;
+        }
+        if (type === 'reply') {
+            const p = requests.get(x);
+            if (p) {
+                requests.delete(x);
+                if (y) p.resolve(new Response(data, { status: y, url: p.url }));
+                else p.reject(new TypeError('network request failed'));
+            }
+            return false;
+        }
+        if (type === 'tick') { tick(); return false; }
+        if (type === 'resize' || type === 'hashchange') return !win.dispatchEvent(new Event(type));
+        if (type === 'scroll') {
+            document.dispatchEvent(new Event(type, { bubbles: true }));
+            return false;
+        }
+        const target = wrap(id) || document.body || document;
+        const init = { bubbles: true, cancelable: true };
+        let event;
+        if (type === 'keydown' || type === 'keyup') {
+            const keyCode = data.length === 1 ? data.toUpperCase().charCodeAt(0) : ({
+                Enter: 13, Escape: 27, Tab: 9, Backspace: 8, ArrowLeft: 37, ArrowUp: 38,
+                ArrowRight: 39, ArrowDown: 40, Home: 36, End: 35, Delete: 46
+            })[data] || 0;
+            const code = /^[a-z]$/i.test(data) ? 'Key' + data.toUpperCase() :
+                /^\d$/.test(data) ? 'Digit' + data : data === ' ' ? 'Space' : data;
+            event = new KeyboardEvent(type, { ...init, key: data, code, keyCode, shiftKey: x, repeat: y });
+        } else if (/^(?:mouse|pointer|click|dblclick)/.test(type)) {
+            const flags = Number(data);
+            event = new MouseEvent(type, {
+                ...init, clientX: x, clientY: y, buttons: flags & 1, detail: type === 'dblclick' ? 2 : 1,
+                ctrlKey: flags & 2, shiftKey: flags & 4, altKey: flags & 8
+            });
+        } else event = new Event(type, init);
+        return !target.dispatchEvent(event);
+    };
+})

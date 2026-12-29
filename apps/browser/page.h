@@ -22,19 +22,50 @@ using web::Box;
 using web::Element;
 constexpr auto home = "https://werte.dev/";
 
+bool sameOrigin(const string& a, const string& b);
 struct Hit {
     Rect box;
     string url;
     Element* input = nullptr;
+    Element* target = nullptr;
+};
+struct Script;
+struct ScriptSource {
+    Element* element;
+    string name, code;
+    bool module;
+};
+struct ScriptRequest {
+    string url;
+    int id = 0;
 };
 struct Sheet {
     string url, content;
+    Element* owner;
 };
 struct Page : web::LayoutHost {
     string url, baseUrl, title, error, source;
     bool secure = false, reader = false, scripted = false;
     int status = 0;
     web::Document doc;
+    // A page owns its runtime. Detached nodes outlive layout boxes and all
+    // script handles, but are released before the document's atom table.
+    std::shared_ptr<Script> script;
+    bool allowJS = true, allowInline = true, allowHandlers = true, allowExternal = true, allowConnect = true;
+    bool allowEval = true, paused = false, dirty = false, repaint = false, titleChanged = false;
+    bool readyPending = false;
+    int executed = 0, failures = 0, inFlight = 0;
+    uint64_t wake = 0;
+    float viewTop = 0, scrollRequest = -1;
+    string navigation, alert;
+    vector<string> console;
+    vector<ScriptRequest> requests;
+    Element* focused = nullptr;
+    bool dispatch(const string& kind, Element* target = nullptr, const string& data = {}, int x = 0, int y = 0);
+    void message(string text, bool failure = false);
+    int requestData(const string& ref, string& body);
+    bool queueRequest(const string& ref, int id);
+    void setTitle(string text);
     vector<Sheet> styles;
     std::map<string, web::ImageResource> resources;
     std::map<Element*, string> values;
@@ -63,6 +94,10 @@ struct Page : web::LayoutHost {
     string submit(Element* el);
 
 private:
+    void addHit(Rect box, web::Node* node);
+    void applyPolicy(const string& content);
+    void loadScripts();
+    void startScripts(const vector<ScriptSource>& sources);
     void drawBox(mk::Painter&, Box*, float, float, float);
     void paintSurface(mk::Painter&, Box*, Rect);
     void fragment(mk::Painter&, const web::Fragment&, Rect);

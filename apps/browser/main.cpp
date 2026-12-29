@@ -71,6 +71,8 @@ class Browser final : public View
     vector<std::shared_ptr<Tab>> tabs;
     int active = 0, match = 0;
     bool dragging = false;
+    std::weak_ptr<Page> pressedPage;
+    Hit pressed;
     float grab = 0;
     string hover;
     vector<string> favorites;
@@ -81,6 +83,133 @@ class Browser final : public View
     };
     std::shared_ptr<Transfer> transfer;
     int timer = 0, notifications = 0, notifyFd = -1;
+    int scriptTimer = 0;
+    bool javascript = true;
+    uint64_t lastAlert = 0;
+    void scriptConsole()
+    {
+        if (!page() || tab().pending) return;
+        auto& doc = *page();
+        string body = "Виконано скриптів  " + std::to_string(doc.executed) +
+                      "     Помилок  " + std::to_string(doc.failures);
+        if (!doc.allowJS) body += "\nJavaScript вимкнено для цієї сторінки.";
+        if (doc.paused) body += "\nВиконання зупинено.";
+        string full = body + "\n";
+        for (size_t i = 0; i < doc.console.size(); i++) {
+            const auto& line = doc.console[i];
+            full += "\n" + line;
+            if (i + 6 >= doc.console.size()) body += "\n" + line;
+        }
+        showAlert(host, {.title = "Консоль JavaScript", .message = body, .buttons = {"Закрити", "Скопіювати все"}},
+                  [full](int i, bool) {
+                      if (i == 1) clipboard::setText(full);
+                  });
+    }
+    void toggleJS()
+    {
+        javascript = !javascript;
+        base::Prefs("browser").set("javascript", javascript);
+        for (auto& t : tabs) {
+            if (t->pending) t->stop();
+            if (!javascript && t->page && t->page->script) {
+                t->page->allowJS = false;
+                t->page->paused = true;
+                t->page->requests.clear();
+            }
+        }
+        if (page()) reload();
+        else update();
+    }
+    void service()
+    {
+        if (tabs.empty() || tab().pending || !page()) return;
+        auto doc = tab().page;
+        if (!doc->script) return;
+        if (doc->wake && base::nowMs() >= doc->wake && !doc->paused) {
+            doc->wake = 0;
+            doc->dispatch("tick");
+        }
+        if (doc->dirty || doc->repaint || doc->titleChanged) {
+            if (doc->titleChanged) host->setTitle(tab().title() + " — Ripple");
+            doc->repaint = doc->titleChanged = false;
+            if (doc->dirty) ensureLayout();
+            invalidate();
+        }
+        if (doc->paused) return;
+        if (!doc->navigation.empty()) {
+            string next = std::move(doc->navigation);
+            doc->navigation.clear();
+            visit(next);
+            return;
+        }
+        if (doc->scrollRequest >= 0) {
+            float pos = doc->scrollRequest;
+            doc->scrollRequest = -1;
+            scrollTo(pos);
+        }
+        if (!doc->alert.empty()) {
+            uint64_t now = base::nowMs();
+            if (!lastAlert || now - lastAlert > 1800) {
+                lastAlert = now;
+                showAlert(host, {.title = "Повідомлення сторінки", .message = doc->alert, .buttons = {"Гаразд"}});
+            }
+            doc->alert.clear();
+        }
+        while (!doc->requests.empty() && doc->inFlight < 2) {
+            auto request = doc->requests.front();
+            doc->requests.erase(doc->requests.begin());
+            doc->inFlight++;
+            struct Reply {
+                int status = 0;
+                string body;
+            };
+            auto reply = std::make_shared<Reply>();
+            std::weak_ptr<int> guard = alive;
+            runAsync([doc, request, reply] { reply->status = doc->requestData(request.url, reply->body); },
+                     [this, doc, guard, request, reply] {
+                         if (guard.expired() || doc->cancel.load()) return;
+                         doc->inFlight--;
+                         doc->dispatch("reply", nullptr, reply->body, request.id, reply->status);
+                         if (!tabs.empty() && page() == doc.get()) service();
+                     });
+        }
+    }
+    bool pointer(const char* kind, const MouseEvent& e, Element* target, bool pressed = false)
+    {
+        if (!page() || tab().pending || !page()->script || !viewport().contains(e.pos)) return false;
+        int mods = int(pressed) | (int(e.mods.ctrl) << 1) | (int(e.mods.shift) << 2) | (int(e.mods.alt) << 3);
+        auto scale = tab().zoom;
+        return page()->dispatch(kind, target, std::to_string(mods), int(e.pos.x / scale),
+                                int((e.pos.y - tabHeight) / scale));
+    }
+    bool keyboard(const char* type, const KeyEvent& e)
+    {
+        if (!page() || tab().pending || !page()->script || address->input->focused() ||
+            e.mods.alt || e.mods.ctrl || e.mods.super)
+            return false;
+        string key = e.text;
+        switch (e.code) {
+        case KEY_LEFT: key = "ArrowLeft"; break;
+        case KEY_RIGHT: key = "ArrowRight"; break;
+        case KEY_UP: key = "ArrowUp"; break;
+        case KEY_DOWN: key = "ArrowDown"; break;
+        case KEY_ENTER: key = "Enter"; break;
+        case KEY_SPACE: key = " "; break;
+        case KEY_HOME: key = "Home"; break;
+        case KEY_END: key = "End"; break;
+        case KEY_BACKSPACE: key = "Backspace"; break;
+        case KEY_DELETE: key = "Delete"; break;
+        case KEY_TAB: key = "Tab"; break;
+        case KEY_ESC: key = "Escape"; break;
+        case KEY_PAGEUP: key = "PageUp"; break;
+        case KEY_PAGEDOWN: key = "PageDown"; break;
+        }
+        if (key.empty() && e.base >= 32 && e.base <= 126) key += char(e.base);
+        if (key.empty()) return false;
+        bool consumed = page()->dispatch(type, page()->focused, key, e.mods.shift, e.repeat);
+        service();
+        return consumed;
+    }
     void openDownloads()
     {
         auto result = base::launchApp("files", {base::userDir("Downloads")});
@@ -210,6 +339,10 @@ class Browser final : public View
     void scrollTo(float y)
     {
         tab().top = std::clamp(y, 0.f, limit());
+        if (page() && !tab().pending && page()->viewTop != tab().top) {
+            page()->viewTop = tab().top;
+            page()->dispatch("scroll");
+        }
         hover.clear();
         if (page()) page()->hover.clear();
         invalidate();
@@ -266,14 +399,23 @@ class Browser final : public View
     {
         if (!page()) return;
         auto v = viewport();
-        page()->layout(v.w / tab().zoom, v.h / tab().zoom);
+        float w = v.w / tab().zoom, h = v.h / tab().zoom;
+        bool changed = page()->width != w || page()->height != h;
+        page()->layout(w, h);
+        // Fire load handlers after a first layout, so they can read element
+        // geometry. Layout and font caches are confined to the UI thread.
+        if (page()->readyPending && page()->tree) {
+            page()->readyPending = false;
+            page()->dispatch("ready");
+            if (page()->dirty) page()->layout(w, h);
+        } else if (changed && !tab().pending) page()->dispatch("resize");
         if (tab().restore && tab().pos >= 0) {
             tab().restore = false;
             const auto& entry = tab().history[tab().pos];
             tab().top = entry.offset < 0 ? page()->anchor(web::urlFragment(entry.url)) : entry.offset;
         }
         if (!page()->needed.empty()) loadImages(tab().page);
-        if (!tab().pending) tab().top = std::clamp(tab().top, 0.f, limit());
+        if (!tab().pending) page()->viewTop = tab().top = std::clamp(tab().top, 0.f, limit());
     }
     // Commit the address and history only after a successful navigation
     // or a visible error page. Stopping a request leaves the old page intact.
@@ -310,14 +452,20 @@ class Browser final : public View
         }
         if (!reload && page() && page()->error.empty() &&
             web::urlWithoutFragment(page()->url) == web::urlWithoutFragment(url)) {
+            bool hashChanged = page()->url != url;
+            page()->url = url;
             commit(*t, url, target);
             ensureLayout();
+            if (hashChanged) page()->dispatch("hashchange");
             update();
             return;
         }
         t->destination = url;
         t->pending = std::make_shared<Page>();
         auto pending = t->pending;
+        pending->allowJS = javascript;
+        pending->width = viewport().w > 32 ? viewport().w / t->zoom : 1020;
+        pending->height = height() > 16 ? height() : 535;
         update();
         std::weak_ptr<int> guard = alive;
         runAsync([url, pending] { pending->load(url); },
@@ -330,6 +478,7 @@ class Browser final : public View
                      if (tabs[active] == t) {
                          ensureLayout();
                          update();
+                         service();
                      }
                  });
     }
@@ -415,6 +564,11 @@ class Browser final : public View
                 if (transfer) transfer->cancelled = true;
             });
         items.items.emplace_back("Завантаження", [this] { openDownloads(); }, "Ctrl+J");
+        items.items.push_back(MenuItem::line());
+        items.items.emplace_back("JavaScript", [this] { toggleJS(); });
+        items.items.back().checked = javascript;
+        items.items.emplace_back("Консоль JavaScript", [this] { scriptConsole(); }, "Ctrl+Shift+J");
+        items.items.back().enabled = page() && !tab().pending;
         if (!favorites.empty()) items.items.push_back(MenuItem::line());
         for (auto& s : favorites)
             items.items.emplace_back(s, [this, s] { visit(s); });
@@ -460,21 +614,48 @@ class Browser final : public View
     void form(Element* el)
     {
         auto type = base::lower(el->attrValue("type"));
-        if (el->is(web::T_button) || type == "submit") {
+        if (el->hasAttr("disabled")) return;
+        if (type == "checkbox" || type == "radio") {
+            if (type == "checkbox" && el->hasAttr("checked"))
+                el->removeAttr("checked");
+            else {
+                if (type == "radio" && el->hasAttr("name")) {
+                    for (auto* n = page()->doc.firstChild; n; n = n->nextInOrder()) {
+                        auto* box = n->asElement();
+                        if (box && box->is(web::T_input) && box->attrValue("type") == "radio" &&
+                            box->attrValue("name") == el->attrValue("name") &&
+                            box->closest(web::T_form) == el->closest(web::T_form))
+                            box->removeAttr("checked");
+                    }
+                }
+                el->setAttr("checked", "");
+            }
+            page()->dirty = true;
+            page()->dispatch("input", el);
+            page()->dispatch("change", el);
+            invalidate();
+        } else if (el->is(web::T_button) || type == "submit") {
+            auto* parent = el->closest(web::T_form);
+            if (!parent || type == "button" || type == "reset" || page()->dispatch("submit", parent)) return;
             string url = page()->submit(el);
             if (!url.empty())
                 visit(url);
             else
                 showError(host, "Форма", "Ripple підтримує прості форми GET без паролів.");
-        } else if (type.empty() || type == "text" || type == "search" || type == "email") {
+        } else if ((type.empty() || type == "text" || type == "search" || type == "email" || type == "number" ||
+                    type == "url" || type == "tel") && !el->hasAttr("readonly")) {
             auto saved = tab().page;
             auto initial = saved->values.count(el) ? saved->values[el] : string(el->attrValue("value"));
             askText(host, "Поле сторінки", string(el->attrValue("name")), initial,
                     [this, saved, el](bool ok, const string& value) {
                         if (!ok || saved != tab().page) return;
                         saved->values[el] = value;
+                        saved->dispatch("input", el);
+                        saved->dispatch("change", el);
                         invalidate();
-                        if (typeIsSearch(el)) {
+                        service();
+                        auto* form = el->closest(web::T_form);
+                        if (!tab().pending && typeIsSearch(el) && form && !saved->dispatch("submit", form)) {
                             auto target = saved->submit(el);
                             if (!target.empty()) visit(target);
                         }
@@ -565,7 +746,12 @@ class Browser final : public View
                 label = "Локальний файл";
             if (tab().zoom != 1) label += "   •   " + std::to_string(int(tab().zoom * 100 + .5f)) + "%";
             if (page()->reader) label += "   •   Режим читання";
-            if (page()->scripted) label += "   •   Без JavaScript";
+            if (page()->scripted) {
+                label += "   •   JavaScript";
+                if (!page()->allowJS) label += " вимкнено";
+                else if (page()->paused) label += " зупинено";
+                if (page()->failures) label += "   •   Помилок " + std::to_string(page()->failures) + "  Ctrl+Shift+J";
+            }
             if (!page()->find.empty()) label += "   •   Збігів: " + std::to_string(int(page()->found.size()));
         }
         p.text(label, line.inset({13, 0, 100, 0}), theme().caption, theme().textSecondary);
@@ -578,6 +764,8 @@ public:
     {
         focusable = true;
         clips = true;
+        javascript = base::Prefs("browser").getBool("javascript", true);
+        scriptTimer = startTimer(35, true, [this] { service(); });
         string raw;
         base::Json saved;
         if (base::readFile(base::appDataDir("browser") + "/bookmarks.json", &raw, 65536) &&
@@ -614,6 +802,7 @@ public:
         w->addShortcut("Ctrl+W", [this] { closeTab(active); });
         w->addShortcut("Ctrl+F", [this] { search(); });
         w->addShortcut("Ctrl+O", [this] { openFile(); });
+        w->addShortcut("Ctrl+Shift+J", [this] { scriptConsole(); });
         w->addShortcut("Ctrl+J", [this] { openDownloads(); });
         w->addShortcut("Ctrl+S", [this] { download(tab().url(), true); });
         w->addShortcut("Ctrl+D", [this] { bookmark(); });
@@ -639,6 +828,7 @@ public:
     {
         alive.reset();
         if (notifications) unwatchFd(notifications);
+        if (scriptTimer) stopTimer(scriptTimer);
         if (timer) stopTimer(timer);
         if (transfer) transfer->cancelled = true;
         for (auto& t : tabs) {
@@ -740,14 +930,18 @@ public:
             mouseDrag(e);
             return true;
         }
-        auto target = hit(e.pos);
-        if (target.input)
-            form(target.input);
-        else if (!target.url.empty()) {
-            if (e.mods.ctrl || e.button == 3)
-                addTab(target.url);
-            else
-                visit(target.url);
+        if (!page() || tab().pending || !viewport().contains(e.pos)) return true;
+        focus();
+        pressedPage = tab().page;
+        pressed = hit(e.pos);
+        if (e.button == 1) {
+            pointer("pointerdown", e, pressed.target, true);
+            if (!pointer("mousedown", e, pressed.target, true)) {
+                if (page()->focused && page()->focused != pressed.target) page()->dispatch("blur", page()->focused);
+                page()->focused = pressed.input ? pressed.input : pressed.target;
+                if (page()->focused) page()->dispatch("focus", page()->focused);
+            }
+            service();
         }
         return true;
     }
@@ -755,8 +949,41 @@ public:
     {
         if (dragging && limit() > 0)
             scrollTo((e.pos.y - viewport().y - 3 - grab) * limit() / std::max(1.f, viewport().h - 6 - thumb().h));
+        else if (page() && page() == pressedPage.lock().get()) {
+            auto target = hit(e.pos);
+            pointer("pointermove", e, target.target, true);
+            pointer("mousemove", e, target.target, true);
+            service();
+        }
     }
-    void mouseUp(const MouseEvent&) override { dragging = false; }
+    void mouseUp(const MouseEvent& e) override
+    {
+        dragging = false;
+        auto doc = pressedPage.lock();
+        pressedPage.reset();
+        if (!doc || page() != doc.get() || tab().pending || !viewport().contains(e.pos)) return;
+        auto target = hit(e.pos);
+        if (e.button == 1) {
+            pointer("pointerup", e, target.target);
+            pointer("mouseup", e, target.target);
+        }
+        bool same = target.target == pressed.target || (target.input && target.input == pressed.input) ||
+                    (!target.url.empty() && target.url == pressed.url);
+        if (!same) return;
+        bool handled = e.button == 1 && pointer("click", e, target.target);
+        if (e.button == 1 && e.clicks == 2) pointer("dblclick", e, target.target);
+        service();
+        if (handled || tab().pending || page() != doc.get() || (target.target && !doc->doc.contains(target.target)))
+            return;
+        if (target.input && e.button == 1)
+            form(target.input);
+        else if (!target.url.empty()) {
+            if (e.mods.ctrl || e.button == 3)
+                addTab(target.url);
+            else
+                visit(target.url);
+        }
+    }
     bool contextMenuAt(Point pt) override
     {
         auto target = hit(pt);
@@ -775,7 +1002,10 @@ public:
     }
     void mouseMove(const MouseEvent& e) override
     {
-        string next = page() ? hit(e.pos).url : tileAt(e.pos);
+        auto target = hit(e.pos);
+        pointer("pointermove", e, target.target);
+        pointer("mousemove", e, target.target);
+        string next = page() ? target.url : tileAt(e.pos);
         if (next == hover) return;
         hover = next;
         if (page()) page()->hover = hover;
@@ -791,7 +1021,8 @@ public:
     Cursor cursorAt(Point pt) override
     {
         auto target = hit(pt);
-        return target.input || !target.url.empty() || (!page() && !tileAt(pt).empty()) || pt.y < tabHeight
+        bool clickable = target.target && (target.target->hasAttr("onclick") || target.target->attrValue("role") == "button");
+        return clickable || target.input || !target.url.empty() || (!page() && !tileAt(pt).empty()) || pt.y < tabHeight
                    ? Cursor::Hand
                    : Cursor::Arrow;
     }
@@ -804,8 +1035,10 @@ public:
             scrollTo(tab().top + e.dy / tab().zoom);
         return true;
     }
+    void keyUp(const KeyEvent& e) override { keyboard("keyup", e); }
     bool keyDown(const KeyEvent& e) override
     {
+        if (keyboard("keydown", e)) return true;
         if (tab().pending && e.code != KEY_ESC) return false;
         if (e.mods.alt || e.mods.ctrl || e.mods.super) return false;
         switch (e.code) {

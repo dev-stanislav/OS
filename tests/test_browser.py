@@ -1,0 +1,144 @@
+"""Ripple's JavaScript integration, driven through real navigation in QEMU."""
+import base64
+import contextlib
+import http.server
+import threading
+import time
+
+from tests.test_boot import power_off
+from tests.test_gui import login, wait_app, wait_pixel
+
+KIND = "gui"
+
+
+@contextlib.contextmanager
+def website(files):
+    """The guest sees the loopback server as 10.0.2.2. No Internet required."""
+    seen = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            seen.append(self.path)
+            if self.path not in files:
+                self.send_error(404)
+                return
+            data = files[self.path].encode("utf-8")
+            mime = "text/html"
+            if self.path.endswith(".js"):
+                mime = "application/javascript"
+            if self.path.endswith(".json"):
+                mime = "application/json"
+            self.send_response(200)
+            self.send_header("Content-Type", mime + "; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            if self.path == "/policy":
+                self.send_header("Content-Security-Policy", "script-src 'self'; connect-src 'none'")
+            self.end_headers()
+            self.wfile.write(data)
+
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield "http://10.0.2.2:%d" % server.server_port, seen
+        finally:
+            server.shutdown()
+            thread.join(5)
+
+
+def open_url(vm, url):
+    vm.key("meta_l", "r")
+    wait_pixel(vm, 478, 400, lambda r, g, b: min(r, g, b) > 235)
+    time.sleep(.35)
+    vm.type_text(url + "\n")
+    wait_app(vm, "browser")
+
+
+def address(vm, url):
+    vm.key("ctrl", "l")
+    time.sleep(.25)
+    vm.type_text(url + "\n")
+
+
+def color(vm, rgb, x=655, y=416):
+    wait_pixel(vm, x, y, lambda r, g, b: sum(abs(i-j) for i, j in zip((r, g, b), rgb)) < 10)
+
+
+def local_file(vm, name, text):
+    data = base64.b64encode(text.encode("utf-8")).decode()
+    vm.run("echo " + data + " | base64 -d > /Users/Shared/" + name, check=True)
+
+
+def test_javascript(context):
+    files = {
+        "/": """<!doctype html><meta charset="utf-8"><title>Ripple</title>
+        <style>body{background:#dd6060}button{display:block;width:300px;height:90px}</style>
+        <body><script>const state = { loaded: document.readyState === 'loading' };</script>
+        <script defer src="/app.js"></script>""",
+        "/app.js": """
+        const body = document.body;
+        const set = color => body.style.backgroundColor = color;
+        let button = document.createElement('button');
+        button.dataset.count = 40;
+        button.classList.add('valid');
+        button.innerHTML = '<b>Go</b>';
+        body.append(button);
+        button.remove();
+        body.appendChild(button);
+        if (document.querySelector('button.valid b').closest('button') !== button ||
+            !state.loaded || typeof os !== 'undefined' || typeof std !== 'undefined') throw Error('DOM or runtime');
+        document.addEventListener('DOMContentLoaded', async () => {
+            let denied = 0;
+            for (const url of ['file:///Users/Shared/local.js', 'http://10.0.2.2:1/test']) {
+                try { await fetch(url); } catch (error) { denied++; }
+            }
+            const values = await (await fetch('/data.json')).json();
+            const xhr = new XMLHttpRequest();
+            xhr.open('GET', '/more.json');
+            xhr.onload = () => {
+                if (denied === 2 && values.ok && JSON.parse(xhr.responseText).number === 42 &&
+                    button.getBoundingClientRect().width > 100) {
+                    setTimeout(() => requestAnimationFrame(() => set('#285cce')), 80);
+                }
+            };
+            xhr.send();
+        });
+        body.addEventListener('click', event => {
+            if (event.target.closest('button') && +button.dataset.count + 2 === 42) {
+                event.preventDefault();
+                set('#4aae64');
+                window.addEventListener('keydown', e => { if (e.key === 'z') set('#e4a233'); }, {once:true});
+            }
+        });""",
+        "/data.json": '{"ok":true}',
+        "/more.json": '{"number":42}',
+        "/policy": """<body><script>window.blocked = false;</script><script src="/self.js"></script>""",
+        "/self.js": """if (typeof blocked === 'undefined')
+            fetch('/must-not-load').catch(() => document.body.style.background = '#ab3ad4');""",
+        "/loop": """<body style="background:#cb2943"><script>while (true) {}</script>""",
+    }
+    with website(files) as (url, seen), context.vm("javascript", initrd=context.initrd, memory=768,
+                                                  cmdline="console=ttyS0", pointer="usb-tablet") as vm:
+        login(vm)
+        local_file(vm, "local.js", "document.body.style.background = '#188699';")
+        local_file(vm, "local.html", '<body><script src="local.js"></script>')
+        open_url(vm, url + "/")
+        color(vm, (40, 92, 206))
+        assert seen[:4] == ["/", "/app.js", "/data.json", "/more.json"], seen
+        vm.click(258, 180)
+        color(vm, (74, 174, 100))
+        vm.key("z")
+        color(vm, (228, 162, 51))
+        address(vm, url + "/policy")
+        color(vm, (171, 58, 212))
+        assert "/must-not-load" not in seen, seen
+        address(vm, url + "/loop")
+        color(vm, (203, 41, 67))
+        address(vm, "/Users/Shared/local.html")
+        color(vm, (24, 134, 153))
+        vm.key("alt", "f4")
+        wait_app(vm, "browser", False)
+        power_off(vm)

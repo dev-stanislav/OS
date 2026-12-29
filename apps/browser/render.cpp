@@ -19,6 +19,17 @@ bool visible(Rect r, float w, float h)
            r.bottom() > 0;
 }
 }
+void Page::addHit(Rect r, web::Node* node)
+{
+    if (!node) return;
+    auto* el = node->isElement() ? node->asElement() : node->parentElement();
+    if (!el) return;
+    auto* control = el->closest(web::T_button);
+    if (!control && (el->is(web::T_input) || el->is(web::T_textarea))) control = el;
+    if (control && control->hasAttr("disabled")) return;
+    auto url = link(el);
+    if (control || !url.empty() || (script && !paused)) hits.push_back({r, std::move(url), control, el});
+}
 void Page::paintSurface(mk::Painter& p, Box* b, Rect r)
 {
     const auto& s = *b->style;
@@ -88,10 +99,9 @@ void Page::paintSurface(mk::Painter& p, Box* b, Rect r)
         string href = link(el);
         if (!href.empty()) {
             if (hover == href) p.fill(r, curve, 0x1a1977ff);
-            hits.push_back({r, href});
         }
     }
-    if (el && el->is(web::T_button) && el->closest(web::T_form)) hits.push_back({r, "", el});
+    addHit(r, el);
 }
 void Page::image(mk::Painter& p, Box* b, Rect r)
 {
@@ -112,7 +122,6 @@ void Page::image(mk::Painter& p, Box* b, Rect r)
         p.stroke(r, 6, 1, 0xffbdcadd);
         p.text(controlLabel(el), r.inset({6, 0}), {14}, button ? 0xffffffff : 0xff213251,
                button ? mk::TextAlign::Center : mk::TextAlign::Left);
-        if (!el->hasAttr("disabled")) hits.push_back({r, "", el});
     } else if (el->ns == web::NS_SVG) {
         if (!vectors.count(el) && vectors.size() < 80) {
             auto svg = web::serialize(el, true);
@@ -125,8 +134,7 @@ void Page::image(mk::Painter& p, Box* b, Rect r)
     } else {
         p.text(el->attrValue("alt"), r, {14}, s.color.argb);
     }
-    auto href = link(el);
-    if (!href.empty()) hits.push_back({r, href});
+    addHit(r, el);
 }
 void Page::fragment(mk::Painter& p, const web::Fragment& f, Rect r)
 {
@@ -142,7 +150,7 @@ void Page::fragment(mk::Painter& p, const web::Fragment& f, Rect r)
     auto& font = b->font;
     if (!font.face || font.size < 1 || font.size > 512) return;
     string href = link(b->node);
-    if (!href.empty()) hits.push_back({r, href});
+    addHit(r, b->node);
     auto col = s.color.argb;
     float baseline = r.y + f.baseline;
     std::string_view text(b->text.data() + f.start, f.length);

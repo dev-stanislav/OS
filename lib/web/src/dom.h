@@ -112,6 +112,8 @@ struct ElementExtra {
 };
 
 struct Element : Node {
+    // Names and attribute tokens belong to this document even before insertion.
+    Document* owner = nullptr;
     Tag tag = T_NONE;
     Namespace ns = NS_HTML;
     uint16_t state = 0;
