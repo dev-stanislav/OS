@@ -11,8 +11,10 @@
 #   name_CFLAGS := ...        optional extra flags
 #   name_ARGS := ...          optional arguments
 #   name_M32 := 1             also build and run as a 32-bit program
-ROOT := $(abspath ../..)
-OUT := $(ROOT)/build/host
+# Absolute make targets split at spaces in checkout names on Windows.
+ROOT := ../..
+OUT_FROM_ROOT := build/host
+OUT := $(ROOT)/$(OUT_FROM_ROOT)
 CC := clang
 CXX := clang++
 SUITE ?=
@@ -64,7 +66,7 @@ define RUN
 $(1): $(OUT)/$(1)/test $(if $($(1)_M32),$(OUT)/$(1)-m32/test)
 	@echo "== $(1)"
 	@cd $(ROOT) && UBSAN_OPTIONS=print_stacktrace=1 ASAN_OPTIONS=detect_leaks=0:detect_stack_use_after_return=0 \
-	  $(OUT)/$(1)/test $$($(1)_ARGS) $(ARGS)
-	$(if $($(1)_M32),@echo "== $(1) (32-bit)"; cd $(ROOT) && ASAN_OPTIONS=detect_leaks=0:detect_stack_use_after_return=0 $(OUT)/$(1)-m32/test $$($(1)_ARGS) $(ARGS))
+	  $(OUT_FROM_ROOT)/$(1)/test $$($(1)_ARGS) $(ARGS)
+	$(if $($(1)_M32),@echo "== $(1) (32-bit)"; cd $(ROOT) && ASAN_OPTIONS=detect_leaks=0:detect_stack_use_after_return=0 $(OUT_FROM_ROOT)/$(1)-m32/test $$($(1)_ARGS) $(ARGS))
 endef
 $(foreach s,$(KERNEL_SUITES) $(HOST_SUITES),$(eval $(call RUN,$(s))))

@@ -1,7 +1,7 @@
 # The window server, in-process and headless, with a small protocol client.
 #   make -C tests/host SUITE=windowserver ARGS="-v focus"
 HOST_SUITES += windowserver
-WS_ROOT := $(patsubst %/tests/host/windowserver/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
+WS_ROOT := $(ROOT)
 ws_rel = $(patsubst $(WS_ROOT)/%,%,$(wildcard $(addprefix $(WS_ROOT)/,$(1))))
 WS_SERVER := $(filter-out services/windowserver/main.cpp,$(call ws_rel,services/windowserver/*.cpp))
 WS_LIBS := $(call ws_rel,lib/base/*.cpp lib/gfx/*.c) tests/host/platform/platform.c
