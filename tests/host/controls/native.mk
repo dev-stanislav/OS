@@ -3,10 +3,11 @@
 CT_ROOT := $(patsubst %/tests/host/controls/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 CT_DIR := $(CT_ROOT)/build/host/native
 CT_SRC := $(patsubst $(CT_ROOT)/%,%,$(wildcard $(CT_ROOT)/examples/gallery/*.cpp $(CT_ROOT)/lib/gfx/*.c \
-  $(CT_ROOT)/lib/base/*.cpp $(CT_ROOT)/lib/minikit/src/*/*.cpp)) tests/host/platform/platform.c $(CT_EXTRA)
+  $(CT_ROOT)/lib/base/*.cpp $(CT_ROOT)/lib/archive/*.cpp $(CT_ROOT)/lib/archive/*.c \
+  $(CT_ROOT)/lib/minikit/src/*/*.cpp)) tests/host/platform/platform.c $(CT_EXTRA)
 CT_FLAGS := -O2 -g -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers \
   -isystem $(CT_ROOT)/tests/host/platform/include -isystem $(CT_ROOT)/include -I$(CT_ROOT)/lib/base/include \
-  -I$(CT_ROOT)/lib/gfx/include -I$(CT_ROOT)/lib/minikit/include
+  -I$(CT_ROOT)/lib/gfx/include -I$(CT_ROOT)/lib/minikit/include -I$(CT_ROOT)/lib/archive/include
 $(CT_DIR)/gallery: $(patsubst %,$(CT_DIR)/gallery-obj/%.o,$(CT_SRC))
 	@clang++ -o $@ $^ -lm -lpthread
 $(CT_DIR)/gallery-obj/%.c.o: $(CT_ROOT)/%.c

@@ -5,11 +5,13 @@
 MK_ROOT := $(patsubst %/tests/host/minikit/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 mk_rel = $(patsubst $(MK_ROOT)/%,%,$(wildcard $(addprefix $(MK_ROOT)/,$(1))))
 MK_DIR := $(MK_ROOT)/build/host/native
-MK_LIB := $(call mk_rel,lib/minikit/src/*/*.cpp lib/base/*.cpp lib/gfx/*.c) tests/host/platform/platform.c
+MK_LIB := $(call mk_rel,lib/minikit/src/*/*.cpp lib/base/*.cpp lib/gfx/*.c lib/archive/*.c lib/archive/*.cpp) \
+  tests/host/platform/platform.c
 MK_FLAGS := -O2 -g -fno-omit-frame-pointer -Wall -Wextra -Wno-unused-parameter \
   -Wno-missing-field-initializers -I$(MK_ROOT)/include \
   -isystem $(MK_ROOT)/tests/host/platform/include -isystem $(MK_ROOT)/include \
-  -I$(MK_ROOT)/lib/base/include -I$(MK_ROOT)/lib/gfx/include -I$(MK_ROOT)/lib/minikit/include
+  -I$(MK_ROOT)/lib/base/include -I$(MK_ROOT)/lib/gfx/include -I$(MK_ROOT)/lib/minikit/include \
+  -I$(MK_ROOT)/lib/archive/include
 objects = $(patsubst %,$(MK_DIR)/kit/%.o,$(1))
 .PHONY: all
 all: $(MK_DIR)/hello $(MK_DIR)/gallery
