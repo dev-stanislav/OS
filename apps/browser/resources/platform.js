@@ -63,6 +63,9 @@
             this.pageY = this.y + win.scrollY;
             this.button = options.button || 0;
             this.buttons = options.buttons || 0;
+            this.pointerType = 'mouse';
+            this.pointerId = 1;
+            this.isPrimary = true;
             this.detail = options.detail || 0;
             this.ctrlKey = !!options.ctrlKey;
             this.altKey = !!options.altKey;
@@ -373,6 +376,7 @@
         }
         get value() { return native('value', idOf(this)); }
         set value(value) { native('setValue', idOf(this), String(value)); }
+        get hash() { const url = this.href; return url.includes('#') ? '#' + url.split('#').slice(1).join('#') : ''; }
         get form() { return this.closest('form'); }
         get elements() { return this.querySelectorAll('input,button,select,textarea'); }
         getBoundingClientRect() {
@@ -424,14 +428,149 @@
             set(value) { this.toggleAttribute(key, !!value); }
         });
     }
+    const contexts = new WeakMap();
+    class CanvasGradient {
+        constructor(...data) { this.params = data; this.stops = []; }
+        addColorStop(offset, color) {
+            if (!(offset >= 0 && offset <= 1)) throw new RangeError('color stop');
+            this.stops.push([+offset, String(color)]);
+            this.stops.sort((a, b) => a[0] - b[0]);
+        }
+        _args() { return this.params.concat(this.stops.slice(0, 8).flat()); }
+    }
+    class ImageData {
+        constructor(first, second, third) {
+            const supplied = first instanceof Uint8ClampedArray;
+            this.width = (supplied ? second : first) | 0;
+            this.height = (supplied ? third ?? first.length / this.width / 4 : second) | 0;
+            if (this.width <= 0 || this.height <= 0 || this.width * this.height > 1048576)
+                throw new RangeError('ImageData size');
+            const bytes = this.width * this.height * 4;
+            if (supplied && bytes !== first.length) throw new RangeError('ImageData length');
+            this.data = supplied ? first : new Uint8ClampedArray(bytes);
+        }
+    }
+    const identity = () => [1, 0, 0, 1, 0, 0];
+    const initialStyle = () => ({
+        fillStyle: '#000000', strokeStyle: '#000000', globalAlpha: 1, lineWidth: 1, lineCap: 'butt',
+        lineJoin: 'miter', font: '10px sans-serif', textBaseline: 'alphabetic', textAlign: 'start',
+        imageSmoothingEnabled: true, filter: 'none', transform: identity()
+    });
+    class CanvasRenderingContext2D {
+        constructor(canvas) { this.canvas = canvas; this._reset(); }
+        _reset() { this._state = initialStyle(); this._stack = []; }
+        _do(cmd, ...args) { return native('2d', idOf(this.canvas), cmd, 0, ...args); }
+        reset() { this._reset(); this._do('reset'); }
+        save() {
+            if (this._stack.length >= 23) return;
+            this._stack.push({ ...this._state });
+            this._do('save');
+        }
+        restore() {
+            if (!this._stack.length) return;
+            this._state = this._stack.pop();
+            this._do('restore');
+        }
+        getTransform() {
+            const [a, b, c, d, e, f] = this._state.transform;
+            return { a, b, c, d, e, f };
+        }
+        setTransform(a = 1, b = 0, c = 0, d = 1, e = 0, f = 0) {
+            if (typeof a === 'object') ({ a = 1, b = 0, c = 0, d = 1, e = 0, f = 0 } = a);
+            const m = [a, b, c, d, e, f].map(Number);
+            if (!m.every(Number.isFinite)) return;
+            this._state.transform = m;
+            this._do('matrix', ...m);
+        }
+        resetTransform() { this.setTransform(); }
+        transform(a, b, c, d, e, f) {
+            const [xx, xy, yx, yy, tx, ty] = this._state.transform;
+            this.setTransform(xx * a + yx * b, xy * a + yy * b, xx * c + yx * d, xy * c + yy * d,
+                              xx * e + yx * f + tx, xy * e + yy * f + ty);
+        }
+        translate(dx, dy) { this.transform(1, 0, 0, 1, +dx, +dy); }
+        scale(x, y) { this.transform(+x, 0, 0, +y, 0, 0); }
+        rotate(angle) {
+            const s = Math.sin(angle), c = Math.cos(angle);
+            this.transform(c, s, -s, c, 0, 0);
+        }
+        _draw(cmd, args, stroke, rule) {
+            const style = stroke ? this.strokeStyle : this.fillStyle;
+            const brush = style instanceof CanvasGradient ? style._args() : [0, String(style)];
+            const blur = parseFloat(/^blur\(([\d.]+)px\)$/.exec(this.filter)?.[1]) || 0;
+            this._do(cmd, ...args, +this.globalAlpha, +this.lineWidth, +(stroke ? this.lineCap === 'round' : rule === 'evenodd'),
+                     +(this.lineJoin === 'round'), blur, ...brush);
+        }
+        beginPath() { this._do('begin'); }
+        closePath() { this._do('close'); }
+        moveTo(x, y) { this._do('move', +x, +y); }
+        lineTo(x, y) { this._do('line', +x, +y); }
+        quadraticCurveTo(cx, cy, x, y) { this._do('quad', +cx, +cy, +x, +y); }
+        bezierCurveTo(ax, ay, bx, by, x, y) { this._do('cubic', +ax, +ay, +bx, +by, +x, +y); }
+        rect(x, y, w, h) { this._do('rect', +x, +y, +w, +h); }
+        roundRect(x, y, w, h, radius = 0) { this._do('rrect', +x, +y, +w, +h, +(radius[0] ?? radius)); }
+        ellipse(x, y, rx, ry, rotation, start, end, anticlockwise = false) {
+            if (rx < 0 || ry < 0) throw new RangeError('negative radius');
+            this._do('ellipse', +x, +y, +rx, +ry, +rotation, +start, +end, +!!anticlockwise);
+        }
+        arc(x, y, radius, start, end, anticlockwise) {
+            this.ellipse(x, y, radius, radius, 0, start, end, anticlockwise);
+        }
+        clip() { this._do('clip'); }
+        fill(rule) { this._draw('fill', [], false, rule); }
+        stroke() { this._draw('stroke', [], true); }
+        fillRect(x, y, w, h) { this._draw('fillRect', [+x, +y, +w, +h], false); }
+        strokeRect(x, y, w, h) { this._draw('strokeRect', [+x, +y, +w, +h], true); }
+        clearRect(x, y, w, h) { this._do('clear', +x, +y, +w, +h); }
+        createLinearGradient(x0, y0, x1, y1) { return new CanvasGradient(1, +x0, +y0, +x1, +y1); }
+        createRadialGradient(x0, y0, r0, x1, y1, r1) { return new CanvasGradient(2, +x1, +y1, +x1 + +r1, +y1); }
+        _size() { return Number(/([\d.]+)px/.exec(this.font)?.[1]) || 10; }
+        measureText(value) { return { width: this._do('width', String(value), this._size()) }; }
+        fillText(text, x, y) {
+            const size = this._size();
+            const offset = ({ top: .8, hanging: .75, middle: .3, bottom: -.2 })[this.textBaseline] || 0;
+            const align = ({ left: 0, right: 1, end: 1, center: .5 })[this.textAlign] || 0;
+            this._do('text', String(text), size, +x, +y + offset * size, align, +this.globalAlpha, String(this.fillStyle));
+        }
+        drawImage(img, ...args) {
+            if (![2, 4, 8].includes(args.length)) throw new TypeError('drawImage arguments');
+            native('2d', idOf(this.canvas), 'image', idOf(img), +this.globalAlpha, +this.imageSmoothingEnabled,
+                   ...args.map(Number));
+        }
+        createImageData(w, h) { return w instanceof ImageData ? new ImageData(w.width, w.height) : new ImageData(w, h); }
+        getImageData(x, y, w, h) {
+            return new ImageData(new Uint8ClampedArray(this._do('get', +x, +y, +w, +h)), w, h);
+        }
+        putImageData(image, x, y) {
+            const pixels = image.data;
+            const buffer = pixels.byteLength === pixels.buffer.byteLength ? pixels.buffer : pixels.slice().buffer;
+            this._do('put', +x, +y, image.width, image.height, buffer);
+        }
+    }
+    for (const key of Object.keys(initialStyle())) {
+        if (key === 'transform') continue;
+        Object.defineProperty(CanvasRenderingContext2D.prototype, key, {
+            get() { return this._state[key]; },
+            set(v) { this._state[key] = v; }
+        });
+    }
     class HTMLCanvasElement extends Element {
         get width() { return Number(this.getAttribute('width') ?? 300); }
         set width(value) { this.setAttribute('width', Math.max(0, value | 0)); }
         get height() { return Number(this.getAttribute('height') ?? 150); }
         set height(value) { this.setAttribute('height', Math.max(0, value | 0)); }
-        getContext() { return null; }
+        setAttribute(key, value) {
+            super.setAttribute(key, value);
+            if (key === 'width' || key === 'height') contexts.get(this)?._reset();
+        }
+        getContext(type) {
+            if (type !== '2d') return null;
+            if (!contexts.has(this)) contexts.set(this, new CanvasRenderingContext2D(this));
+            return contexts.get(this);
+        }
     }
-    let readyState = 'loading', currentScript = null;
+    Object.assign(win, { CanvasRenderingContext2D, CanvasGradient, ImageData });
+    let readyState = 'loading', currentScript = null, hidden = false;
     class Document extends Node {
         get documentElement() { return wrap(native('root')); }
         get body() { return wrap(native('body')); }
@@ -461,8 +600,8 @@
         get designMode() { return 'off'; }
         get characterSet() { return 'UTF-8'; }
         get contentType() { return 'text/html'; }
-        get visibilityState() { return 'visible'; }
-        get hidden() { return false; }
+        get visibilityState() { return hidden ? 'hidden' : 'visible'; }
+        get hidden() { return hidden; }
         getElementById(key) { return wrap(native('byId', 0, String(key))); }
         getElementsByName(name) { return this.querySelectorAll('[name="' + escapeCSS(name) + '"]'); }
         createElement(tag) { return wrap(native('create', 0, String(tag), 0)); }
@@ -656,6 +795,192 @@
     }
     Object.assign(XMLHttpRequest, { UNSENT: 0, OPENED: 1, HEADERS_RECEIVED: 2, LOADING: 3, DONE: 4 });
 
+    // CSS queries use the same media evaluator as author stylesheets.
+    const media = new Set();
+    class MediaQueryList extends EventTarget {
+        constructor(query) {
+            super();
+            this.media = String(query);
+            this._previous = this.matches;
+        }
+        get matches() { return native('media', 0, this.media); }
+        addListener(fn) { this.addEventListener('change', fn); }
+        removeListener(fn) { this.removeEventListener('change', fn); }
+        addEventListener(...args) {
+            super.addEventListener(...args);
+            media.add(this);
+        }
+        removeEventListener(...args) {
+            super.removeEventListener(...args);
+            if (!listeners.get(this)?.get('change')?.length && !this.onchange) media.delete(this);
+        }
+        set onchange(fn) { this._change = fn; if (fn) media.add(this); }
+        get onchange() { return this._change; }
+        _check() {
+            const matches = this.matches;
+            if (this._previous === matches) return;
+            this._previous = matches;
+            this.dispatchEvent(Object.assign(new Event('change'), { media: this.media, matches }));
+        }
+    }
+
+    const observers = new Set();
+    let observing = false;
+    const queueObservers = () => {
+        if (observing || !observers.size || readyState !== 'complete') return;
+        observing = true;
+        win.setTimeout(() => {
+            observing = false;
+            for (const obs of [...observers]) obs._check();
+        }, 0);
+    };
+    const rect = (left, top, right, bottom) => ({
+        x: left, y: top, left, top, right, bottom,
+        width: Math.max(0, right - left), height: Math.max(0, bottom - top)
+    });
+    class ViewObserver {
+        constructor(callback) {
+            if (typeof callback !== 'function') throw new TypeError('expected a callback');
+            this._callback = callback;
+            this._watched = new Map();
+        }
+        observe(target) {
+            if (!(target instanceof Element)) throw new TypeError('expected an element');
+            if (this._watched.size >= 512 || observers.size >= 128) throw new RangeError('observer limit');
+            if (!this._watched.has(target)) this._watched.set(target, null);
+            observers.add(this);
+            queueObservers();
+        }
+        unobserve(target) {
+            this._watched.delete(target);
+            if (!this._watched.size) observers.delete(this);
+        }
+        disconnect() { this._watched.clear(); observers.delete(this); }
+        _check() {
+            const entries = this.takeRecords();
+            if (entries.length) run(this._callback, this, [entries, this]);
+        }
+    }
+    class IntersectionObserver extends ViewObserver {
+        constructor(callback, opts = {}) {
+            super(callback);
+            this.root = opts.root || null;
+            this.rootMargin = opts.rootMargin || '0px';
+            this.thresholds = [].concat(opts.threshold ?? 0).sort((a, b) => a - b);
+        }
+        takeRecords() {
+            const results = [];
+            const size = this.root?.getBoundingClientRect() || rect(0, 0, win.innerWidth, win.innerHeight);
+            const margins = this.rootMargin.trim().split(/\s+/).map((s, i) =>
+                (parseFloat(s) || 0) * (s.endsWith('%') ? (i % 2 ? size.width : size.height) / 100 : 1));
+            const [t, r = t, b = t, l = r] = margins;
+            const bounds = rect(size.left - l, size.top - t, size.right + r, size.bottom + b);
+            for (const [target, old] of this._watched) {
+                const box = target.getBoundingClientRect();
+                const cut = rect(Math.max(box.left, bounds.left), Math.max(box.top, bounds.top),
+                                 Math.min(box.right, bounds.right), Math.min(box.bottom, bounds.bottom));
+                const hit = target.isConnected && cut.width > 0 && cut.height > 0;
+                const ratio = hit ? cut.width * cut.height / (box.width * box.height) : 0;
+                const state = hit ? this.thresholds.filter(x => x <= ratio).length : -1;
+                if (state === old) continue;
+                this._watched.set(target, state);
+                results.push({ target, time: clock(), rootBounds: bounds, boundingClientRect: box,
+                    intersectionRect: hit ? cut : rect(0, 0, 0, 0), isIntersecting: hit, intersectionRatio: ratio });
+            }
+            return results;
+        }
+    }
+    class ResizeObserver extends ViewObserver {
+        takeRecords() {
+            const results = [];
+            for (const [target, old] of this._watched) {
+                const box = target.getBoundingClientRect();
+                if (old && box.width === old.width && box.height === old.height) continue;
+                this._watched.set(target, box);
+                const dims = [{ inlineSize: box.width, blockSize: box.height }];
+                results.push({ target, contentRect: box, borderBoxSize: dims, contentBoxSize: dims });
+            }
+            return results;
+        }
+    }
+
+    // Group combining marks, flags, emoji modifiers and joined emoji for
+    // clients which animate text one visible character at a time.
+    class Segmenter {
+        constructor(locale, options = {}) {
+            this.locale = String(locale || 'uk-UA');
+            this.granularity = options.granularity || 'grapheme';
+            if (!['word', 'sentence', 'grapheme'].includes(this.granularity)) throw new RangeError('granularity');
+        }
+        resolvedOptions() { return { locale: this.locale, granularity: this.granularity }; }
+        segment(text) {
+            const input = String(text), parts = [];
+            let pattern;
+            if (this.granularity === 'word') pattern = /[\p{L}\p{N}\p{Mark}_]+|\s+|./gu;
+            else if (this.granularity === 'sentence') pattern = /[^.!?]+[.!?]*\s*|[.!?]+/gu;
+            else pattern = /\r\n|\p{Regional_Indicator}{2}|.[\p{Mark}\p{Emoji_Modifier}]*(?:\u200D.[\p{Mark}\p{Emoji_Modifier}]*)*/gsu;
+            for (const match of input.matchAll(pattern)) {
+                const item = { segment: match[0], index: match.index, input };
+                if (this.granularity === 'word') item.isWordLike = /[\p{L}\p{N}]/u.test(match[0]);
+                parts.push(item);
+            }
+            parts.containing = i => parts.find(p => p.index <= i && p.index + p.segment.length > i);
+            return parts;
+        }
+    }
+    Object.assign(win, {
+        IntersectionObserver, ResizeObserver, MediaQueryList,
+        matchMedia: query => new MediaQueryList(query),
+        Intl: { Segmenter }
+    });
+
+    function interpolate(from, to, ratio) {
+        if (typeof to === 'number' && typeof from === 'number') return from + (to - from) * ratio;
+        const digits = /-?(?:\d*\.)?\d+/g;
+        const values = String(from).match(digits) || [];
+        if (String(from).replace(digits, '') !== String(to).replace(digits, '')) return ratio < .5 ? from : to;
+        let index = 0;
+        return String(to).replace(digits, number => {
+            const start = Number(values[index++]);
+            return String(start + (Number(number) - start) * ratio);
+        });
+    }
+    Element.prototype.animate = function (frames, timing = {}) {
+        if (!Array.isArray(frames)) {
+            const count = Math.max(...Object.values(frames).map(v => [].concat(v).length));
+            const map = frames;
+            frames = Array.from({ length: count }, (_, i) =>
+                Object.fromEntries(Object.keys(map).map(key => [key, [].concat(map[key])[i]])));
+        }
+        const keys = Object.keys(frames[0] || {}).filter(k => !['offset', 'easing', 'composite'].includes(k));
+        const original = Object.fromEntries(keys.map(key => [key, this.style[key]]));
+        if (frames.length === 1) frames.unshift(original);
+        const duration = Math.max(1, Number(timing.duration ?? timing) || 0);
+        let start = clock() + (Number(timing.delay) || 0), id, resolve;
+        const finished = new Promise(done => { resolve = done; });
+        const finish = canceled => {
+            if (animation.playState !== 'running') return;
+            win.cancelAnimationFrame(id);
+            animation.playState = canceled ? 'idle' : 'finished';
+            const final = !canceled && ['both', 'forwards'].includes(timing.fill) ? frames.at(-1) : original;
+            for (const key of keys) this.style[key] = final[key];
+            resolve(animation);
+            const fn = canceled ? animation.oncancel : animation.onfinish;
+            if (fn) run(fn, animation, [new Event(canceled ? 'cancel' : 'finish')]);
+        };
+        const animation = { finished, playState: 'running', cancel: () => finish(true), finish: () => finish(false) };
+        const step = now => {
+            const t = Math.max(0, (now - start) / duration);
+            if (t >= (timing.iterations ?? 1) || frames.length < 2) return finish(false);
+            const pos = (t % 1) * (frames.length - 1);
+            const i = Math.floor(pos);
+            for (const key of keys) this.style[key] = interpolate(frames[i][key], frames[i + 1][key], pos - i);
+            id = win.requestAnimationFrame(step);
+        };
+        id = win.requestAnimationFrame(step);
+        return animation;
+    };
+
     const console = {};
     for (const level of ['log', 'debug', 'info', 'warn', 'error', 'dir', 'table'])
         console[level] = (...values) => log(values, level === 'error');
@@ -716,6 +1041,7 @@
             document.dispatchEvent(new Event('readystatechange'));
             document.body?.dispatchEvent(new Event('load'));
             win.dispatchEvent(new Event('load'));
+            queueObservers();
             return false;
         }
         if (type === 'reply') {
@@ -728,6 +1054,14 @@
             return false;
         }
         if (type === 'tick') { tick(); return false; }
+        if (type === 'visibility') {
+            hidden = !!x;
+            document.dispatchEvent(new Event('visibilitychange'));
+            return false;
+        }
+        if (type === 'resize') for (const query of [...media]) query._check();
+        if (type === 'layout' || type === 'resize' || type === 'scroll') queueObservers();
+        if (type === 'layout') return false;
         if (type === 'resize' || type === 'hashchange') return !win.dispatchEvent(new Event(type));
         if (type === 'scroll') {
             document.dispatchEvent(new Event(type, { bubbles: true }));

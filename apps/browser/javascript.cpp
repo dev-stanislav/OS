@@ -1,7 +1,7 @@
 // QuickJS runs on the loader until the document is committed, then exclusively
 // on the UI thread. Page changes discard the entire VM, including queued jobs.
-#include "page.h"
-#include <quickjs.h>
+#include "canvas.h"
+#include <time.h>
 #include <set>
 
 namespace ripple
@@ -46,7 +46,7 @@ struct Script {
     JSRuntime* runtime = nullptr;
     JSContext* ctx = nullptr;
     JSValue deliver = JS_UNDEFINED;
-    uint64_t cutoff = 0, started = 0;
+    uint64_t cutoff = 0, cpuLimit = 0, started = 0;
     bool interrupted = false;
     size_t writeBudget = 8u << 20;
     unsigned calls = 0;
@@ -183,7 +183,14 @@ struct Script {
         if (++s->calls > 50000 || ((s->calls & 63) == 0 && interrupt(s->runtime, s)))
             return JS_ThrowRangeError(ctx, "DOM work limit");
         auto arg = [&](int i) { return i < argc ? argv[i] : JS_UNDEFINED; };
-        return s->bridge(fromJS(ctx, argv[0], 48), s->lookup(number(ctx, arg(1))), arg(2), arg(3), arg(4));
+        auto op = fromJS(ctx, argv[0], 48);
+        auto* node = s->lookup(number(ctx, arg(1)));
+        if (op == "2d" && argc >= 4 && node && JS_IsString(argv[2])) {
+            auto* src = s->lookup(number(ctx, argv[3]));
+            return canvasCommand(s->page, ctx, node->asElement(), src ? src->asElement() : nullptr,
+                                 fromJS(ctx, argv[2], 32), argc - 4, argv + 4);
+        }
+        return s->bridge(op, node, arg(2), arg(3), arg(4));
     }
     JSValue bridge(const string& op, Node* n, JSValueConst a, JSValueConst b, JSValueConst c)
     {
@@ -193,6 +200,11 @@ struct Script {
         if (op == "now") return JS_NewFloat64(ctx, double(base::nowMs() - started));
         if (op == "base") return toJS(ctx, page.baseUrl);
         if (op == "url") return toJS(ctx, page.url);
+        if (op == "media") {
+            string query = str(a);
+            if (query.size() > 2048) return JS_FALSE;
+            return JS_NewBool(ctx, web::mediaMatches(web::parseMediaList(query), page.environment()));
+        }
         if (op == "width") return num(int(page.width));
         if (op == "height") return num(int(page.height));
         if (op == "top") return num(int(page.viewTop));
@@ -322,6 +334,10 @@ struct Script {
             auto key = str(a);
             if (!validName(key)) return JS_ThrowTypeError(ctx, "invalid attribute");
             auto value = str(b);
+            if (e->is(web::T_canvas) && (key == "width" || key == "height")) {
+                page.canvases.erase(e);
+                page.repaint = true;
+            }
             if (op == "set" && (!e->hasAttr(key) || e->attrValue(key) != value)) {
                 if (!spend(key.size() + value.size() + 8)) return limit();
                 e->setAttr(key, value);
@@ -362,17 +378,27 @@ struct Script {
         }
         return JS_UNDEFINED;
     }
+    static uint64_t cpuTime()
+    {
+        timespec ts{};
+        if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts)) return base::nowMs();
+        return uint64_t(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
+    }
     static int interrupt(JSRuntime*, void* data)
     {
         auto* s = static_cast<Script*>(data);
-        if (s->page.cancel.load() || base::nowMs() >= s->cutoff) s->interrupted = true;
+        if (s->page.cancel.load() || base::nowMs() >= s->cutoff || cpuTime() >= s->cpuLimit)
+            s->interrupted = true;
         return s->interrupted;
     }
     void begin(unsigned budget)
     {
         JS_UpdateStackTop(runtime);
         calls = 0;
-        cutoff = base::nowMs() + budget;
+        // Do not charge time spent descheduled behind the compositor to
+        // short callbacks. An independent wall deadline still bounds them.
+        cpuLimit = cpuTime() + budget;
+        cutoff = base::nowMs() + budget + std::min(budget * 3, 1200u);
     }
     void exception(const string& source)
     {
@@ -445,7 +471,9 @@ struct Script {
     }
     void evaluate(const ScriptSource& source)
     {
-        begin(1800);
+        // Parsing a large bundle under TCG can dominate the load time.
+        // It happens on the loader, with cancellation independent of size.
+        begin(1800 + std::min<size_t>(5500, source.code.size() / 120));
         send("current", source.module ? nullptr : source.element);
         if (interrupted) return;
         auto result = JS_Eval(ctx, source.code.c_str(), source.code.size(), source.name.c_str(),
@@ -468,7 +496,7 @@ void Page::startScripts(const vector<ScriptSource>& sources)
         return;
     }
     script = engine;
-    uint64_t deadline = base::nowMs() + 6200;
+    uint64_t deadline = base::nowMs() + 12000;
     for (const auto& source : sources) {
         if (paused || cancel.load()) return;
         if (base::nowMs() > deadline) {

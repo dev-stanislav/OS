@@ -24,6 +24,8 @@ void Page::addHit(Rect r, web::Node* node)
     if (!node) return;
     auto* el = node->isElement() ? node->asElement() : node->parentElement();
     if (!el) return;
+    auto* style = web::styleOf(el);
+    if (style && style->pointerEventsNone) return;
     auto* control = el->closest(web::T_button);
     if (!control && (el->is(web::T_input) || el->is(web::T_textarea))) control = el;
     if (control && control->hasAttr("disabled")) return;
@@ -108,7 +110,10 @@ void Page::image(mk::Painter& p, Box* b, Rect r)
     auto* el = b->element();
     if (!el) return;
     const auto& s = *b->style;
-    if (b->image && b->image->pixels) {
+    if (el->is(web::T_canvas)) {
+        paintCanvas(p, el, r.inset(
+            {b->contentLeft(), b->contentTop(), b->border[1] + b->padding[1], b->border[2] + b->padding[2]}));
+    } else if (b->image && b->image->pixels) {
         Rect content = r.inset(
             {b->contentLeft(), b->contentTop(), b->border[1] + b->padding[1], b->border[2] + b->padding[2]});
         if (content.empty()) return;

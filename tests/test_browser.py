@@ -142,3 +142,62 @@ def test_javascript(context):
         vm.key("alt", "f4")
         wait_app(vm, "browser", False)
         power_off(vm)
+
+
+def test_canvas(context):
+    files = {
+        "/": """<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#141420}canvas{display:block}</style>
+        <canvas width="900" height="380"></canvas>
+        <script>
+        const surface = document.querySelector('canvas');
+        const pen = surface.getContext('2d');
+        const sprite = document.createElement('canvas');
+        sprite.width = sprite.height = 70;
+        const ink = sprite.getContext('2d');
+        ink.fillStyle = '#f03c84';
+        ink.translate(35, 35);
+        ink.beginPath();
+        ink.ellipse(0, 0, 28, 28, 0, 0, Math.PI * 2);
+        ink.fill();
+        pen.save();
+        pen.translate(70, 70);
+        pen.rotate(Math.PI);
+        pen.drawImage(sprite, -35, -35);
+        pen.restore();
+        const tile = pen.getImageData(45, 45, 50, 50);
+        if (tile.data.slice((25*50+25)*4,(25*50+26)*4).join() !== '240,60,132,255') throw Error('pixels');
+        pen.putImageData(tile, 250, 45);
+        pen.fillStyle = '#e2ca42';
+        pen.fillRect(0, 140, 900, 90);
+        pen.clearRect(30, 165, 55, 55);
+        const parts = [...new Intl.Segmenter().segment('A\\u0308🇺🇦')];
+        const watch = new IntersectionObserver(([item]) => {
+            if (item.isIntersecting && matchMedia('(min-width: 500px)').matches && parts.length === 2) {
+                watch.disconnect();
+                surface.animate([{opacity:0.5}, {opacity:1}], 100).finished.then(() => {
+                    pen.fillStyle = '#5092dc';
+                    pen.fillRect(0, 230, 900, 120);
+                });
+            }
+        });
+        watch.observe(surface);
+        surface.onclick = event => {
+            if (event.offsetX > 50 && event.offsetX < 90) {
+                pen.fillStyle = '#37bf68';
+                pen.fillRect(0, 230, 900, 120);
+            }
+        };
+        </script>"""
+    }
+    with website(files) as (url, _), context.vm("canvas", initrd=context.initrd, memory=768,
+                                               cmdline="console=ttyS0", pointer="usb-tablet") as vm:
+        login(vm)
+        open_url(vm, url + "/")
+        color(vm, (80, 146, 220))
+        color(vm, (240, 60, 132), 200, 201)
+        color(vm, (240, 60, 132), 405, 201)
+        color(vm, (226, 202, 66), 405, 321)
+        color(vm, (20, 20, 32), 182, 321)
+        vm.click(200, 201)
+        color(vm, (55, 191, 104))
+        power_off(vm)

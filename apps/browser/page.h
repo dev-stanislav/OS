@@ -29,6 +29,7 @@ struct Hit {
     Element* input = nullptr;
     Element* target = nullptr;
 };
+struct Canvas;
 struct Script;
 struct ScriptSource {
     Element* element;
@@ -53,7 +54,8 @@ struct Page : web::LayoutHost {
     std::shared_ptr<Script> script;
     bool allowJS = true, allowInline = true, allowHandlers = true, allowExternal = true, allowConnect = true;
     bool allowEval = true, paused = false, dirty = false, repaint = false, titleChanged = false;
-    bool readyPending = false;
+    bool readyPending = false, dark = false, reducedMotion = false, hidden = false;
+    web::MediaEnvironment environment() const { return {width, height, dark, reducedMotion}; }
     int executed = 0, failures = 0, inFlight = 0;
     uint64_t wake = 0;
     float viewTop = 0, scrollRequest = -1;
@@ -69,6 +71,8 @@ struct Page : web::LayoutHost {
     vector<Sheet> styles;
     std::map<string, web::ImageResource> resources;
     std::map<Element*, string> values;
+    std::map<Element*, std::shared_ptr<Canvas>> canvases;
+    void paintCanvas(mk::Painter&, Element*, Rect);
     std::map<Element*, std::shared_ptr<gfx_svg>> vectors;
     std::unique_ptr<web::StyleEngine> css;
     std::unique_ptr<web::LayoutTree> tree;

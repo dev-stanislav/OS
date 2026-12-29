@@ -281,10 +281,7 @@ void Page::layout(float w, float h, bool force)
         dirty = false;
     }
     css = std::make_unique<web::StyleEngine>(&doc);
-    web::MediaEnvironment env;
-    env.width = w;
-    env.height = h;
-    css->setEnvironment(env);
+    css->setEnvironment(environment());
     css->setBaseUrl(baseUrl);
     if (reader)
         css->addSheet(web::parseStylesheet(readingStyle, css->parseContext(baseUrl)));

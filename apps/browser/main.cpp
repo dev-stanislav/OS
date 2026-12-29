@@ -362,6 +362,11 @@ class Browser final : public View
     void update()
     {
         auto& t = tab();
+        for (auto& item : tabs)
+            if (item->page && item->page->hidden != (item.get() != &t)) {
+                item->page->hidden = item.get() != &t;
+                item->page->dispatch("visibility", nullptr, {}, item->page->hidden);
+            }
         backBtn->setEnabled(t.pos > 0 || bool(t.pending));
         nextBtn->setEnabled(!t.pending && t.pos + 1 < int(t.history.size()));
         reloadBtn->setEnabled(t.pending || t.page);
@@ -401,6 +406,7 @@ class Browser final : public View
         auto v = viewport();
         float w = v.w / tab().zoom, h = v.h / tab().zoom;
         bool changed = page()->width != w || page()->height != h;
+        bool relayout = page()->dirty;
         page()->layout(w, h);
         // Fire load handlers after a first layout, so they can read element
         // geometry. Layout and font caches are confined to the UI thread.
@@ -414,6 +420,7 @@ class Browser final : public View
             const auto& entry = tab().history[tab().pos];
             tab().top = entry.offset < 0 ? page()->anchor(web::urlFragment(entry.url)) : entry.offset;
         }
+        if (relayout && !tab().pending && !page()->readyPending) page()->dispatch("layout");
         if (!page()->needed.empty()) loadImages(tab().page);
         if (!tab().pending) page()->viewTop = tab().top = std::clamp(tab().top, 0.f, limit());
     }
@@ -464,6 +471,8 @@ class Browser final : public View
         t->pending = std::make_shared<Page>();
         auto pending = t->pending;
         pending->allowJS = javascript;
+        pending->dark = theme().dark;
+        pending->reducedMotion = theme().reduceMotion;
         pending->width = viewport().w > 32 ? viewport().w / t->zoom : 1020;
         pending->height = height() > 16 ? height() : 535;
         update();
