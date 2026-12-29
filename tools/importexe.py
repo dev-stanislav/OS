@@ -1,4 +1,4 @@
-"""Copy EXEs into the offline MiniOS user's Downloads/Windows directory.
+"""Copy applications and game packages into the offline MiniOS Downloads/Windows directory.
 
 The file is input data only. All changes are made to a temporary image on
 the same filesystem, checked and installed only after a successful readback.
@@ -26,13 +26,13 @@ LIMIT = 32 << 20
 
 def choose_files():
     if os.name != 'nt':
-        raise ValueError('Supply the path of a Windows .exe file')
+        raise ValueError('Supply the path of a Windows .exe, .zip, .msi or game folder')
     from tkinter import Tk, filedialog
     window = Tk()
     try:
         window.withdraw()
         return filedialog.askopenfilenames(parent=window, title='Import into MiniOS',
-                                           filetypes=[('Windows applications and games', '*.exe *.zip')])
+                                           filetypes=[('Windows applications and games', '*.exe *.zip *.msi')])
     finally:
         window.destroy()
 
@@ -136,6 +136,12 @@ def prepare(source):
         if not source.name or source.name.startswith('.') or len(name.encode('utf-8')) > 230:
             raise ValueError('Select a named game folder')
         return name, gamepacks.pack_directory(source), None
+    if source.suffix.lower() == '.msi':
+        import msipack
+        name = source.stem + '.zip'
+        if name.startswith('.') or len(name.encode('utf-8')) > 230:
+            raise ValueError('Choose a shorter MSI file name')
+        return name, msipack.convert(source), None
     if source.suffix.lower() == '.zip':
         if source.name.startswith('.') or len(source.name.encode('utf-8')) > 230:
             raise ValueError('Choose a shorter ZIP file name')

@@ -15,7 +15,15 @@ public:
             this->host->destroy();
         });
         primary = add<Button>(tr("Install"), [this] { proceed(); }, ButtonStyle::Primary);
-        options = add<ComboBox>(package.programs());
+        std::map<string, unsigned> names;
+        for (auto& path : package.programs()) ++names[base::lower(base::pathName(path))];
+        vector<string> choices;
+        for (auto& path : package.programs()) {
+            auto name = base::pathName(path);
+            if (names[base::lower(name)] > 1) name += "  ·  " + base::pathParent(path);
+            choices.push_back(name);
+        }
+        options = add<ComboBox>(std::move(choices));
         explanation = add<Label>();
         explanation->wrap = true;
         explanation->maxLines = 3;
@@ -82,7 +90,10 @@ public:
                 p.fill({23, 169, r.w - 46, 54}, 12, t.card);
                 p.icon("apps/winexe", {33, 178, 36, 36});
                 string label;
+                if (package.programs().size() > 3)
+                    label = std::to_string(package.programs().size()) + " EXE";
                 for (auto& path : package.programs()) {
+                    if (label.size() >= 100) break;
                     if (!label.empty()) label += "   ·   ";
                     label += base::pathName(path);
                 }
@@ -104,7 +115,7 @@ private:
 
 void review(wincompat::Package package, string error)
 {
-    auto* host = Window::create({.title = tr("Windows setup"), .size = {514, 316}, .minSize = {430, 316}});
+    auto* host = Window::create({.title = tr("Windows setup"), .size = {532, 352}, .minSize = {430, 352}});
     host->setContent<Installer>(host, std::move(package), std::move(error));
     host->show();
     host->activate();
