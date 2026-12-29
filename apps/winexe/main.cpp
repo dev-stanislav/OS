@@ -241,11 +241,13 @@ void browse(Window* host)
 
 void showInfo(Window* host)
 {
-    string text = tr("Simple Windows x86 and x64 programs can use the console, dialogs, controls and basic drawing.");
+    string text = tr("Small x86 and x64 programs can use the console, dialogs, GDI and some 2D DirectDraw features.");
     text += "\n\n";
-    text += tr("Simple setups and ZIP games up to 32 MiB. No .NET, drivers, external DLLs or network.");
+    text += tr("Open a setup EXE or ZIP up to 32 MiB. For folders, NSIS, "
+               "7z self-extractors and MSI with embedded CABs, use Import EXE.cmd in Windows.");
     text += "\n\n";
-    text += tr("Open an EXE in Files, or press Win+R and type Counter.exe. For the console, try winrun Hello32.exe.");
+    text += tr("Try Install games or press Win+R and enter Counter.exe. "
+               "No .NET, Direct3D, drivers, external DLLs or network in the interpreter.");
     showAlert(host, {tr("Compatibility"), text, {tr("OK")}});
 }
 
