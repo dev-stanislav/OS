@@ -308,6 +308,10 @@ void Surface::focusChanged(bool focused)
 bool Surface::keyDown(const KeyEvent& e)
 {
     if (run.window().modal && (e.code == KEY_ENTER || e.code == KEY_KPENTER || e.code == KEY_ESC)) return false;
+    if (e.code == KEY_ENTER || e.code == KEY_KPENTER) {
+        for (const auto& item : run.window().controls)
+            if (item.kind == ControlKind::Button && item.visible && item.enabled && (item.style & 15) == 1) return false;
+    }
     unsigned vk = virtualKey(e);
     if (e.mods.super || ((e.mods.ctrl || e.mods.alt) && vk != 17 && vk != 18) || e.code == KEY_TAB) return false;
     if (!vk && e.text.empty()) return false;

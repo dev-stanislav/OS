@@ -249,6 +249,11 @@ user: $(PROGRAMS)
 
 # These are Windows input files for wincompat, never host build tools.
 WIN_EXAMPLES := $(patsubst examples/windows/%.c,$(STAGE)/Library/Windows/%.exe,$(wildcard examples/windows/*.c))
+WIN_EXAMPLES += $(STAGE)/Library/Windows/ArcadeSetup.exe
+WIN_ARCADE := examples/windows/win.h $(wildcard examples/windows/games/*) tools/arcade.py tools/winexamples.py
+$(STAGE)/Library/Windows/ArcadeSetup.exe: $(WIN_ARCADE)
+	$(call say,PE,$@)
+	$(Q)$(PYTHON) tools/arcade.py $@
 $(STAGE)/Library/Windows/%.exe: examples/windows/%.c examples/windows/win.h tools/winexamples.py
 	$(call say,PE,$@)
 	$(Q)$(PYTHON) tools/winexamples.py $@

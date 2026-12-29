@@ -321,6 +321,7 @@ static void validation()
 }
 
 int graphics(const string& image);
+int games(const string& installer);
 
 int main(int argc, char** argv)
 {
@@ -331,6 +332,7 @@ int main(int argc, char** argv)
     storage();
     failed += graphics(example("Hello32.exe"));
     failed += graphics(example("Echo64.exe"));
+    failed += games(example("ArcadeSetup.exe"));
     for (int i = 2; i < argc; ++i) {
         if (string(argv[i]) == "--crt-examples" && i + 1 < argc) folder = argv[++i];
         else if (string(argv[i]) == "--mingw") folder = argv[1];

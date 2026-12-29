@@ -201,6 +201,18 @@ bool Decoder::vectorOp(unsigned op)
         for (unsigned i = 0; i < 128 / width; ++i) replace(dest, i, width, lane(i & 1 ? y : x, start + i / 2, width));
         return true;
     }
+    case 0x63: case 0x67: case 0x6b: { // PACKSSWB, PACKUSWB, PACKSSDW
+        if (!small) return false;
+        const unsigned width = op == 0x6b ? 16 : 8;
+        const int low = op == 0x67 ? 0 : -int(sign(width));
+        const int high = op == 0x67 ? 255 : int(sign(width)) - 1;
+        const Vec128 halves[] = {dest, load(16)};
+        for (unsigned i = 0; i < 128 / width; ++i) {
+            auto x = lane(halves[i / (64 / width)], i % (64 / width), width * 2);
+            replace(dest, i, width, std::clamp(signed32(extend(x, width * 2)), low, high));
+        }
+        return true;
+    }
     case 0x74: case 0x75: case 0x76: case 0xd4:
     case 0xf8: case 0xf9: case 0xfa: case 0xfb: case 0xfc: case 0xfd: case 0xfe: {
         if (!small) return false;

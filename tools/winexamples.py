@@ -10,12 +10,15 @@ SOURCES = ROOT / 'examples' / 'windows'
 CONSOLE = {'Hello32', 'Echo64'}
 
 
-def build(source, output, x86, console, optimize='-O2'):
+def build(source, output, x86, console, optimize='-O2', resources=None):
     """Create import libraries from the examples' shared declaration list."""
     # Clang may emit calls for struct copies and initializers even when
     # compiling freestanding C. Only referenced imports survive /opt:ref.
     imports = {'msvcrt': ['memset', 'memcpy', 'memmove']}
-    declarations = (SOURCES / 'win.h').read_text(encoding='utf-8') + '\n' + source.read_text(encoding='utf-8')
+    headers = [SOURCES / 'win.h']
+    if source.parent == SOURCES / 'games':
+        headers.append(source.parent / 'arcade.h')
+    declarations = '\n'.join(path.read_text(encoding='utf-8') for path in [*headers, source])
     for library, count, name in re.findall(r'^WIN\((\w+), (\d+), [^,]+, (\w+),', declarations, re.M):
         imports.setdefault(library, []).append(f'{name}@{count}' if x86 else name)
     for name in re.findall(r'^CRT\([^,]+, (\w+),', declarations, re.M):
@@ -39,6 +42,8 @@ def build(source, output, x86, console, optimize='-O2'):
             subprocess.run(['llvm-dlltool', '-m', 'i386' if x86 else 'i386:x86-64', '-k', '-d', str(definition),
                             '-l', str(lib)], check=True)
             libs.append(str(lib))
+        if resources:
+            libs.append(str(resources))
         subprocess.run(['lld-link', '/nologo', '/timestamp:0', '/entry:start', '/nodefaultlib', '/opt:ref',
                         f'/subsystem:{subsystem}', f'/machine:{machine}', f'/out:{output}', str(obj), *libs], check=True)
 

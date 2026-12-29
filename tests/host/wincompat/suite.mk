@@ -1,10 +1,15 @@
 HOST_SUITES += wincompat
 wincompat_SRC := tests/host/wincompat/main.cpp tests/host/wincompat/graphics.cpp
+wincompat_SRC += tests/host/wincompat/games.cpp
 wincompat_SRC += $(patsubst ../../%,%,$(wildcard ../../lib/wincompat/*.cpp))
 wincompat_CFLAGS := -I$(ROOT)/lib/wincompat/include -I$(ROOT)/lib/wincompat
 wincompat_ARGS := build/host/wincompat/examples
 wincompat_IMAGES := $(patsubst ../../examples/windows/%.c,$(OUT)/wincompat/examples/%.exe,$(wildcard ../../examples/windows/*.c))
 $(OUT)/wincompat/test: | $(wincompat_IMAGES)
+$(OUT)/wincompat/test: | $(OUT)/wincompat/examples/ArcadeSetup.exe
+arcade_SRC := ../../examples/windows/win.h $(wildcard ../../examples/windows/games/*) ../../tools/arcade.py
+$(OUT)/wincompat/examples/ArcadeSetup.exe: $(arcade_SRC) ../../tools/winexamples.py
+	@python3 -B ../../tools/arcade.py $@
 $(OUT)/wincompat/examples/%.exe: ../../examples/windows/%.c ../../examples/windows/win.h ../../tools/winexamples.py
 	@python3 ../../tools/winexamples.py $@
 
