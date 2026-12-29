@@ -12,7 +12,9 @@ CONSOLE = {'Hello32', 'Echo64'}
 
 def build(source, output, x86, console, optimize='-O2'):
     """Create import libraries from the examples' shared declaration list."""
-    imports = {}
+    # Clang may emit calls for struct copies and initializers even when
+    # compiling freestanding C. Only referenced imports survive /opt:ref.
+    imports = {'msvcrt': ['memset', 'memcpy', 'memmove']}
     declarations = (SOURCES / 'win.h').read_text(encoding='utf-8') + '\n' + source.read_text(encoding='utf-8')
     for library, count, name in re.findall(r'^WIN\((\w+), (\d+), [^,]+, (\w+),', declarations, re.M):
         imports.setdefault(library, []).append(f'{name}@{count}' if x86 else name)
