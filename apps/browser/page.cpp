@@ -301,8 +301,9 @@ void Page::layout(float w, float h, bool force)
     width = w;
     height = h;
     tree.reset();
-    // Inline declarations cache values and calc handles from their original
-    // style engine. A new engine must parse the current attributes again.
+    hitsDirty = true;
+    // Reset boxes, parsed inline styles and calc handles. Author sheets
+    // below can be shared independently across layout generations.
     for (auto* n = doc.firstChild; n; n = n->nextInOrder())
         if (auto* e = n->asElement()) e->extra.reset();
     if (dirty) {
@@ -311,26 +312,38 @@ void Page::layout(float w, float h, bool force)
         vectors.clear();
         dirty = false;
     }
-    css = std::make_unique<web::StyleEngine>(&doc);
-    css->setEnvironment(environment());
-    css->setBaseUrl(baseUrl);
+    // Keep parsed author and user-agent rules across text changes. Check
+    // the ordered sources, including dynamically edited or disabled styles.
+    vector<AppliedSheet> sources;
     if (reader)
-        css->addSheet(web::parseStylesheet(readingStyle, css->parseContext(baseUrl)));
+        sources.push_back({nullptr, readingStyle});
     else {
-        unsigned count = 0;
-        for (auto* n = doc.firstChild; n && count < 60; n = n->nextInOrder()) {
+        for (auto* n = doc.firstChild; n && sources.size() < 60; n = n->nextInOrder()) {
             auto* e = n->asElement();
             if (!e || e->hasAttr("disabled")) continue;
             if (e->is(web::T_style)) {
-                css->addSheet(web::parseStylesheet(e->textContent(), css->parseContext(baseUrl)));
-                count++;
+                sources.push_back({nullptr, e->textContent()});
             } else if (e->is(web::T_link)) {
                 for (const auto& sheet : styles)
                     if (sheet.owner == e && sheet.url == web::resolveUrl(baseUrl, e->attrValue("href"))) {
-                        css->addSheet(web::parseStylesheet(sheet.content, css->parseContext(sheet.url)));
-                        count++;
+                        sources.push_back({&sheet, {}});
+                        break;
                     }
             }
+        }
+    }
+    if (!css) {
+        css = std::make_unique<web::StyleEngine>(&doc);
+        css->setBaseUrl(baseUrl);
+    }
+    css->setEnvironment(environment());
+    if (sources != appliedStyles) {
+        css->clearSheets();
+        appliedStyles = std::move(sources);
+        for (const auto& sheet : appliedStyles) {
+            const auto* ext = sheet.external;
+            css->addSheet(web::parseStylesheet(ext ? ext->content : sheet.embedded,
+                                               css->parseContext(ext ? ext->url : baseUrl)));
         }
     }
     css->rebuild();

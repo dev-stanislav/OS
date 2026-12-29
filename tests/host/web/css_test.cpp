@@ -450,6 +450,32 @@ q::before { content: "<<" } #p::after { content: counter(x) " - " attr(title); c
     CHECK(styleData(d.byId("li"))->marker != nullptr);
 }
 
+TEST(css_inline_paint_without_reflow) {
+    StyledDoc d("<style>#card { width: 140px; opacity: .75 }</style><div id=card></div>");
+    auto* card = d.byId("card");
+    const auto* previous = styleOf(card);
+    card->setAttr("style", "opacity: .25; background-color: #8273ab");
+    CHECK(d.engine->refreshPaintAttribute(card));
+    CHECK(styleOf(card) == previous);
+    CHECK_NEAR(d.style("card").opacity, .25, .001);
+    CHECK_EQ(d.style("card").backgroundColor.argb, 0xff8273abu);
+    card->removeAttr("style");
+    CHECK(d.engine->refreshPaintAttribute(card));
+    CHECK_NEAR(d.style("card").opacity, .75, .001);
+    card->setAttr("style", "width: 350px");
+    CHECK(!d.engine->refreshPaintAttribute(card));
+
+    StyledDoc dependent("<style>[style] + p { width: 20px }</style><div id=item></div><p>Text</p>");
+    auto* item = dependent.byId("item");
+    item->setAttr("style", "opacity: .1");
+    CHECK(!dependent.engine->refreshPaintAttribute(item));
+
+    StyledDoc nested("<div id=outer><span style='opacity: inherit'>Child</span></div>");
+    auto* outer = nested.byId("outer");
+    outer->setAttr("style", "opacity: .3");
+    CHECK(!nested.engine->refreshPaintAttribute(outer));
+}
+
 TEST(css_hostile_input) {
     // Unbalanced and deeply nested constructs must not crash or hang.
     std::string deep;

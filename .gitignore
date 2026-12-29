@@ -15,6 +15,7 @@ Desktop.ini
 # Build system output
 /build/
 /images/
+/tools/rippleview/target/
 __pycache__/
 *.pyc
 *.o

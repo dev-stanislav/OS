@@ -2,6 +2,7 @@
 import base64
 import contextlib
 import http.server
+import os
 import threading
 import time
 
@@ -101,7 +102,15 @@ def test_javascript(context):
             xhr.onload = () => {
                 if (denied === 2 && values.ok && JSON.parse(xhr.responseText).number === 42 &&
                     button.getBoundingClientRect().width > 100) {
-                    setTimeout(() => requestAnimationFrame(() => set('#285cce')), 80);
+                    let callbacks = 0;
+                    const canceled = requestAnimationFrame(() => { callbacks = -100; });
+                    cancelAnimationFrame(canceled);
+                    const complete = () => { if (++callbacks === 3) set('#285cce'); };
+                    requestAnimationFrame(() => {
+                        complete();
+                        requestAnimationFrame(complete);
+                    });
+                    setTimeout(complete, 80);
                 }
             };
             xhr.send();
@@ -249,3 +258,79 @@ def test_web_storage(context):
         open_url(vm, site + "/")
         color(vm, (222, 139, 35))
         power_off(vm)
+
+
+# Optional because the portable build and Linux CI do not require Windows ANGLE.
+if os.name == "nt" and os.environ.get("RIPPLE_ANGLE_DIR"):
+    def test_webgl(context):
+        from tools.ripplegl import Driver
+        files = {"/": """<!doctype html><title>GPU triangle</title>
+<style>body{background:#98424e;margin:0}canvas{display:block;width:100%;height:540px}</style>
+<body><canvas width=512 height=300></canvas><script>
+const canvas = document.querySelector('canvas'), gl = canvas.getContext('webgl');
+if (!gl) {
+    document.body.style.background = '#12528c';
+} else {
+    if (canvas.getContext('2d') || gl !== canvas.getContext('experimental-webgl')) throw Error('context');
+    const program = gl.createProgram();
+    const attach = (kind, code) => {
+        const s = gl.createShader(kind);
+        gl.shaderSource(s, code);
+        gl.compileShader(s);
+        if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(s));
+        gl.attachShader(program, s);
+    };
+    attach(gl.VERTEX_SHADER, 'attribute vec2 pt; void main(){gl_Position=vec4(pt,0.,1.);}');
+    attach(gl.FRAGMENT_SHADER, 'precision mediump float;uniform vec3 tint; void main(){gl_FragColor=vec4(tint,1.);}');
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+    gl.useProgram(program);
+    const a = gl.getAttribLocation(program, 'pt'), color = gl.getUniformLocation(program, 'tint');
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, -1,-1, 1,-1, 0,1]).subarray(1), gl.STATIC_DRAW);
+    gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
+    gl.enableVertexAttribArray(a);
+    gl.clearColor(.1,.2,.6,1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.uniform3f(color,1,0,0);
+    gl.drawArrays(gl.TRIANGLES,0,3);
+    const pixel = new Uint8Array(4);
+    gl.readPixels(256,150,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+    if (pixel[0] !== 255 || pixel[1] !== 0 || gl.getError()) throw Error('readback');
+    // Flush on the exact packet boundary, then require both the timer and
+    // the frame callback before showing the success colour.
+    for (let i = 0; i < 127; i++) gl.clearColor(.1,.2,.6,1);
+    gl.flush();
+    let fired = 0;
+    function repaint() {
+        if (++fired !== 2) return;
+        gl.uniform3fv(color, new Float32Array([.25,.88,.55]));
+        gl.drawArrays(gl.TRIANGLES,0,3);
+    }
+    setTimeout(repaint, 1);
+    requestAnimationFrame(() => {
+        requestAnimationFrame(repaint);
+    });
+    document.addEventListener('click', () => {
+        gl.uniform3f(color,1,.75,.25);
+        gl.drawArrays(gl.TRIANGLES,0,3);
+    });
+}
+</script>"""}
+        with website(files) as (url, _):
+            driver = Driver(os.environ["RIPPLE_ANGLE_DIR"], debug=True)
+            try:
+                with context.vm("webgl", initrd=context.initrd, memory=768,
+                                cmdline="console=ttyS0 " + driver.option, pointer="usb-tablet") as vm:
+                    login(vm)
+                    open_url(vm, url + "/")
+                    for attempt in range(2):
+                        if attempt:
+                            vm.key("ctrl", "r")
+                        color(vm, (64, 224, 140))
+                        color(vm, (26, 51, 153), 195, 215)
+                        vm.click(650, 416)
+                        color(vm, (255, 191, 64))
+                    power_off(vm)
+            finally:
+                driver.stop()

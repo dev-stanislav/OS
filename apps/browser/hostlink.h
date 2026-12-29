@@ -1,0 +1,29 @@
+// Fixed QEMU user-network endpoints supplied by the local launcher.
+#pragma once
+#include <cstdint>
+#include <string>
+
+namespace ripple
+{
+enum class Helper { Graphics, Video };
+
+struct Endpoint {
+    int port = 0;
+    std::string hello;
+    explicit Endpoint(Helper service);
+};
+
+class HostLink
+{
+    int fd = -1;
+    bool wait(short events, uint64_t until);
+
+public:
+    HostLink() = default;
+    HostLink(const HostLink&) = delete;
+    HostLink& operator=(const HostLink&) = delete;
+    ~HostLink();
+    bool open(const Endpoint& host);
+    bool transfer(void* buffer, size_t size, bool sending, uint64_t until);
+};
+}

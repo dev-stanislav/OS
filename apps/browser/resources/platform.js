@@ -274,8 +274,13 @@
             getPropertyValue(key) { return declarations(el).get(key) || ''; },
             setProperty(key, value, priority = '') {
                 const props = declarations(el);
-                if (value === '' || value == null) props.delete(key);
-                else props.set(key, String(value) + (priority === 'important' ? ' !important' : ''));
+                if (value === '' || value == null) {
+                    if (!props.delete(key)) return;
+                } else {
+                    const next = String(value) + (priority === 'important' ? ' !important' : '');
+                    if (props.get(key) === next) return;
+                    props.set(key, next);
+                }
                 this.cssText = [...props].map(([k, v]) => k + ': ' + v + ';').join(' ');
             },
             removeProperty(key) {
@@ -556,6 +561,8 @@
             set(v) { this._state[key] = v; }
         });
     }
+    let openWebGL = null;
+    /* WebGL driver */
     class HTMLCanvasElement extends Element {
         get width() { return Number(this.getAttribute('width') ?? 300); }
         set width(value) { this.setAttribute('width', Math.max(0, value | 0)); }
@@ -565,10 +572,14 @@
             super.setAttribute(key, value);
             if (key === 'width' || key === 'height') contexts.get(this)?._reset();
         }
-        getContext(type) {
-            if (type !== '2d') return null;
-            if (!contexts.has(this)) contexts.set(this, new CanvasRenderingContext2D(this));
-            return contexts.get(this);
+        getContext(type, options) {
+            const twoD = type === '2d', webgl = type === 'webgl' || type === 'experimental-webgl';
+            if (!twoD && !webgl) return null;
+            let ctx = contexts.get(this);
+            if (ctx) return twoD === (ctx instanceof CanvasRenderingContext2D) ? ctx : null;
+            ctx = twoD ? new CanvasRenderingContext2D(this) : openWebGL?.(this, options) ?? null;
+            if (ctx) contexts.set(this, ctx);
+            return ctx;
         }
     }
     Object.assign(win, { CanvasRenderingContext2D, CanvasGradient, ImageData });
@@ -688,11 +699,18 @@
         Object.defineProperty(location, key, { get() { return new URL(this.href)[key]; } });
 
     const timers = new Map(), requests = new Map();
-    let sequence = 0;
+    let sequence = 0, ticking = false;
     function arm() {
-        let next = Infinity;
-        for (const item of timers.values()) next = Math.min(item.when, next);
-        native('wake', 0, next === Infinity ? -1 : Math.max(0, next - clock()));
+        if (ticking) return; // timer mutations in a batch share one native wake-up
+        // While an async frame is pending, ordinary timers still run.
+        let next = Infinity, frame = Infinity;
+        for (const item of timers.values()) {
+            if (item.frame) frame = Math.min(item.when, frame);
+            else next = Math.min(item.when, next);
+        }
+        const now = clock();
+        const delay = when => when === Infinity ? -1 : Math.max(0, Math.ceil(when - now));
+        native('wake', 0, delay(next), delay(frame));
     }
     function schedule(fn, delay, repeat, frame, args) {
         if (timers.size >= 128) throw new RangeError('too many timers');
@@ -706,17 +724,22 @@
         arm();
         return id;
     }
-    function tick() {
+    function tick(drawing) {
         const now = clock();
         let budget = 24;
-        for (const [id, timer] of [...timers]) {
-            if (!timers.has(id) || timer.when > now) continue;
-            if (timer.repeat) timer.when = now + timer.delay;
-            else timers.delete(id);
-            run(timer.fn, win, timer.frame ? [now] : timer.args);
-            if (--budget === 0) break;
+        ticking = true;
+        try {
+            for (const [id, timer] of [...timers]) {
+                if (!timers.has(id) || timer.when > now || (drawing && timer.frame)) continue;
+                if (timer.repeat) timer.when = now + timer.delay;
+                else timers.delete(id);
+                run(timer.fn, win, timer.frame ? [now] : timer.args);
+                if (--budget === 0) break;
+            }
+        } finally {
+            ticking = false;
+            arm();
         }
-        arm();
     }
     const cancelTimer = id => { timers.delete(Number(id)); arm(); };
 
@@ -1042,7 +1065,7 @@
         alert: value => native('alert', 0, String(value)),
         setTimeout: (fn, delay, ...args) => schedule(fn, delay, false, false, args),
         setInterval: (fn, delay, ...args) => schedule(fn, delay, true, false, args),
-        requestAnimationFrame: fn => schedule(fn, 32, false, true, []),
+        requestAnimationFrame: fn => schedule(fn, 16, false, true, []),
         cancelAnimationFrame: cancelTimer, clearTimeout: cancelTimer, clearInterval: cancelTimer,
         queueMicrotask: fn => Promise.resolve().then(fn).catch(report),
         scrollTo: (x, y) => native('scroll', 0, Number(x?.top ?? y ?? 0)),
@@ -1097,7 +1120,7 @@
             }
             return false;
         }
-        if (type === 'tick') { tick(); return false; }
+        if (type === 'tick') { tick(x); return false; }
         if (type === 'visibility') {
             hidden = !!x;
             document.dispatchEvent(new Event('visibilitychange'));

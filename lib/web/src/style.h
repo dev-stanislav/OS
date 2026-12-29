@@ -307,6 +307,7 @@ struct ElementStyle : ElementExtra {    // attached to Element::extra by the eng
     std::shared_ptr<DeclarationBlock> inlineStyle;      // parsed style attribute
     std::shared_ptr<DeclarationBlock> hints;            // presentational attributes
     bool inlineStyleParsed = false, hintsParsed = false;
+    bool inheritsInlinePaint = false;
     void* box = nullptr;                // primary layout box (layout.h)
     std::unique_ptr<ElementExtra> control;      // form control state (forms.h)
 };
@@ -343,6 +344,9 @@ public:
     // Recomputes the styles of a subtree; returns PF_LAYOUT when layout is
     // affected, 1 when only painting is, 0 when nothing changed.
     int restyleSubtree(Element* root);
+    // Recompute an inline paint-only edit in place when no other box can
+    // depend on it. False asks the caller for a normal style/layout pass.
+    bool refreshPaintAttribute(Element* element);
     // True when some selector tests `state` (ES_HOVER, ...) so that a change
     // of that state on `e` can alter styles.
     bool stateMatters(const Element* e, uint16_t state) const;
@@ -398,6 +402,7 @@ private:
     std::vector<uint32_t> universal_;
     std::vector<const Selector*> stateSelectors_;
     bool siblingRules_ = false;
+    bool styleAttributeRules_ = false;
     uint16_t usedStates_ = 0;
     ComputedStyle initial_;
     float rootFontSize_ = 16;

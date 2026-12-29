@@ -19,18 +19,83 @@ bool visible(Rect r, float w, float h)
            r.bottom() > 0;
 }
 }
-void Page::addHit(Rect r, web::Node* node)
+bool Page::addHit(Rect r, web::Node* node)
 {
-    if (!node) return;
+    // Keep the last frame's hit regions for canvas updates. Resolving a
+    // relative link can involve file lookups for locally saved pages.
+    if (!node || (!hitsDirty && hover.empty())) return false;
     auto* el = node->isElement() ? node->asElement() : node->parentElement();
-    if (!el) return;
+    if (!el) return false;
+    auto url = link(el);
+    bool hovered = !hover.empty() && url == hover;
+    if (!hitsDirty) return hovered;
     auto* style = web::styleOf(el);
-    if (style && style->pointerEventsNone) return;
+    if (style && style->pointerEventsNone) return hovered;
     auto* control = el->closest(web::T_button);
     if (!control && (el->is(web::T_input) || el->is(web::T_textarea))) control = el;
-    if (control && control->hasAttr("disabled")) return;
-    auto url = link(el);
+    if (control && control->hasAttr("disabled")) return hovered;
     if (control || !url.empty() || (script && !paused)) hits.push_back({r, std::move(url), control, el});
+    return hovered;
+}
+void Page::paintGradient(mk::Painter& p, const web::Gradient& gradient, Rect r, float curve)
+{
+    const auto& stops = gradient.stops;
+    bool radial = gradient.kind == web::Gradient::Radial;
+    float cx = radial ? css->resolve(gradient.centerX, r.w) : 0;
+    float cy = radial ? css->resolve(gradient.centerY, r.h) : 0;
+    float range = std::max(r.w, r.h) * .82f;
+    if (!radial)
+        range = std::clamp(css->resolve(stops.front().position, r.h), 0.f, r.h);
+    else if (!stops.back().position.isAuto())
+        range = css->resolve(stops.back().position, range);
+    auto from = stops.front().color.argb, to = stops.back().color.argb;
+    auto draw = [&](mk::Painter& target, Rect box) {
+        if (!radial) {
+            target.gradient({box.x, box.y + range, box.w, box.h - range}, curve, from, to);
+        } else if (auto* path = gfx_path_create()) {
+            auto paint = gfx_paint_radial(box.x + cx, box.y + cy, std::max(1.f, range), from, to);
+            gfx_path_rrect(path, {box.x, box.y, box.w, box.h}, curve);
+            gfx_fill_path(target.canvas(), path, &paint, GFX_NONZERO);
+            gfx_path_destroy(path);
+        }
+    };
+
+    // A CSS rebuild replaces every gradient object. Key by resolved paint
+    // values so a moving canvas or a changed caption can reuse the background.
+    constexpr int budget = 3 * 1024 * 1024; // pixels per active document
+    if (!script || r.w < 1 || r.h < 1 || r.w > 4096 || r.h > 4096 || r.w * r.h < 4096 ||
+        r.w * r.h > budget / 2 || r.w != int(r.w) || r.h != int(r.h)) {
+        draw(p, r);
+        return;
+    }
+    GradientKey key{int(r.w), int(r.h), curve, cx, cy, range, from, to, radial};
+    int occupied = key.width * key.height;
+    for (auto it = gradients.begin(); it != gradients.end(); ++it) {
+        if (it->key == key) {
+            p.image(it->image, r);
+            std::rotate(it, it + 1, gradients.end());
+            return;
+        }
+        occupied += it->key.width * it->key.height;
+    }
+    while (!gradients.empty() && (occupied > budget || gradients.size() >= 12)) {
+        const auto& old = gradients.front().key;
+        occupied -= old.width * old.height;
+        gradients.erase(gradients.begin());
+    }
+    auto* tile = gfx_surface_create(key.width, key.height);
+    if (!tile) {
+        draw(p, r);
+        return;
+    }
+    gfx_canvas canvas;
+    gfx_canvas_init(&canvas, tile);
+    mk::Painter target(&canvas);
+    draw(target, {0, 0, r.w, r.h});
+    gfx_canvas_finish(&canvas);
+    tile->opaque = !curve && (radial || range == 0) && (from >> 24) == 255 && (to >> 24) == 255;
+    gradients.push_back({key, mk::Image(tile)});
+    p.image(gradients.back().image, r);
 }
 void Page::paintSurface(mk::Painter& p, Box* b, Rect r)
 {
@@ -44,24 +109,7 @@ void Page::paintSurface(mk::Painter& p, Box* b, Rect r)
             const auto& layer = layers[i];
             const auto& img = layer.image;
             if (img.gradient && img.gradient->stops.size() >= 2) {
-                const auto& colors = img.gradient->stops;
-                if (img.gradient->kind == web::Gradient::Radial) {
-                    if (auto* path = gfx_path_create()) {
-                        float cx = r.x + css->resolve(img.gradient->centerX, r.w);
-                        float cy = r.y + css->resolve(img.gradient->centerY, r.h);
-                        float range = std::max(r.w, r.h) * .82f;
-                        if (!colors.back().position.isAuto()) range = css->resolve(colors.back().position, range);
-                        auto grad = gfx_paint_radial(cx, cy, std::max(1.f, range), colors.front().color.argb,
-                                                     colors.back().color.argb);
-                        gfx_path_rrect(path, {r.x, r.y, r.w, r.h}, curve);
-                        gfx_fill_path(p.canvas(), path, &grad, GFX_NONZERO);
-                        gfx_path_destroy(path);
-                    }
-                    continue;
-                }
-                float start = std::clamp(css->resolve(colors.front().position, r.h), 0.f, r.h);
-                p.gradient({r.x, r.y + start, r.w, r.h - start}, curve, colors.front().color.argb,
-                           colors.back().color.argb);
+                paintGradient(p, *img.gradient, r, curve);
             } else if (img.kind == web::BgImage::Url) {
                 auto it = backgrounds.find(img.url);
                 if (it == backgrounds.end() || !it->second) continue;
@@ -97,13 +145,7 @@ void Page::paintSurface(mk::Painter& p, Box* b, Rect r)
             p.fill(e, s.borderColor[i].argb);
         }
     }
-    if (el && el->is(web::T_a)) {
-        string href = link(el);
-        if (!href.empty()) {
-            if (hover == href) p.fill(r, curve, 0x1a1977ff);
-        }
-    }
-    addHit(r, el);
+    if (addHit(r, el) && el && el->is(web::T_a)) p.fill(r, curve, 0x1a1977ff);
 }
 void Page::image(mk::Painter& p, Box* b, Rect r)
 {
@@ -139,7 +181,6 @@ void Page::image(mk::Painter& p, Box* b, Rect r)
     } else {
         p.text(el->attrValue("alt"), r, {14}, s.color.argb);
     }
-    addHit(r, el);
 }
 void Page::fragment(mk::Painter& p, const web::Fragment& f, Rect r)
 {
@@ -154,8 +195,7 @@ void Page::fragment(mk::Painter& p, const web::Fragment& f, Rect r)
     const auto& s = *b->style;
     auto& font = b->font;
     if (!font.face || font.size < 1 || font.size > 512) return;
-    string href = link(b->node);
-    addHit(r, b->node);
+    bool hovered = addHit(r, b->node);
     auto col = s.color.argb;
     float baseline = r.y + f.baseline;
     std::string_view text(b->text.data() + f.start, f.length);
@@ -195,7 +235,7 @@ void Page::fragment(mk::Painter& p, const web::Fragment& f, Rect r)
         gfx_draw_text(p.canvas(), font.face, font.size, r.right(), baseline, f.ellipsis ? "…" : "-",
                       f.ellipsis ? 3 : 1, col);
     auto flags = s.inheritedDecorations | s.textDecoration;
-    if ((flags & web::TD_UNDERLINE) || (!hover.empty() && hover == href)) p.hline(r.x, baseline + 2, r.w, col);
+    if ((flags & web::TD_UNDERLINE) || hovered) p.hline(r.x, baseline + 2, r.w, col);
     if (flags & web::TD_LINE_THROUGH) p.hline(r.x, baseline - font.size * .3f, r.w, col);
 }
 void Page::drawBox(mk::Painter& p, Box* b, float x, float y, float top)
@@ -264,8 +304,14 @@ void Page::drawBox(mk::Painter& p, Box* b, float x, float y, float top)
 }
 void Page::paint(mk::Painter& p, float top)
 {
-    hits.clear();
-    if (!tree) return;
+    if (!tree) {
+        hits.clear();
+        hitsDirty = true;
+        return;
+    }
+    bool scripts = script && !paused;
+    hitsDirty = hitsDirty || top != hitTop || scripts != hitScripts;
+    if (hitsDirty) hits.clear();
     auto* root = tree->root();
     mk::Color bg = 0xffffffff;
     for (auto* e : {doc.documentElement(), doc.body()}) {
@@ -278,5 +324,8 @@ void Page::paint(mk::Painter& p, float top)
     }
     p.fill({0, 0, width, height}, bg);
     drawBox(p, root, 0, -top, top);
+    hitTop = top;
+    hitScripts = scripts;
+    hitsDirty = false;
 }
 }

@@ -5,6 +5,7 @@ the licence text of its component; `make lint` checks that nothing is missing he
 
 | Component | Where | Licence |
 |---|---|---|
+| [webview2-com 0.39.1](https://github.com/wravery/webview2-rs/tree/edc2caf886175ccaebe86078c9cfe1ae2a187328), [windows 0.62.2](https://github.com/microsoft/windows-rs), serde, serde_json, anyhow, url and tempfile | Optional Windows helper in `tools/rippleview`. Versions pinned by Cargo.lock | MIT or dual MIT/Apache-2.0. Transitive Unicode data and ICU4X crates include Unicode-3.0 notices. |
 | [QuickJS 2026-06-04](https://bellard.org/quickjs/quickjs-2026-06-04.tar.xz) | `lib/quickjs/vendor` | MIT, see LICENSE. Core engine only. MiniOS uses its own malloc.h and disables Atomics. Trailing whitespace is trimmed. |
 | Lua | `userspace/ports/lua` | MIT |
 | Tiny C Compiler | `userspace/ports/tcc` | LGPL 2.1, see COPYING and individual files |
@@ -19,6 +20,11 @@ the licence text of its component; `make lint` checks that nothing is missing he
 | JetBrains Mono 2.304, subset | `assets/dist/Fonts`, glyphs rendered into the kernel's console font | SIL Open Font License 1.1 |
 | Mozilla's root certificates 2.94 | `assets/dist/Certificates` | MPL 2.0 |
 | BearSSL 0.6 in the frozen 0.1 kernel | `kernel/third_party/bearssl` | MIT |
+
+The optional Windows process links the Microsoft WebView2 SDK loader via
+webview2-com-sys. The [Microsoft WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)
+is supplied by Windows or installed separately. Neither the loader nor the
+runtime is part of the guest OS. YouTube is loaded live over HTTPS.
 
 Bootable images additionally contain GRUB 2 (GPL 3 or later), built and shipped
 by the machine which runs `make iso` or `make disk`; its source is available from

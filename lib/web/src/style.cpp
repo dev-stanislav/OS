@@ -266,11 +266,16 @@ void StyleEngine::setEnvironment(const MediaEnvironment& env) { env_ = env; }
 void StyleEngine::clearSheets() { sheets_.clear(); }
 void StyleEngine::addSheet(std::shared_ptr<Stylesheet> sheet) { sheets_.push_back(std::move(sheet)); }
 
-static void scanSelector(const Selector& s, uint16_t* states, bool* siblings, int depth = 0) {
-    if (depth > 10) return;
+static void scanSelector(const Selector& s, uint16_t* states, bool* siblings, bool* styleAttr, int depth = 0) {
+    if (depth > 10) {
+        *styleAttr = true;
+        return;
+    }
     for (const CompoundSelector& c : s.compounds) {
         if (c.combinator == Combinator::NextSibling || c.combinator == Combinator::LaterSibling) *siblings = true;
         for (const SimpleSelector& simple : c.simples) {
+            if (simple.kind == SimpleSelector::Attribute && simple.name && *simple.name == "style")
+                *styleAttr = true;
             if (simple.kind != SimpleSelector::PseudoClass) continue;
             switch (simple.pseudo) {
             case Pseudo::Hover: *states |= ES_HOVER; break;
@@ -283,7 +288,7 @@ static void scanSelector(const Selector& s, uint16_t* states, bool* siblings, in
             default: break;
             }
             if (simple.args)
-                for (const Selector& a : *simple.args) scanSelector(a, states, siblings, depth + 1);
+                for (const Selector& a : *simple.args) scanSelector(a, states, siblings, styleAttr, depth + 1);
         }
     }
 }
@@ -305,7 +310,7 @@ void StyleEngine::addRule(const StyleRule& rule, bool ua) {
         uint32_t index = uint32_t(rules_.size());
         rules_.push_back({&sel, rule.block.get(), index, ua});
         uint16_t states = 0;
-        scanSelector(sel, &states, &siblingRules_);
+        scanSelector(sel, &states, &siblingRules_, &styleAttributeRules_);
         if (states) {
             usedStates_ |= states;
             stateSelectors_.push_back(&sel);
@@ -345,6 +350,7 @@ void StyleEngine::rebuild() {
     universal_.clear();
     stateSelectors_.clear();
     siblingRules_ = false;
+    styleAttributeRules_ = false;
     usedStates_ = 0;
     hasSelectionColors_ = false;
     selectionBg_ = selectionFg_ = Color{0, true};
@@ -515,13 +521,17 @@ void StyleEngine::applyVariable(ComputedStyle& s, const ComputedStyle* parent, c
     s.layoutHash = mix(s.layoutHash, key);
 }
 
+static bool inlinePaintProperty(PropId prop) {
+    return prop == P_opacity || prop == P_transform || prop == P_background_color;
+}
+
 void StyleEngine::applyDeclaration(ComputedStyle& s, const ComputedStyle* parent, const Declaration& d,
                                    const Element* e) {
-    (void)e;
     PropId prop = d.prop;
     if (prop >= P_LONGHAND_COUNT) return;
     bool inherited = (propertyFlags(prop) & PF_INHERITED) != 0;
     if (d.kind == Declaration::Inherit || (d.kind == Declaration::Unset && inherited)) {
+        if (e && e->extra && inlinePaintProperty(prop)) styleData(e)->inheritsInlinePaint = true;
         copyProperty(prop, s, parent ? *parent : initial_);
         return;
     }
@@ -1111,6 +1121,7 @@ void StyleEngine::computePseudo(Element* e, PseudoElement which, const ComputedS
 void StyleEngine::computeElement(Element* e, const ComputedStyle* parent) {
     if (!e->extra) e->extra = std::make_unique<ElementStyle>();
     ElementStyle* data = styleData(e);
+    data->inheritsInlinePaint = false;
     ComputedStyle s;
     if (parent) static_cast<InheritedStyle&>(s) = *parent;
     std::vector<const RuleRef*> matched, pseudo;
@@ -1166,6 +1177,42 @@ void StyleEngine::computeElement(Element* e, const ComputedStyle* parent) {
         s.paintHash = mix(s.paintHash, p ? uint64_t(p->paintHash) + 1 : 0);
     }
     data->style = std::move(s);
+}
+
+bool StyleEngine::refreshPaintAttribute(Element* e) {
+    if (!e || !e->extra || styleAttributeRules_ || calcPool_.size() > 4096) return false;
+    auto* data = styleData(e);
+    // Generated boxes own references to their pseudo styles. A normal
+    // layout must discard those boxes before recomputing their styles.
+    if (data->before || data->after || data->marker || data->placeholder || !data->inlineStyleParsed)
+        return false;
+    // These properties normally stay local. Explicit 'inherit' on a
+    // child (including a resolved var()) also changes the child's style.
+    for (auto* child = e->firstChildElement(); child; child = child->nextElement())
+        if (!child->extra || styleData(child)->inheritsInlinePaint) return false;
+    auto paintOnly = [](const std::shared_ptr<DeclarationBlock>& block) {
+        if (!block) return true;
+        for (const auto& d : block->decls) {
+            if (d.kind == Declaration::Custom || d.kind == Declaration::Variable) return false;
+            if (!inlinePaintProperty(d.prop)) return false;
+        }
+        return true;
+    };
+    if (!paintOnly(data->inlineStyle)) return false;
+    auto next = std::make_shared<DeclarationBlock>();
+    if (auto* text = e->attr("style")) {
+        auto context = parseContext(baseUrl_);
+        parseStyleAttribute(*text, context, next.get());
+    }
+    if (!paintOnly(next)) return false;
+    auto* parent = e->parentElement();
+    bool transformed = bool(data->style.transform);
+    auto layoutHash = data->style.layoutHash;
+    data->inlineStyle = std::move(next);
+    computeElement(e, parent ? styleOf(parent) : nullptr);
+    // Adding/removing a transform changes the containing block for
+    // positioned descendants, even if dimensions haven't changed.
+    return transformed == bool(data->style.transform) && layoutHash == data->style.layoutHash;
 }
 
 void StyleEngine::resolveAll() {

@@ -1,6 +1,7 @@
 // QuickJS runs on the loader until the document is committed, then exclusively
 // on the UI thread. Page changes discard the entire VM, including queued jobs.
 #include "canvas.h"
+#include "webgl.h"
 #include <time.h>
 #include <set>
 
@@ -50,6 +51,7 @@ struct Script {
     bool interrupted = false;
     size_t writeBudget = 8u << 20;
     unsigned calls = 0;
+    unsigned warmup = 2;
     std::map<Node*, int> handles;
     vector<Node*> nodes{nullptr};
     std::set<Node*> detached;
@@ -185,6 +187,8 @@ struct Script {
         auto arg = [&](int i) { return i < argc ? argv[i] : JS_UNDEFINED; };
         auto op = fromJS(ctx, argv[0], 48);
         auto* node = s->lookup(number(ctx, arg(1)));
+        if (op == "gl" && argc >= 3 && node && JS_IsString(argv[2]))
+            return webGLCommand(s->page, ctx, node->asElement(), fromJS(ctx, argv[2], 16), arg(3), arg(4));
         if (op == "2d" && argc >= 4 && node && JS_IsString(argv[2])) {
             auto* src = s->lookup(number(ctx, argv[3]));
             return canvasCommand(s->page, ctx, node->asElement(), src ? src->asElement() : nullptr,
@@ -225,8 +229,10 @@ struct Script {
             return JS_UNDEFINED;
         }
         if (op == "wake") {
-            int delay = number(ctx, a);
-            page.wake = delay < 0 ? 0 : base::nowMs() + unsigned(delay);
+            uint64_t now = base::nowMs();
+            int delay = number(ctx, a), frame = number(ctx, b);
+            page.wake = delay < 0 ? 0 : now + unsigned(delay);
+            page.frameWake = frame < 0 ? 0 : now + unsigned(frame);
             return JS_UNDEFINED;
         }
         if (op == "alert") {
@@ -351,11 +357,14 @@ struct Script {
             if (op == "set" && (!e->hasAttr(key) || e->attrValue(key) != value)) {
                 if (!spend(key.size() + value.size() + 8)) return limit();
                 e->setAttr(key, value);
-                page.dirty = true;
             } else if (op == "unset" && e->hasAttr(key)) {
                 e->removeAttr(key);
+            } else
+                return JS_UNDEFINED;
+            if (!page.dirty && key == "style" && page.tree && page.css && page.css->refreshPaintAttribute(e))
+                page.hitsDirty = page.repaint = true;
+            else
                 page.dirty = true;
-            }
             return JS_UNDEFINED;
         }
         if (op == "value") {
@@ -375,6 +384,7 @@ struct Script {
             return JS_UNDEFINED;
         }
         if (op == "rect") {
+            if (!page.tree) page.measurePending = true;
             float x = 0, y = 0, w = 0, h = 0;
             if (page.tree && page.tree->elementRect(e, &x, &y, &w, &h)) y -= page.viewTop;
             auto list = JS_NewArray(ctx);
@@ -451,6 +461,12 @@ struct Script {
     {
         string source;
         if (!base::readFile("/Applications/browser.miniapp/platform.js", &source, 256u << 10)) return false;
+        if (graphicsAvailable()) {
+            string driver;
+            auto at = source.find("/* WebGL driver */");
+            if (at != string::npos && base::readFile("/Applications/browser.miniapp/webgl.js", &driver, 80u << 10))
+                source.insert(at, driver);
+        }
         runtime = JS_NewRuntime();
         if (!runtime) return false;
         JS_SetMemoryLimit(runtime, 32u << 20);
@@ -522,7 +538,16 @@ void Page::startScripts(const vector<ScriptSource>& sources)
 bool Page::dispatch(const string& kind, Element* target, const string& data, int x, int y)
 {
     if (!script || paused || cancel.load()) return false;
-    script->begin(kind == "tick" ? 95 : kind == "ready" ? 440 : 180);
-    return script->send(kind, target, data, x, y);
+    // A WebGL renderer typically compiles its initial shaders and uploads
+    // the scene on the first animation callbacks, not at script evaluation.
+    unsigned budget = kind == "tick" ? (gpu ? 210 : 95) : kind == "ready" ? 440 : 180;
+    if (gpu && kind == "tick" && !x && script->warmup) {
+        --script->warmup;
+        budget = 950;
+    }
+    script->begin(budget);
+    bool handled = script->send(kind, target, data, x, y);
+    if (onActivity) onActivity();
+    return handled;
 }
 }

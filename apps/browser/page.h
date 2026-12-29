@@ -5,6 +5,7 @@
 #include "../../lib/web/src/layout.h"
 #include "../../lib/web/src/url.h"
 #include <atomic>
+#include <functional>
 #include "storage.h"
 
 namespace web
@@ -30,6 +31,7 @@ struct Hit {
     Element* input = nullptr;
     Element* target = nullptr;
 };
+struct WebGL;
 struct Canvas;
 struct Script;
 struct ScriptSource {
@@ -45,6 +47,22 @@ struct Sheet {
     string url, content;
     Element* owner;
 };
+struct AppliedSheet {
+    const Sheet* external; // immutable after loadAssets()
+    string embedded;
+    bool operator==(const AppliedSheet&) const = default;
+};
+struct GradientKey {
+    int width, height;
+    float curve, cx, cy, range;
+    uint32_t from, to;
+    bool radial;
+    bool operator==(const GradientKey&) const = default;
+};
+struct GradientTile {
+    GradientKey key;
+    mk::Image image;
+};
 struct Page : web::LayoutHost {
     string url, baseUrl, title, error, source;
     string localRoot, documentUrl, storageKey;
@@ -57,10 +75,12 @@ struct Page : web::LayoutHost {
     std::shared_ptr<Script> script;
     bool allowJS = true, allowInline = true, allowHandlers = true, allowExternal = true, allowConnect = true;
     bool allowEval = true, paused = false, dirty = false, repaint = false, titleChanged = false;
-    bool readyPending = false, dark = false, reducedMotion = false, hidden = false;
+    bool readyPending = false, measurePending = false, dark = false, reducedMotion = false, hidden = false;
     web::MediaEnvironment environment() const { return {width, height, dark, reducedMotion}; }
     int executed = 0, failures = 0, inFlight = 0;
-    uint64_t wake = 0;
+    uint64_t wake = 0, frameWake = 0;
+    // Installed on the UI thread after the loader hands off the page.
+    std::function<void()> onActivity;
     float viewTop = 0, scrollRequest = -1;
     string navigation, alert;
     vector<string> console;
@@ -72,15 +92,23 @@ struct Page : web::LayoutHost {
     bool queueRequest(const string& ref, int id);
     void setTitle(string text);
     vector<Sheet> styles;
+    vector<AppliedSheet> appliedStyles;
     std::map<string, web::ImageResource> resources;
     std::map<Element*, string> values;
     std::map<Element*, std::shared_ptr<Canvas>> canvases;
+    std::shared_ptr<WebGL> gpu;
+    enum class GraphicsWork { Idle, Waiting, Ready };
+    GraphicsWork graphicsWork() const;
+    bool serviceGraphics();
+    const gfx_surface* graphicsSurface(Element*) const;
     void paintCanvas(mk::Painter&, Element*, Rect);
     std::map<Element*, std::shared_ptr<gfx_svg>> vectors;
     std::unique_ptr<web::StyleEngine> css;
     std::unique_ptr<web::LayoutTree> tree;
     vector<Hit> hits;
+    bool hitsDirty = true;
     std::map<string, mk::Image> backgrounds;
+    vector<GradientTile> gradients;
     vector<string> needed;
     void loadBackground(const string& source, mk::Image& image);
     void collect(Box* b);
@@ -101,12 +129,15 @@ struct Page : web::LayoutHost {
     string submit(Element* el);
 
 private:
-    void addHit(Rect box, web::Node* node);
+    float hitTop = 0;
+    bool hitScripts = false;
+    bool addHit(Rect box, web::Node* node);
     void applyPolicy(const string& content);
     void loadScripts();
     void startScripts(const vector<ScriptSource>& sources);
     void drawBox(mk::Painter&, Box*, float, float, float);
     void paintSurface(mk::Painter&, Box*, Rect);
+    void paintGradient(mk::Painter&, const web::Gradient&, Rect, float curve);
     void fragment(mk::Painter&, const web::Fragment&, Rect);
     void image(mk::Painter&, Box*, Rect);
     void decode(string body, const string& type);

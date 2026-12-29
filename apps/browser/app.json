@@ -1,7 +1,7 @@
 {
   "id":"browser","name":"Ripple","version":"1.0.0","developer":"MiniOS",
-  "category":"internet","description":"Browse HTML pages over HTTP and HTTPS.",
-  "icon":"apps/browser","keywords":["web","браузер","інтернет","werte","browser","https"],
+  "category":"internet","description":"Browse pages with JavaScript and Canvas. Open YouTube with RippleView on Windows.",
+  "icon":"apps/browser","keywords":["web","браузер","інтернет","werte","browser","https","javascript","canvas","youtube","ютуб"],
   "documents":["x-scheme-handler/http","x-scheme-handler/https","text/html","ext:html","ext:htm"],
   "capabilities":["network"],"singleInstance":true
 }

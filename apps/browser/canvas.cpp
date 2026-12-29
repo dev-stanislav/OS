@@ -168,6 +168,10 @@ void ellipse(gfx_path* path, const Args& a)
 
 void Page::paintCanvas(mk::Painter& painter, Element* el, Rect r)
 {
+    if (const auto* frame = graphicsSurface(el)) {
+        gfx_draw_image(painter.canvas(), frame, nullptr, {r.x, r.y, r.w, r.h}, GFX_BILINEAR);
+        return;
+    }
     auto it = canvases.find(el);
     if (it == canvases.end()) return;
     auto* pixels = it->second->pixels;

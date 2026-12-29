@@ -1,4 +1,5 @@
 #include "page.h"
+#include "youtube.h"
 #include <cmath>
 #include <cerrno>
 #include <cstdlib>
@@ -10,8 +11,11 @@ using namespace mk;
 namespace
 {
 constexpr float tabHeight = 36, foot = 25;
+constexpr const char* youtubeHome = "https://www.youtube.com/";
+constexpr const char* youtubeNeedsJS = "Увімкніть JavaScript у меню Ripple й оновіть сторінку YouTube.";
 struct Tab {
     std::shared_ptr<Page> page, pending;
+    std::shared_ptr<YouTubeView> youtube;
     std::shared_ptr<WebStorage> session = std::make_shared<WebStorage>();
     struct Visit {
         string url;
@@ -71,6 +75,8 @@ class Browser final : public View
     Button *backBtn, *nextBtn, *reloadBtn, *readerBtn, *bookmarkBtn;
     vector<std::shared_ptr<Tab>> tabs;
     int active = 0, match = 0;
+    int displayedFailures = 0;
+    bool displayedPause = false;
     bool dragging = false;
     std::weak_ptr<Page> pressedPage;
     Hit pressed;
@@ -98,11 +104,13 @@ class Browser final : public View
     std::shared_ptr<WebStorage> local = std::make_shared<WebStorage>(true);
     uint64_t nextSave = 0;
     int scriptTimer = 0;
+    uint64_t scriptDue = 0;
+    bool servicing = false;
     bool javascript = true;
     uint64_t lastAlert = 0;
     void scriptConsole()
     {
-        if (!page() || tab().pending) return;
+        if (!page() || tab().pending || video()) return;
         auto& doc = *page();
         string body = "Виконано скриптів  " + std::to_string(doc.executed) +
                       "     Помилок  " + std::to_string(doc.failures);
@@ -139,6 +147,12 @@ class Browser final : public View
         base::Prefs("browser").set("javascript", javascript);
         for (auto& t : tabs) {
             if (t->pending) t->stop();
+            if (!javascript && t->youtube) {
+                t->youtube.reset();
+                t->page->allowJS = false;
+                t->page->error = youtubeNeedsJS;
+                t->page->secure = false;
+            }
             if (!javascript && t->page && t->page->script) {
                 t->page->allowJS = false;
                 t->page->paused = true;
@@ -148,7 +162,53 @@ class Browser final : public View
         if (page()) reload();
         else update();
     }
+    // One deadline for the visible page and pending storage writes.
+    // Inactive pages, an idle tab and an in-flight frame need no polling.
+    void scheduleService()
+    {
+        if (servicing) return;
+        uint64_t now = base::nowMs(), due = 0;
+        auto consider = [&](uint64_t at) {
+            if (at && (!due || at < due)) due = at;
+        };
+        if (local->pending()) consider(std::max(now + 1, nextSave));
+        if (!tabs.empty() && !tab().pending && page() && page()->script) {
+            const auto& doc = *page();
+            auto graphics = doc.graphicsWork();
+            auto v = viewport();
+            bool layout = doc.dirty && doc.error.empty() && v.w >= 32 * tab().zoom && v.h >= 16 * tab().zoom;
+            if (layout || doc.repaint || doc.titleChanged || graphics == Page::GraphicsWork::Ready)
+                consider(now + 1);
+            if (!doc.paused) {
+                consider(doc.wake);
+                if (graphics != Page::GraphicsWork::Waiting) consider(doc.frameWake);
+                if (!doc.navigation.empty() || doc.scrollRequest >= 0 || !doc.alert.empty() ||
+                    (!doc.requests.empty() && doc.inFlight < 2))
+                    consider(now + 1);
+            }
+        }
+        // Compare actual timer deadlines, including the yield for overdue
+        // callbacks. Frequent pointer events must not postpone a due timer.
+        int delay = due <= now ? 4 : int(std::min<uint64_t>(due - now, 2147483647));
+        if (scriptTimer && due && scriptDue <= now + delay) return;
+        if (scriptTimer) stopTimer(scriptTimer);
+        scriptTimer = 0;
+        if (!due) return;
+        scriptDue = now + delay;
+        scriptTimer = startTimer(delay, false, [this] {
+            scriptTimer = 0;
+            service();
+        });
+    }
     void service()
+    {
+        if (servicing) return;
+        servicing = true;
+        serviceActive();
+        servicing = false;
+        scheduleService();
+    }
+    void serviceActive()
     {
         if (local->pending() && base::nowMs() >= nextSave) {
             nextSave = base::nowMs() + 1000;
@@ -157,15 +217,22 @@ class Browser final : public View
         if (tabs.empty() || tab().pending || !page()) return;
         auto doc = tab().page;
         if (!doc->script) return;
-        if (doc->wake && base::nowMs() >= doc->wake && !doc->paused) {
-            doc->wake = 0;
-            doc->dispatch("tick");
+        bool drawing = doc->serviceGraphics();
+        uint64_t now = base::nowMs();
+        bool tick = (doc->wake && now >= doc->wake) || (!drawing && doc->frameWake && now >= doc->frameWake);
+        if (tick && !doc->paused) {
+            doc->wake = doc->frameWake = 0;
+            doc->dispatch("tick", nullptr, {}, int(drawing));
+            doc->serviceGraphics();
         }
         if (doc->dirty || doc->repaint || doc->titleChanged) {
-            if (doc->titleChanged) host->setTitle(tab().title() + " — Ripple");
+            bool titleChanged = doc->titleChanged;
+            if (titleChanged) host->setTitle(tab().title() + " — Ripple");
             doc->repaint = doc->titleChanged = false;
             if (doc->dirty) ensureLayout();
-            invalidate();
+            invalidate(viewport());
+            if (titleChanged) invalidate(tabsRect());
+            if (doc->paused != displayedPause || doc->failures != displayedFailures) invalidate(statusRect());
         }
         if (doc->paused) return;
         if (!doc->navigation.empty()) {
@@ -216,7 +283,7 @@ class Browser final : public View
     }
     bool keyboard(const char* type, const KeyEvent& e)
     {
-        if (!page() || tab().pending || !page()->script || address->input->focused() ||
+        if (!page() || tab().pending || (!page()->script && !video()) || address->input->focused() ||
             e.mods.alt || e.mods.ctrl || e.mods.super)
             return false;
         string key = e.text;
@@ -238,6 +305,10 @@ class Browser final : public View
         }
         if (key.empty() && e.base >= 32 && e.base <= 126) key += char(e.base);
         if (key.empty()) return false;
+        if (auto* view = video()) {
+            view->key(key, string(type) == "keydown", e.mods.shift);
+            return true;
+        }
         bool consumed = page()->dispatch(type, page()->focused, key, e.mods.shift, e.repeat);
         service();
         return consumed;
@@ -302,7 +373,7 @@ class Browser final : public View
         job->file = base::pathJoin(folder, base::uniqueName(folder, name));
         auto saved = current ? tab().page : std::shared_ptr<Page>{};
         std::weak_ptr<int> guard = alive;
-        timer = startTimer(250, true, [this] { invalidate(); });
+        timer = startTimer(250, true, [this] { invalidate(statusRect()); });
         Application::get().setBadge("↓");
         runAsync(
             [job, saved, folder, name] {
@@ -365,6 +436,10 @@ class Browser final : public View
     std::shared_ptr<int> alive = std::make_shared<int>(1);
     Tab& tab() { return *tabs[active]; }
     Page* page() { return tab().page.get(); }
+    YouTubeView* video() { return tab().pending ? nullptr : tab().youtube.get(); }
+    Rect tabsRect() const { return {0, 0, bounds().w, tabHeight}; }
+    Rect statusRect() const { return {0, bounds().h - foot, bounds().w, foot}; }
+    Rect soundButton() const { return {bounds().w - 164, statusRect().y + 2, 151, foot - 4}; }
     Rect viewport() const { return {0, tabHeight, bounds().w, bounds().h - tabHeight - foot}; }
     float height() { return viewport().h / tab().zoom; }
     float limit() { return page() && !tab().pending ? std::max(0.f, page()->extent - height()) : 0; }
@@ -375,9 +450,10 @@ class Browser final : public View
             page()->viewTop = tab().top;
             page()->dispatch("scroll");
         }
+        if (!hover.empty()) invalidate(statusRect());
         hover.clear();
         if (page()) page()->hover.clear();
-        invalidate();
+        invalidate(viewport());
     }
     Rect thumb()
     {
@@ -391,30 +467,34 @@ class Browser final : public View
         return {7 + i * w, 4, w - 3, tabHeight - 8};
     }
     bool bookmarked() { return std::find(favorites.begin(), favorites.end(), tab().url()) != favorites.end(); }
-    void update()
+    void update(bool keepAddress = false)
     {
         auto& t = tab();
-        for (auto& item : tabs)
+        for (auto& item : tabs) {
+            if (item->youtube) item->youtube->sync(viewport(), item->zoom, item.get() == &t && !t.pending);
             if (item->page && item->page->hidden != (item.get() != &t)) {
                 item->page->hidden = item.get() != &t;
+                if (item->page->hidden) item->page->gradients.clear();
                 item->page->dispatch("visibility", nullptr, {}, item->page->hidden);
             }
+        }
         backBtn->setEnabled(t.pos > 0 || bool(t.pending));
         nextBtn->setEnabled(!t.pending && t.pos + 1 < int(t.history.size()));
         reloadBtn->setEnabled(t.pending || t.page);
         bookmarkBtn->setEnabled(t.page && !t.pending && t.page->error.empty());
         reloadBtn->setIcon(t.pending ? "symbols/close" : "symbols/refresh");
         reloadBtn->tooltip = t.pending ? "Зупинити" : "Оновити";
-        readerBtn->setEnabled(t.page && t.page->error.empty() && !t.pending);
+        readerBtn->setEnabled(t.page && t.page->error.empty() && !t.pending && !t.youtube);
         readerBtn->toggled = t.page && t.page->reader;
         readerBtn->invalidate();
         bookmarkBtn->setIcon(bookmarked() ? "symbols/star-filled" : "symbols/star");
         address->https = t.page && t.page->secure && !t.pending;
-        address->input->setText(t.url());
+        if (!keepAddress || !address->input->focused()) address->input->setText(t.url());
         address->invalidate();
         host->setTitle(t.title() + " — Ripple");
         hover.clear();
         invalidate();
+        scheduleService();
     }
     void loadImages(const std::shared_ptr<Page>& doc)
     {
@@ -427,7 +507,7 @@ class Browser final : public View
                      [this, doc, guard, source, image] {
                          if (guard.expired() || !*image) return;
                          doc->backgrounds[source] = *image;
-                         if (page() == doc.get()) invalidate();
+                         if (page() == doc.get()) invalidate(viewport());
                      });
         }
         doc->needed.clear();
@@ -436,6 +516,10 @@ class Browser final : public View
     {
         if (!page()) return;
         auto v = viewport();
+        if (tab().youtube) {
+            tab().youtube->sync(v, tab().zoom, !tab().pending);
+            return;
+        }
         float w = v.w / tab().zoom, h = v.h / tab().zoom;
         bool changed = page()->width != w || page()->height != h;
         bool relayout = page()->dirty;
@@ -445,6 +529,12 @@ class Browser final : public View
         if (page()->readyPending && page()->tree) {
             page()->readyPending = false;
             page()->dispatch("ready");
+            // Loader scripts can measure before a UI layout exists. Give
+            // their resize handlers the first real viewport and box sizes.
+            if (page()->measurePending || changed) {
+                page()->measurePending = false;
+                page()->dispatch("resize");
+            }
             if (page()->dirty) page()->layout(w, h);
         } else if (changed && !tab().pending) page()->dispatch("resize");
         if (tab().restore && tab().pos >= 0) {
@@ -480,22 +570,78 @@ class Browser final : public View
         t.restore = true;
         t.top = 0;
     }
+    void openYouTube(const std::shared_ptr<Tab>& t, const string& site, int target)
+    {
+        if (t->page) t->page->cancel.store(true);
+        t->youtube.reset();
+        auto doc = t->page = std::make_shared<Page>();
+        doc->url = doc->baseUrl = site;
+        doc->title = "YouTube";
+        doc->allowJS = javascript;
+        commit(*t, site, target);
+        t->restore = false;
+        if (!javascript) {
+            doc->error = youtubeNeedsJS;
+            update();
+            return;
+        }
+        auto view = t->youtube = std::make_shared<YouTubeView>(site);
+        doc->error = view->error;
+        std::weak_ptr<Tab> weak = t;
+        std::weak_ptr<int> guard = alive;
+        view->onChange = [this, weak, guard](YouTubeView& v, bool metadata) {
+            if (guard.expired()) return;
+            auto current = weak.lock();
+            if (!current || current->youtube.get() != &v) return;
+            auto& d = *current->page;
+            bool selected = !tabs.empty() && tabs[active] == current && !current->pending;
+            bool secure = bool(v.image) && v.error.empty();
+            bool navigation = d.url != v.url || d.secure != secure || d.error != v.error;
+            if (d.url != v.url) {
+                // Replace the initial redirect, keep subsequent in-page
+                // transitions (search, watch, channel) in Ripple history.
+                commit(*current, v.url, d.secure ? -1 : current->pos);
+                current->restore = false;
+                d.url = d.baseUrl = v.url;
+            }
+            d.secure = secure;
+            d.error = v.error;
+            if (d.title != v.title) {
+                d.title = v.title;
+                if (selected) host->setTitle(current->title() + " — Ripple");
+                invalidate(tabsRect());
+            }
+            if (!selected) return;
+            if (navigation) update(true);
+            else {
+                if (metadata) invalidate(statusRect());
+                invalidate(viewport());
+            }
+        };
+        update();
+    }
     void visit(string url, int target = -1, bool reload = false)
     {
         url = base::trim(url);
         if (url.empty() && target < 0) return;
+        if (base::lower(url) == "youtube") url = youtubeHome;
         if (!url.empty() && url.find("://") == string::npos && url[0] != '/') url = "https://" + url;
         auto t = tabs[active];
         t->stop();
         focus();
+        if (auto site = youtubeUrl(url); !site.empty()) {
+            openYouTube(t, site, target);
+            return;
+        }
         if (url.empty()) {
             if (t->page) t->page->cancel.store(true);
+            t->youtube.reset();
             t->page.reset();
             commit(*t, url, target);
             update();
             return;
         }
-        if (!reload && page() && page()->error.empty() &&
+        if (!reload && page() && !t->youtube && page()->error.empty() &&
             web::urlWithoutFragment(page()->url) == web::urlWithoutFragment(url)) {
             bool hashChanged = page()->url != url;
             page()->url = url;
@@ -521,6 +667,10 @@ class Browser final : public View
                  [this, t, pending, guard, target] {
                      if (guard.expired() || pending->cancel.load() || t->pending != pending) return;
                      if (t->page) t->page->cancel.store(true);
+                     pending->onActivity = [this, guard] {
+                         if (!guard.expired()) scheduleService();
+                     };
+                     t->youtube.reset();
                      t->page = pending;
                      t->pending.reset();
                      commit(*t, pending->url, target);
@@ -528,7 +678,7 @@ class Browser final : public View
                          ensureLayout();
                          update();
                          service();
-                     }
+                     } else scheduleService();
                  });
     }
     void history(int d)
@@ -556,6 +706,7 @@ class Browser final : public View
         tab().zoom = delta ? std::clamp(tab().zoom + delta, .6f, 2.f) : 1;
         ensureLayout();
         scrollTo(fraction * limit());
+        invalidate(statusRect());
     }
     void cycle(int step)
     {
@@ -573,7 +724,7 @@ class Browser final : public View
     }
     void reader()
     {
-        if (!page() || tab().pending || !page()->error.empty()) return;
+        if (!page() || tab().pending || video() || !page()->error.empty()) return;
         page()->reader = !page()->reader;
         auto v = viewport();
         page()->layout(v.w / tab().zoom, v.h / tab().zoom, true);
@@ -602,6 +753,7 @@ class Browser final : public View
              {"Відкрити HTML…", [this] { openFile(); }, "Ctrl+O"},
              {"Знайти на сторінці…", [this] { search(); }, "Ctrl+F"},
              MenuItem::line(),
+             {"YouTube", [this] { visit(youtubeHome); }},
              {"Example Domain", [this] { visit("https://example.com/"); }},
              {"Історія вебу · W3C", [this] { visit("https://www.w3.org/History.html"); }},
              {"Перший вебсайт · HTTP", [this] { visit("http://info.cern.ch/hypertext/WWW/TheProject.html"); }}});
@@ -622,7 +774,7 @@ class Browser final : public View
         items.items.emplace_back("JavaScript", [this] { toggleJS(); });
         items.items.back().checked = javascript;
         items.items.emplace_back("Консоль JavaScript", [this] { scriptConsole(); }, "Ctrl+Shift+J");
-        items.items.back().enabled = page() && !tab().pending;
+        items.items.back().enabled = page() && !tab().pending && !video();
         if (page() && !tab().pending && !page()->storageKey.empty())
             items.items.emplace_back("Видалити дані сайту…", [this] { clearSiteData(); });
         if (!favorites.empty()) items.items.push_back(MenuItem::line());
@@ -632,7 +784,7 @@ class Browser final : public View
     }
     void search()
     {
-        if (!page() || tab().pending) return;
+        if (!page() || tab().pending || video()) return;
         askText(host, "Знайти на сторінці", "Текст", page()->find, [this](bool ok, const string& value) {
             if (!ok || !page()) return;
             page()->search(value);
@@ -648,6 +800,7 @@ class Browser final : public View
             return;
         }
         tabs[i]->stop();
+        tabs[i]->youtube.reset();
         if (tabs[i]->page) tabs[i]->page->cancel.store(true);
         tabs.erase(tabs.begin() + i);
         if (i < active || active == int(tabs.size())) active--;
@@ -760,6 +913,7 @@ class Browser final : public View
             site(homepage, name.empty() ? "Домівка · Локальна копія" : name);
         }
         site(home, "werte.dev");
+        if (homepage != youtubeHome && Endpoint(Helper::Video).port) site(youtubeHome, "YouTube");
         site("https://www.w3.org/History.html", "Історія вебу");
         site("http://info.cern.ch/hypertext/WWW/TheProject.html", "Перший вебсайт");
         return out;
@@ -792,7 +946,9 @@ class Browser final : public View
     }
     void status(Painter& p)
     {
-        Rect line{0, bounds().h - foot, bounds().w, foot};
+        Rect line = statusRect();
+        displayedFailures = page() ? page()->failures : 0;
+        displayedPause = page() && page()->paused;
         p.fill(line, theme().toolbar);
         p.hline(0, line.y, line.w, theme().separator);
         string label;
@@ -800,7 +956,15 @@ class Browser final : public View
             label = "↓   " + base::pathName(transfer->file) + "   •   " + base::humanSize(transfer->bytes.load());
         else if (tab().pending)
             label = "Завантаження   " + tab().url();
-        else if (!hover.empty())
+        else if (auto* y = video()) {
+            label = "YouTube   •   WebView2 у Windows";
+            if (!y->error.empty()) label += "   •   Помилка";
+            else if (y->blocked) label += "   •   Зовнішній перехід заблоковано";
+            else if (y->loading) label += "   •   Завантаження…";
+            else if (!y->sound) label += "   •   Без звуку";
+            else if (y->audio) label += "   •   Звук у Windows";
+            if (tab().zoom != 1) label += "   •   " + std::to_string(int(tab().zoom * 100 + .5f)) + "%";
+        } else if (!hover.empty())
             label = hover;
         else if (page() && page()->error.empty()) {
             if (page()->status)
@@ -817,6 +981,17 @@ class Browser final : public View
             }
             if (!page()->find.empty()) label += "   •   Збігів: " + std::to_string(int(page()->found.size()));
         }
+        if (auto* view = video(); view && !view->silent && view->error.empty() && view->image) {
+            auto box = soundButton();
+            p.text(label, line.inset({13, 0, 172, 0}), theme().caption, theme().textSecondary);
+            p.fill(box, 7, theme().content);
+            p.stroke(box, 7, 1, theme().separator);
+            p.icon(view->sound ? "symbols/volume-3" : "symbols/volume-mute",
+                   {box.x + 9, box.y + 3, 15, 15}, theme().textSecondary);
+            p.text(view->sound ? "Вимкнути звук" : "Увімкнути звук", box.inset({25, 0, 5, 0}),
+                   theme().caption, theme().text, TextAlign::Center);
+            return;
+        }
         p.text(label, line.inset({13, 0, 100, 0}), theme().caption, theme().textSecondary);
         p.text("Ripple", line.inset({13, 0}), theme().caption.with(Weight::SemiBold), theme().textSecondary,
                TextAlign::Right);
@@ -832,7 +1007,6 @@ public:
         defaultHome = prefs.get("default_home", home);
         homepage = prefs.get("homepage", defaultHome.c_str());
         if (homepage.empty()) homepage = home;
-        scriptTimer = startTimer(35, true, [this] { service(); });
         string raw;
         base::Json saved;
         if (base::readFile(base::appDataDir("browser") + "/bookmarks.json", &raw, 65536) &&
@@ -924,11 +1098,9 @@ public:
     {
         if (!tabs.empty()) ensureLayout();
     }
-    void paint(Painter& p) override
+    void paintTabs(Painter& p)
     {
-        if (tabs.empty()) return;
-        Rect v = viewport();
-        p.fill({0, 0, bounds().w, tabHeight}, theme().sidebar);
+        p.fill(tabsRect(), theme().sidebar);
         for (int i = 0; i < int(tabs.size()); i++) {
             Rect r = header(i);
             if (i == active) p.fill(r, 10, theme().content);
@@ -937,11 +1109,25 @@ public:
             p.icon("symbols/close", {r.right() - 21, r.y + 7, 14, 14}, theme().textSecondary);
         }
         p.icon("symbols/plus", {header(int(tabs.size())).x + 7, 9, 18, 18});
-        p.fill(v, theme().content);
+    }
+    void paintViewport(Painter& p, Rect v)
+    {
+        if (auto* view = video(); view && view->error.empty()) {
+            if (view->image) p.image(view->image, v);
+            else {
+                p.fill(v, theme().content);
+                p.text("Завантаження YouTube…", v, theme().title, theme().text, TextAlign::Center);
+            }
+            return;
+        }
+        // Page::paint covers the viewport with its own opaque background.
+        if (tab().pending || !page() || !page()->error.empty()) p.fill(v, theme().content);
         if (!page() && !tab().pending) {
             startPage(p);
         } else if (!tab().pending && page() && page()->error.empty()) {
             ensureLayout();
+            if (!page()->tree || page()->width != v.w / tab().zoom || page()->height != v.h / tab().zoom)
+                p.fill(v, theme().content);
             p.save();
             p.clip(v);
             p.translate(0, v.y);
@@ -963,7 +1149,13 @@ public:
                       TextAlign::Center, 4);
         }
         if (tab().pending) p.fill({0, v.y, v.w, 2}, theme().accent);
-        status(p);
+    }
+    void paint(Painter& p) override
+    {
+        if (tabs.empty()) return;
+        if (p.visible(tabsRect())) paintTabs(p);
+        if (p.visible(viewport())) paintViewport(p, viewport());
+        if (p.visible(statusRect())) status(p);
     }
     bool mouseDown(const MouseEvent& e) override
     {
@@ -993,6 +1185,13 @@ public:
             if (!url.empty()) visit(url);
             return true;
         }
+        if (auto* view = video(); view && !view->silent && soundButton().contains(e.pos)) {
+            if (e.button == 1 && e.clicks == 1) {
+                view->toggleSound();
+                invalidate(statusRect());
+            }
+            return true;
+        }
         if (limit() > 0 && e.pos.x > bounds().w - 15) {
             dragging = true;
             grab = thumb().contains(e.pos) ? e.pos.y - thumb().y : thumb().h / 2;
@@ -1002,6 +1201,10 @@ public:
         if (!page() || tab().pending || !viewport().contains(e.pos)) return true;
         focus();
         pressedPage = tab().page;
+        if (auto* view = video()) {
+            if (e.button == 1) view->pointer("down", e.pos, e.clicks);
+            return true;
+        }
         pressed = hit(e.pos);
         if (e.button == 1) {
             pointer("pointerdown", e, pressed.target, true);
@@ -1019,6 +1222,10 @@ public:
         if (dragging && limit() > 0)
             scrollTo((e.pos.y - viewport().y - 3 - grab) * limit() / std::max(1.f, viewport().h - 6 - thumb().h));
         else if (page() && page() == pressedPage.lock().get()) {
+            if (auto* view = video()) {
+                view->pointer("move", e.pos, 1);
+                return;
+            }
             auto target = hit(e.pos);
             pointer("pointermove", e, target.target, true);
             pointer("mousemove", e, target.target, true);
@@ -1030,6 +1237,10 @@ public:
         dragging = false;
         auto doc = pressedPage.lock();
         pressedPage.reset();
+        if (auto* view = video(); view && doc && page() == doc.get()) {
+            if (e.button == 1) view->pointer("up", e.pos, e.clicks);
+            return;
+        }
         if (!doc || page() != doc.get() || tab().pending || !viewport().contains(e.pos)) return;
         auto target = hit(e.pos);
         if (e.button == 1) {
@@ -1064,13 +1275,17 @@ public:
         } else {
             m.items.emplace_back("Назад", [this] { history(-1); });
             m.items.emplace_back("Оновити", [this] { reload(); });
-            m.items.emplace_back("Режим читання", [this] { reader(); });
+            if (!video()) m.items.emplace_back("Режим читання", [this] { reader(); });
         }
         m.popup(this, pt);
         return true;
     }
     void mouseMove(const MouseEvent& e) override
     {
+        if (auto* view = video()) {
+            if (viewport().contains(e.pos)) view->pointer("move", e.pos, 0);
+            return;
+        }
         auto target = hit(e.pos);
         pointer("pointermove", e, target.target);
         pointer("mousemove", e, target.target);
@@ -1089,6 +1304,8 @@ public:
     }
     Cursor cursorAt(Point pt) override
     {
+        if (auto* view = video(); view && !view->silent && view->image && soundButton().contains(pt))
+            return Cursor::Hand;
         auto target = hit(pt);
         bool clickable = target.target && (target.target->hasAttr("onclick") || target.target->attrValue("role") == "button");
         return clickable || target.input || !target.url.empty() || (!page() && !tileAt(pt).empty()) || pt.y < tabHeight
@@ -1100,6 +1317,8 @@ public:
         if (tab().pending) return true;
         if (e.mods.ctrl && e.dy)
             zoom(e.dy < 0 ? .1f : -.1f);
+        else if (auto* view = video())
+            view->pointer("wheel", e.pos, int(e.dy * 20)); // MiniKit wheel lines to CSS pixels
         else
             scrollTo(tab().top + e.dy / tab().zoom);
         return true;
@@ -1107,6 +1326,18 @@ public:
     void keyUp(const KeyEvent& e) override { keyboard("keyup", e); }
     bool keyDown(const KeyEvent& e) override
     {
+        if (auto* view = video(); view && !address->input->focused() && e.is(KEY_A, {.ctrl = true})) {
+            view->key("SelectAll", true, false);
+            view->key("SelectAll", false, false);
+            return true;
+        }
+        if (video() && !address->input->focused() && e.mods.ctrl && e.base == 'v') {
+            std::weak_ptr<YouTubeView> target = tab().youtube;
+            clipboard::getText([target](string value) {
+                if (auto view = target.lock(); view && view->active) view->paste(std::move(value));
+            });
+            return true;
+        }
         if (keyboard("keydown", e)) return true;
         if (tab().pending && e.code != KEY_ESC) return false;
         if (e.mods.alt || e.mods.ctrl || e.mods.super) return false;
