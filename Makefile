@@ -190,14 +190,16 @@ LIBS += $(B)/lib/lib$(1).a
 endef
 $(foreach l,$(LIB_NAMES),$(eval $(call LIBRARY,$(l))))
 
+# MiniOS library headers are -isystem paths. Track those as dependencies too,
+# so incremental builds never link a new library against stale client objects.
 $(B)/obj/%.c.o: %.c Makefile
 	$(call say,CC,$<)
 	@mkdir -p $(@D)
-	$(Q)$(CC) $(UCFLAGS) $(EXTRA_FLAGS) -MMD -MP -c $< -o $@
+	$(Q)$(CC) $(UCFLAGS) $(EXTRA_FLAGS) -MD -MP -c $< -o $@
 $(B)/obj/%.cpp.o: %.cpp Makefile
 	$(call say,CXX,$<)
 	@mkdir -p $(@D)
-	$(Q)$(CXX) $(UCXXFLAGS) $(EXTRA_FLAGS) -MMD -MP -c $< -o $@
+	$(Q)$(CXX) $(UCXXFLAGS) $(EXTRA_FLAGS) -MD -MP -c $< -o $@
 $(B)/obj/%.asm.o: %.asm Makefile
 	$(call say,NASM,$<)
 	@mkdir -p $(@D)
