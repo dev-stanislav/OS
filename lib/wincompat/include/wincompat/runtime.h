@@ -13,7 +13,7 @@ using std::string;
 using std::vector;
 
 enum class State { Empty, Running, Sleeping, Input, Dialog, Messages, Exited, Error };
-enum class ControlKind { Label, Button, Edit, Check, Group, Progress };
+enum class ControlKind { Label, Button, Edit, Check, Group, Progress, Combo };
 
 struct Program {
     string name;
@@ -38,6 +38,9 @@ struct Control {
     string text;
     bool visible = true, enabled = true, checked = false;
     int value = 0, limit = 100;
+    vector<string> options;
+    vector<uint64_t> itemData;
+    int selected = -1;
 };
 
 struct Drawing {
@@ -52,6 +55,9 @@ struct Window {
     string title;
     int width = 480, height = 300;
     bool exists = false, visible = false;
+    bool modal = false;
+    uint32_t generation = 0;
+    int initialFocus = -1;
     uint32_t background = 0xfff4f5f7;
     vector<Control> controls;
     vector<Drawing> drawing;
@@ -91,6 +97,7 @@ public:
     void endInput();
     void answer(int result);
     void click(unsigned index);
+    void choose(unsigned index, int option);
     void edit(unsigned index, const string& text);
     void mouse(int x, int y, bool down);
     void key(unsigned code, bool down, unsigned character = 0);

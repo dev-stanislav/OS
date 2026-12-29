@@ -18,6 +18,17 @@ bool Process::userCall(const string& name, Word& result, unsigned& count)
         return true;
     };
     Word a = arg(0);
+    if (fn == "LoadString") return resourceCall(name, result, count);
+    if (fn == "DialogBoxParam" || fn == "DialogBoxIndirectParam") {
+        count = 5;
+        return dialogCall(fn == "DialogBoxIndirectParam", wide, result);
+    }
+    if (fn == "EndDialog") {
+        if (!modal.gate || a != Main) return call(2, 0);
+        modal.ending = true;
+        modal.result = arg(1);
+        return call(2, 1);
+    }
     if (fn == "MessageBox" || fn == "MessageBoxEx") {
         if (answer) {
             unsigned choice = unsigned(answer);
@@ -68,22 +79,17 @@ bool Process::userCall(const string& name, Word& result, unsigned& count)
             item.y = std::clamp(int(signed32(arg(5))), -4096, 4096);
             item.w = std::clamp(width, 1, 4096);
             item.h = std::clamp(height, 1, 4096);
-            if (cls == "button" || type == 0x80) {
-                unsigned kind = style & 15;
-                item.kind = kind == 7 ? ControlKind::Group : (kind >= 2 && kind <= 6) ?
-                            ControlKind::Check : ControlKind::Button;
-            } else if (cls == "static" || type == 0x82) item.kind = ControlKind::Label;
-            else if (cls == "edit" || type == 0x81) item.kind = ControlKind::Edit;
-            else if (cls == "msctls_progress32") item.kind = ControlKind::Progress;
-            else return fail("Unsupported Windows control: " + cls);
             Word handle = First + window.controls.size();
-            window.controls.push_back(std::move(item));
+            if (!appendControl(std::move(item), type, cls)) return false;
             changed();
             return call(12, handle);
         }
         if (window.exists) return fail("Only one top-level window is supported");
         if (!procedure || (type != classAtom && cls != className)) { lastError = 1407; return call(12, 0); }
         window.exists = true;
+        window.modal = false;
+        ++window.generation;
+        window.initialFocus = -1;
         window.title = std::move(title);
         window.controls.clear();
         window.drawing.clear();

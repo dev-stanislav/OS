@@ -8,6 +8,7 @@ class Surface final : public View
 public:
     Surface(wincompat::Runtime& runtime, std::function<void()> resume);
     void sync();
+    View* initialFocus();
     void reset();
     Size measure(Size) override;
     void arrange() override;
@@ -22,6 +23,6 @@ private:
     std::function<void()> resume;
     vector<View*> controls;
     vector<unsigned> types;
-    uint32_t revision = 0;
+    uint32_t revision = 0, generation = 0;
 };
 }

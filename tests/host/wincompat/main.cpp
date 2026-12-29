@@ -194,12 +194,12 @@ static void standard()
 {
     Runtime r;
     auto console = example("standard.exe");
-    if (check(r.load(console, {"standard.exe", "15", "27"}), "MinGW console")) {
+    if (check(r.load(console, {"standard.exe", "15", "27"}), "CRT console")) {
         advance(r, State::Exited);
-        check(r.output() == "Sum of 2 values: 42\natexit\n", "MinGW startup, arguments and shutdown");
-        check(r.exitCode() == 0, "MinGW exit code");
+        check(r.output() == "Sum of 2 values: 42\natexit\n", "CRT startup, arguments and shutdown");
+        check(r.exitCode() == 0, "CRT exit code");
     }
-    if (check(r.load(console, {"standard.exe", "read"}), "MinGW formatted input")) {
+    if (check(r.load(console, {"standard.exe", "read"}), "CRT formatted input")) {
         advance(r, State::Input);
         r.submit("6");
         advance(r, State::Input);
@@ -208,10 +208,41 @@ static void standard()
         check(!r.exitCode() && r.output().find("result=42") != string::npos, "scanf across lines and snprintf");
     }
     if (start(r, "standard-gui.exe", State::Dialog)) {
-        check(r.dialog().message == "Hello from MinGW!", "WinMain");
+        check(r.dialog().message == "Hello from WinMain!", "WinMain");
         r.answer(1);
         advance(r, State::Exited);
         check(r.exitCode() == 0, "WinMain exit");
+    }
+    if (start(r, "Packing.exe", State::Messages)) {
+        auto& window = r.window();
+        auto& controls = window.controls;
+        check(window.title == "Box planner", "LoadStringW and dialog title");
+        if (!check(controls.size() == 9, "DIALOGEX children")) return;
+        check(controls[3].selected == 1 && controls[3].options.size() == 3, "RCDATA and CB_ADDSTRING");
+        check(controls[5].text == "3 boxes, 6 free slots", "initial calculation");
+        r.choose(3, 2);
+        advance(r, State::Messages);
+        check(controls[5].text == "2 boxes, 6 free slots", "CBN_SELCHANGE");
+        r.edit(2, "0");
+        r.click(8);
+        advance(r, State::Messages);
+        check(controls[5].text == "Enter a quantity from 1 to 99999.", "string table");
+        r.edit(2, "42");
+        r.click(8);
+        advance(r, State::Messages);
+        check(controls[5].text == "4 boxes, 6 free slots", "WM_COMMAND from default button");
+        r.click(6);
+        advance(r, State::Messages);
+        check(window.title == "About the planner" && controls.size() == 2, "named standard DIALOG");
+        r.click(1);
+        advance(r, State::Exited);
+        check(r.exitCode() == 0, "EndDialog result");
+    }
+    if (check(r.load(example("Packing.exe"), {"Packing.exe"}), "load modal dialog")) {
+        advance(r, State::Messages);
+        r.requestClose();
+        advance(r, State::Exited);
+        check(!r.exitCode(), "closing a dialog sends IDCANCEL");
     }
 }
 
@@ -266,7 +297,13 @@ int main(int argc, char** argv)
     examples();
     validation();
     storage();
-    if (argc > 2 && string(argv[2]) == "--mingw") standard();
+    for (int i = 2; i < argc; ++i) {
+        if (string(argv[i]) == "--crt-examples" && i + 1 < argc) folder = argv[++i];
+        else if (string(argv[i]) == "--mingw") folder = argv[1];
+        else return 2;
+        printf("Testing native Windows C programs in %s\n", folder.c_str());
+        standard();
+    }
     printf("Wincompat checks: %d failures\n", failed);
     return failed ? 1 : 0;
 }

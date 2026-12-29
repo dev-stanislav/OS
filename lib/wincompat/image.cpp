@@ -69,6 +69,12 @@ bool Process::load(string_view file, const vector<string>& args)
         return index < dirs ? uint32_t(get(opt + directory + 8 * index, 4)) : 0;
     };
     if (rva(14)) return fail("Managed .NET programs need a CLR. Use a native x86 or x64 EXE");
+    resourceRva = rva(2);
+    if (resourceRva) {
+        resourceBytes = unsigned(get(opt + directory + 20, 4));
+        if (resourceRva >= info.imageBytes || resourceBytes > info.imageBytes - resourceRva)
+            return fail("Invalid PE resource directory");
+    }
     if (!image.create(base, info.imageBytes)) return fail("Not enough memory for this application");
     pages.resize((info.imageBytes + 4095) >> 12);
     memcpy(image.data, raw, headers);
@@ -126,16 +132,20 @@ bool Process::setup(const vector<string>& args)
     argsW = reserve((n + 1) * ptr());
     argc = n;
     string cmd;
+    unsigned tail = 0;
     for (unsigned i = 0; i < n; ++i) {
         string s = i ? args[i] : "C:\\Programs\\" + info.name;
         if (s.size() > 8192 || cmd.size() + s.size() > MaxString / 2) return fail("Command line too long");
         if (i) cmd += ' ';
         cmd += quote(s);
+        if (!i) tail = unsigned(cmd.size()) + (n > 1);
         setPointer(argsA + i * ptr(), allocateText(s, false));
         setPointer(argsW + i * ptr(), allocateText(s, true));
     }
     commandA = allocateText(cmd, false);
     commandW = allocateText(cmd, true);
+    tailA = commandA + tail;
+    tailW = commandW + encodeWide(cmd.substr(0, tail)).size();
     envA = reserve(16);
     envW = reserve(16);
     Word teb = environment.base, peb = teb + 4096;
@@ -155,6 +165,7 @@ bool Process::setup(const vector<string>& args)
     setPointer(teb + 8256, envW);
     setPointer(teb + 8272, commandA);
     setPointer(teb + 8288, commandW);
+    write(teb + 8312, 4, 0x4000); // _O_TEXT
     return state != State::Error;
 }
 

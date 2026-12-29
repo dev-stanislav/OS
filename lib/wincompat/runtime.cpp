@@ -78,6 +78,19 @@ void Runtime::click(unsigned i)
     p->post({Process::Main, 0x111, control.id & 65535, Process::First + i});
 }
 
+void Runtime::choose(unsigned i, int option)
+{
+    if (!p->window.visible || i >= p->window.controls.size()) return;
+    auto& c = p->window.controls[i];
+    if (!c.visible || !c.enabled || c.kind != ControlKind::Combo || option < 0 ||
+        size_t(option) >= c.options.size() || option == c.selected) return;
+    c.selected = option;
+    c.text = c.options[option];
+    p->focus = Process::First + i;
+    p->post({Process::Main, 0x111, (c.id & 65535) | 0x10000, Process::First + i});
+    p->changed();
+}
+
 void Runtime::edit(unsigned i, const string& value)
 {
     if (i >= p->window.controls.size() || value.size() > MaxString) return;
@@ -231,6 +244,12 @@ bool Process::api()
     else if (lib == "gdi32.dll") ok = drawCall(name, result, count);
     if (!ok) return fail("Unsupported Windows call: " + lib + "!" + name);
     if (state != State::Running && state != State::Sleeping) return state != State::Error;
+    // A modal dialog keeps its caller suspended. Restore the same import
+    // frame after each dialog procedure, until EndDialog supplies the result.
+    if (callbackPending && modal.gate == cpu.ip && modal.depth == callbacks.size()) {
+        enterCallback();
+        return true;
+    }
     cpu.ip = pop();
     if (!info.x64) cpu.r[SP] = trim(cpu.r[SP] + count * 4);
     cpu.r[AX] = trim(result);

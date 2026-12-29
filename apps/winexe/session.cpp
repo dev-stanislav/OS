@@ -66,6 +66,7 @@ public:
         surface->reset();
         problem.clear();
         closing = opened = false;
+        generation = 0;
         console->setText("");
         input->setText("");
         previousBytes = 0;
@@ -131,6 +132,7 @@ private:
     int timer = 0;
     bool opened = false, dialog = false, closing = false;
     size_t previousBytes = 0;
+    uint32_t generation = 0;
     std::shared_ptr<bool> alive = std::make_shared<bool>(true);
 
     bool failed() const { return !problem.empty() || run.state() == State::Error; }
@@ -257,7 +259,7 @@ private:
         }
         if (visible) {
             auto& w = run.window();
-            if (!opened) {
+            if (generation != w.generation) {
                 auto a = Application::get().workArea();
                 host->resize({std::min(a.w - 30, std::max(396.f, w.width + 12.f)),
                               std::min(a.h - 20, std::max(224.f, w.height + 98.f))});
@@ -292,7 +294,10 @@ private:
             else if (state == State::Exited) console->setText(tr("Program finished."));
         }
         if (focusInput || (enter && !host->focusedView())) host->setFocus(input);
-        if (visible && !host->focusedView()) host->setFocus(surface);
+        if (visible && !enter && (generation != run.window().generation || !host->focusedView())) {
+            generation = run.window().generation;
+            host->setFocus(surface->initialFocus());
+        }
         relayout();
         invalidate();
         if (state == State::Dialog && !failed()) {

@@ -50,7 +50,7 @@ bool Decoder::extended(unsigned op)
             c.r[CX] = 0x20202020;
         } else if (leaf == 1) {
             c.r[AX] = 0x600;
-            c.r[DX] = (1u << 15) | (1u << 26) | (1u << 25) | 1;
+            c.r[DX] = (1u << 15) | (1u << 26) | (1u << 25) | (1u << 4) | 1;
         } else if (leaf == 0x80000000) c.r[AX] = 0x80000001;
         else if (leaf == 0x80000001 && p.info.x64) c.r[DX] = 1u << 29;
         return true;

@@ -15,7 +15,8 @@ bool Process::streamCall(const string& name, Word& result)
         Word id = openFile(path, access, disposition);
         if (auto* h = handle(id)) {
             h->append = mode[0] == 'a';
-            h->binary = mode.find('b') != string::npos;
+            h->binary = mode.find('b') != string::npos ||
+                        (mode.find('t') == string::npos && read(environment.base + 8312, 4) == 0x8000);
             if (h->append) h->offset = unsigned(files[h->file].bytes.size());
         } else write(environment.base + 8344, 4, lastError == 2 ? 2 : 13);
         if (!secure) return value(id);

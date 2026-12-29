@@ -109,6 +109,18 @@ struct FontObject {
     int width = 1;
 };
 
+struct Resource {
+    Word handle = 0, address = 0;
+    unsigned bytes = 0;
+};
+
+struct Modal {
+    Word gate = 0, proc = 0, result = 0;
+    size_t depth = 0;
+    unsigned previous = 0;
+    bool ending = false, destroyed = false;
+};
+
 constexpr unsigned MaxStorage = 4 * MiB;
 constexpr unsigned MaxFiles = 128;
 constexpr unsigned MaxHandles = 64;
@@ -138,8 +150,12 @@ struct Process {
     Word exceptionFilter = 0, invalidHandler = 0, mathHandler = 0;
     unsigned newMode = 0, appType = 0, localeMode = 2;
     Word commandA = 0, commandW = 0, argsA = 0, argsW = 0, argc = 0;
+    Word tailA = 0, tailW = 0;
     Word envA = 0, envW = 0;
     Word mainHandle = 0;
+    unsigned resourceRva = 0, resourceBytes = 0;
+    vector<Resource> resources;
+    Modal modal;
     Word tls[128] = {};
     bool occupied[128] = {true};
     uint64_t ticks = 0, start = 0, wake = 0, work = 0, total = 0;
@@ -206,6 +222,12 @@ struct Process {
     Word arg(unsigned n);
     bool api();
     bool systemCall(const string& name, Word& value, unsigned& count);
+    Resource resource(Word type, Word name, bool wide, unsigned language = 0);
+    bool resourceCall(const string& name, Word& value, unsigned& count);
+    bool dialogCall(bool indirect, bool wide, Word& value);
+    bool createDialog(Word address, unsigned bytes);
+    bool appendControl(Control item, Word atom, const string& cls);
+    Word comboMessage(Control& item, unsigned msg, Word w, Word l, bool wide);
     OpenFile* handle(Word id);
     int findFile(const string& key) const;
     Word openFile(const string& key, unsigned access, unsigned disposition);

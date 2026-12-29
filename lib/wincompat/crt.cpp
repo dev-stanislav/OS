@@ -39,6 +39,18 @@ bool Process::crtCall(const string& name, Word& result)
     }
     if (name == "_set_app_type") { appType = unsigned(a); return value(0); }
     if (name == "_query_app_type") return value(appType);
+    if (name == "_set_fmode") {
+        if (uint32_t(a) != 0x4000 && uint32_t(a) != 0x8000) return value(22);
+        write(data + 8312, 4, a);
+        return value(0);
+    }
+    if (name == "_get_fmode") {
+        if (!a) return value(22);
+        write(a, 4, read(data + 8312, 4));
+        return value(0);
+    }
+    if (name == "_get_narrow_winmain_command_line") return value(tailA);
+    if (name == "_get_wide_winmain_command_line") return value(tailW);
     if (name == "_set_new_mode") {
         unsigned old = newMode;
         if (a > 1) return value(-1);
@@ -56,6 +68,29 @@ bool Process::crtCall(const string& name, Word& result)
         cpu.fpControl = 0x37f;
         cpu.fpTop = cpu.fpFlags = 0;
         return value(0);
+    }
+    if (name == "_controlfp_s" || name == "_controlfp") {
+        // UCRT's abstract FP flags are not the x87 control word bit pattern.
+        bool secure = name == "_controlfp_s";
+        unsigned flags = unsigned(arg(secure)), mask = unsigned(arg(secure + 1));
+        if (mask & ~(info.x64 ? 0x31fu : 0x7031fu)) return value(22);
+        constexpr unsigned exceptions[] = {0x10, 0x80000, 8, 4, 2, 1};
+        auto& control = cpu.fpControl;
+        if (mask & 0x30000) {
+            unsigned code = (flags >> 16) & 3;
+            if (code == 3) return value(22);
+            control = (control & ~0x300u) | (code == 0 ? 0x300 : code == 1 ? 0x200 : 0);
+        }
+        if (mask & 0x300) control = (control & ~0xc00u) | ((flags & 0x300) << 2);
+        if (mask & 0x40000) control = (control & ~0x1000u) | ((flags & 0x40000) >> 6);
+        unsigned current = ((control & 0xc00) >> 2) | ((control & 0x1000) << 6);
+        if (!info.x64) current |= (control & 0x300) == 0 ? 0x20000 : (control & 0x300) == 0x200 ? 0x10000 : 0;
+        for (unsigned i = 0; i < 6; ++i) {
+            if (mask & exceptions[i]) control = (control & ~(1u << i)) | (unsigned(bool(flags & exceptions[i])) << i);
+            if (control & (1u << i)) current |= exceptions[i];
+        }
+        if (secure && a) write(a, 4, current);
+        return value(secure ? 0 : current);
     }
     if (name == "_configthreadlocale") {
         unsigned previous = localeMode;

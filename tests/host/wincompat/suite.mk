@@ -10,8 +10,16 @@ $(OUT)/wincompat/examples/%.exe: ../../examples/windows/%.c ../../examples/windo
 # Optionally exercise unmodified MinGW startup code (e.g. WINCOMPAT_CC=gcc
 # on MSYS2 UCRT64 or WINCOMPAT_CC=x86_64-w64-mingw32-gcc on Linux).
 ifneq ($(WINCOMPAT_CC),)
+WINCOMPAT_RC ?= $(patsubst %gcc,%windres,$(WINCOMPAT_CC))
 wincompat_ARGS += --mingw
 $(OUT)/wincompat/test: | $(OUT)/wincompat/examples/standard.exe $(OUT)/wincompat/examples/standard-gui.exe
+$(OUT)/wincompat/test: | $(OUT)/wincompat/examples/Packing.exe
+$(OUT)/wincompat/packing.res.o: wincompat/packing.rc
+	@mkdir -p $(@D)
+	@$(WINCOMPAT_RC) -O coff -i $< -o $@
+$(OUT)/wincompat/examples/Packing.exe: wincompat/packing.c $(OUT)/wincompat/packing.res.o
+	@mkdir -p $(@D)
+	@$(WINCOMPAT_CC) -O2 -s -mwindows $^ -o $@
 $(OUT)/wincompat/examples/standard.exe: wincompat/standard.c
 	@mkdir -p $(@D)
 	@$(WINCOMPAT_CC) -O2 -s $< -o $@

@@ -22,6 +22,9 @@ bool Process::systemCall(const string& name, Word& result, unsigned& count)
         return call(n, 0);
     };
     auto a = arg(0);
+    if (name.find("FindResource") == 0 || name == "SizeofResource" || name == "LoadResource" ||
+        name == "LockResource" || name == "FreeResource")
+        return resourceCall(name, result, count);
     if (name == "ExitProcess" || name == "ExitThread") { quit(uint32_t(a)); return true; }
     if (name == "SetUnhandledExceptionFilter") {
         Word old = exceptionFilter;
@@ -29,6 +32,15 @@ bool Process::systemCall(const string& name, Word& result, unsigned& count)
         return call(1, old);
     }
     if (name == "GetLastError") return call(0, lastError);
+    if (name == "IsProcessorFeaturePresent") {
+        // SSE, SSE2, RDTSC and distinct executable/data pages on the virtual CPU.
+        unsigned feature = uint32_t(a);
+        return call(1, feature == 6 || feature == 10 || feature == 8 || feature == 12);
+    }
+    if (name == "InitializeSListHead") {
+        if (auto* dest = span(a, 2 * ptr(), Write)) memset(dest, 0, 2 * ptr());
+        return call(1, 0);
+    }
     if (name == "SetLastError") { lastError = uint32_t(a); return call(1, 0); }
     if (name == "GetCurrentProcessId" || name == "GetCurrentThreadId") return call(0, 1);
     if (name == "GetCurrentProcess") return call(0, trim(-Word(1)));

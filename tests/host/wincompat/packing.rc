@@ -1,0 +1,35 @@
+#include <windows.h>
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+STRINGTABLE
+BEGIN
+    101 "Box planner"
+    102 "Enter a quantity from 1 to 99999."
+END
+
+201 RCDATA BEGIN 4, 8, 12 END
+
+301 DIALOGEX 0, 0, 232, 149
+STYLE DS_SETFONT | DS_MODALFRAME | WS_CAPTION | WS_SYSMENU
+CAPTION "Packing"
+FONT 9, "Segoe UI", 400, 0, 1
+BEGIN
+    LTEXT "Items to pack", -1, 12, 9, 92, 11
+    LTEXT "Items per box", -1, 120, 9, 100, 11
+    EDITTEXT 10, 12, 23, 96, 17, ES_NUMBER | ES_AUTOHSCROLL
+    COMBOBOX 11, 120, 23, 100, 76, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
+    GROUPBOX "Packing plan", -1, 12, 54, 208, 51
+    CTEXT "", 12, 16, 70, 200, 22
+    PUSHBUTTON "Info", 9, 12, 119, 47, 18
+    PUSHBUTTON "Close", IDCANCEL, 98, 119, 52, 18
+    DEFPUSHBUTTON "&Calculate", IDOK, 154, 119, 66, 18
+END
+
+DETAILS DIALOG 0, 0, 232, 112
+STYLE DS_SETFONT | DS_MODALFRAME | WS_CAPTION | WS_SYSMENU
+CAPTION "About the planner"
+FONT 9, "Segoe UI"
+BEGIN
+    CTEXT "Boxes are rounded up to the next whole box.", -1, 12, 20, 208, 23
+    DEFPUSHBUTTON "Done", IDOK, 157, 79, 62, 18
+END

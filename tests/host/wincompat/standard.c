@@ -1,9 +1,9 @@
-// Compile in the normal MinGW configuration, including its C startup files.
+// Use the compiler's regular C runtime and Windows SDK headers.
 #ifdef GUI
 #include <windows.h>
 int WINAPI WinMain(HINSTANCE app, HINSTANCE previous, LPSTR args, int show)
 {
-    return MessageBoxW(NULL, L"Hello from MinGW!", L"Windows x64", MB_OK) == IDOK ? 0 : 1;
+    return MessageBoxW(NULL, L"Hello from WinMain!", L"Windows", MB_OK) == IDOK ? 0 : 1;
 }
 #else
 #include <stdio.h>

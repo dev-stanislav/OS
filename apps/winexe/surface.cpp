@@ -35,7 +35,7 @@ void ellipse(Painter& p, Rect r, const Drawing& d)
 {
     auto center = r.center();
     float rx = r.w / 2, ry = r.h / 2;
-    if (rx == ry) {
+    if (rx == ry && d.fill) {
         if (d.color) p.circle(center, rx, d.color);
         if (d.fill) p.circle(center, std::max(0.f, rx - (d.color ? d.thickness : 0)), d.fill);
         return;
@@ -81,13 +81,20 @@ void Surface::reset()
     controls.clear();
     types.clear();
     revision = 0;
+    generation = 0;
+}
+
+View* Surface::initialFocus()
+{
+    auto i = run.window().initialFocus;
+    return i >= 0 && size_t(i) < controls.size() ? controls[i] : this;
 }
 
 void Surface::sync()
 {
     auto& w = run.window();
     if (revision == w.revision) return;
-    if (controls.size() > w.controls.size()) reset();
+    if (generation != w.generation || controls.size() > w.controls.size()) reset();
     auto type = [](const wincompat::Control& item) {
         return unsigned(item.kind) | ((item.kind == ControlKind::Edit && (item.style & 4)) ? 256u : 0u);
     };
@@ -97,6 +104,8 @@ void Surface::sync()
         break;
     }
     revision = w.revision;
+    generation = w.generation;
+    Button *primary = nullptr, *cancel = nullptr;
     for (unsigned i = 0; i < w.controls.size(); ++i) {
         auto& c = w.controls[i];
         if (i == controls.size()) {
@@ -135,8 +144,14 @@ void Surface::sync()
                 break;
             }
             case ControlKind::Progress: view = add<ProgressBar>(); break;
+            case ControlKind::Combo:
+                view = add<ComboBox>(c.options, c.selected, [this, i](int selected) {
+                    run.choose(i, selected);
+                    resume();
+                });
+                break;
             case ControlKind::Group: case ControlKind::Label: {
-                auto* label = add<Label>(c.text, c.h >= 34 ? Font{21, Weight::SemiBold} : Font{14}, 0xff20304c);
+                auto* label = add<Label>(c.text, Font{14}, 0xff20304c);
                 label->align = (c.style & 15) == 1 ? TextAlign::Center :
                                (c.style & 15) == 2 ? TextAlign::Right : TextAlign::Left;
                 label->wrap = c.h > 42 && c.kind == ControlKind::Label;
@@ -151,7 +166,13 @@ void Surface::sync()
         v->setVisible(c.visible);
         v->setEnabled(c.enabled && !(c.kind == ControlKind::Edit && (c.style & 0x800)));
         switch (c.kind) {
-        case ControlKind::Button: static_cast<Button*>(v)->setTitle(c.text); break;
+        case ControlKind::Button: {
+            auto* button = static_cast<Button*>(v);
+            button->setTitle(c.text);
+            if (c.visible && (c.style & 15) == 1) primary = button;
+            if (w.modal && c.visible && c.id == 2) cancel = button;
+            break;
+        }
         case ControlKind::Check: static_cast<Checkbox*>(v)->setChecked(c.checked); break;
         case ControlKind::Edit: {
             if (c.style & 4) {
@@ -164,8 +185,28 @@ void Surface::sync()
             break;
         }
         case ControlKind::Progress: static_cast<ProgressBar*>(v)->setValue(double(c.value) / c.limit); break;
-        default: static_cast<Label*>(v)->setText(c.text); break;
+        case ControlKind::Combo: {
+            auto* combo = static_cast<ComboBox*>(v);
+            if (combo->options() != c.options) combo->setOptions(c.options, c.selected);
+            else combo->select(c.selected);
+            break;
         }
+        default: {
+            auto* label = static_cast<Label*>(v);
+            Font font = c.kind == ControlKind::Group ? Font{14, Weight::SemiBold} : Font{14};
+            if (c.h >= 34 && c.kind == ControlKind::Label) {
+                Font large{21, Weight::SemiBold};
+                if (textSize(c.text, large).w < c.w - 4) font = large;
+            }
+            label->setFont(font);
+            label->setText(c.text);
+            break;
+        }
+        }
+    }
+    if (window()) {
+        window()->setDefaultButton(primary);
+        window()->setCancelButton(cancel);
     }
     relayout();
     invalidate();
@@ -178,6 +219,7 @@ void Surface::arrange()
         auto& c = run.window().controls[i];
         Rect r{origin.x + c.x, origin.y + c.y, float(c.w), float(c.h)};
         if (c.kind == ControlKind::Edit && (c.style & 4)) r = r.inset(1);
+        if (c.kind == ControlKind::Combo) r.h = std::min(32.f, r.h);
         if (c.kind == ControlKind::Group) r = {r.x + 12, r.y, r.w - 24, 20};
         controls[i]->setFrame(r);
     }
@@ -211,8 +253,11 @@ void Surface::paint(Painter& p)
     }
     for (const auto& c : w.controls) {
         if (!c.visible) continue;
-        if (c.kind == ControlKind::Group)
+        if (c.kind == ControlKind::Group) {
             p.stroke({float(c.x), float(c.y + 8), float(c.w), float(c.h - 8)}, 8, 1, 0xffccd2db);
+            auto width = std::min(float(c.w - 16), textSize(c.text, {14, Weight::SemiBold}).w + 8);
+            if (width > 0 && !c.text.empty()) p.fill({float(c.x + 8), float(c.y + 6), width, 5}, w.background);
+        }
         if (c.kind == ControlKind::Edit && (c.style & 4))
             p.stroke({float(c.x), float(c.y), float(c.w), float(c.h)}, 1, 1, 0xffbdc6d9);
     }
@@ -237,6 +282,7 @@ void Surface::mouseUp(const MouseEvent& e)
 
 bool Surface::keyDown(const KeyEvent& e)
 {
+    if (run.window().modal && (e.code == KEY_ENTER || e.code == KEY_KPENTER || e.code == KEY_ESC)) return false;
     if (e.mods.super || e.mods.ctrl || e.mods.alt || e.code == KEY_TAB) return false;
     unsigned vk = virtualKey(e);
     if (!vk && e.text.empty()) return false;

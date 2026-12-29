@@ -144,7 +144,7 @@ bool Process::windowCall(const string& name, Word& result, unsigned& count)
         Word w = arg(i + 1), l = arg(i + 2);
         count = i + 3;
         if (main && fn != "DefWindowProc") {
-            callback(procedure, {Main, msg, w, l});
+            callback(modal.gate ? modal.proc : procedure, {Main, msg, w, l});
             return true;
         }
         if (!item && !main) return true;
@@ -152,6 +152,7 @@ bool Process::windowCall(const string& name, Word& result, unsigned& count)
         if (msg == 12) { content = text(l, wide); result = 1; changed(); }
         else if (msg == 13) result = putText(l, content, wide, unsigned(w));
         else if (msg == 14) result = wide ? encodeWide(content).size() / 2 : content.size();
+        else if (item && item->kind == ControlKind::Combo) result = comboMessage(*item, msg, w, l, wide);
         else if (item && msg == 0xf0) result = item->checked;
         else if (item && msg == 0xf1) { item->checked = bool(w); changed(); }
         else if (item && msg == 0xf5) post({Main, 0x111, item->id, a});
