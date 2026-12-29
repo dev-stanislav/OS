@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 
 /* --- redirections ------------------------------------------------------------- */
@@ -151,9 +152,42 @@ char *find_command(const char *name, const char *path)
     return denied;
 }
 
+static bool windows_program(const char *name, const char *path)
+{
+    size_t n = strlen(name);
+    if (n <= 4 || strcasecmp(name + n - 4, ".exe")) return false;
+    /* A bare Windows name can also refer to the user's imported programs.
+     * Keep regular ELF executables and scripts with a .exe suffix working. */
+    if (!path) return true;
+    struct stat st;
+    if (stat(path, &st) || !S_ISREG(st.st_mode)) return false;
+    int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) return false;
+    char magic[2];
+    bool pe = read(fd, magic, sizeof magic) == 2 && magic[0] == 'M' && magic[1] == 'Z';
+    close(fd);
+    return pe;
+}
+
 static _Noreturn void run_program(char **argv, const char *path_list)
 {
     char *path = find_command(argv[0], path_list);
+    if (windows_program(argv[0], path)) {
+        /* This is a data file for the userspace interpreter. Preserve argv
+         * exactly, including spaces, and never pass the file to the shell. */
+        int count = 0;
+        while (argv[count]) count++;
+        char **args = cmd_alloc((count + 2) * sizeof(*args));
+        args[0] = "winrun";
+        args[1] = path ? path : argv[0];
+        memcpy(args + 2, argv + 1, count * sizeof(*args));
+        fflush(NULL);
+        char **env = var_environment();
+        signals_for_child();
+        execve("/System/Commands/winrun", args, env);
+        sh_error("winrun: %s", strerror(errno));
+        _exit(126);
+    }
     if (!path) {
         sh_error("%s: not found", argv[0]);
         _exit(127);
@@ -191,7 +225,7 @@ int builtin_exec(int argc, char **argv)
     if (argc < 2) return 0;             /* only redirections */
     if (sh.interactive) {               /* a typing mistake must not end the session */
         char *path = find_command(argv[1], var_get("PATH"));
-        bool found = path && !access(path, X_OK) && !cmd_is_dir(path);
+        bool found = path && ((!access(path, X_OK) && !cmd_is_dir(path)) || windows_program(argv[1], path));
         if (!found) sh_error("exec: %s: %s", argv[1], path ? strerror(EACCES) : "not found");
         free(path);
         if (!found) return 126;

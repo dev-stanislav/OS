@@ -17,6 +17,13 @@ def test_winrun(context):
         assert '"quoted text" 15' in hello, hello
         echo = vm.run("echo MiniOS | winrun /Library/Windows/Echo64.exe", check=True)
         assert "Hello, MiniOS!" in echo, echo
+        direct = vm.run('Hello32.exe "direct call"', check=True)
+        assert '"direct call"' in direct and "Sum 1..10 = 55" in direct, direct
+        vm.run('cp /Library/Windows/Hello32.exe "/tmp/My App.EXE"', check=True)
+        direct = vm.run('"/tmp/My App.EXE" "two words"', check=True)
+        assert 'My App.EXE"' in direct and '"two words"' in direct, direct
+        piped = vm.run("echo Terminal | /Library/Windows/Echo64.exe", check=True)
+        assert "Hello, Terminal!" in piped, piped
         error = vm.run("echo test > /tmp/invalid.exe && winrun /tmp/invalid.exe")
         assert "MZ header missing" in error, error
         power_off(vm)
