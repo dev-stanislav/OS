@@ -106,10 +106,8 @@ void Runtime::key(unsigned code, bool down, unsigned character)
 
 void Runtime::requestClose()
 {
-    if (p->window.exists && !p->closePending) {
-        p->post({Process::Main, 0x10});
-        p->closePending = true;
-    } else stop();
+    if (p->window.exists) p->post({Process::Main, 0x10});
+    else stop();
 }
 
 void Runtime::stop()

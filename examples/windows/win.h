@@ -42,12 +42,22 @@ WIN(kernel32, 4, Handle, GetStdHandle, (Dword));
 WIN(kernel32, 20, int, WriteFile, (Handle, const void*, Dword, Dword*, void*));
 WIN(kernel32, 20, int, ReadFile, (Handle, void*, Dword, Dword*, void*));
 WIN(kernel32, 4, Handle, GetModuleHandleA, (const char*));
+WIN(kernel32, 28, Handle, CreateFileW, (const Wide*, Dword, Dword, void*, Dword, Dword, Handle));
+WIN(kernel32, 4, int, CloseHandle, (Handle));
+WIN(kernel32, 8, Dword, GetFileSize, (Handle, Dword*));
+WIN(kernel32, 0, Dword, GetLastError, (void));
 WIN(kernel32, 0, Dword, GetTickCount, (void));
 WIN(user32, 16, int, MessageBoxW, (Handle, const Wide*, const Wide*, unsigned));
 WIN(user32, 4, unsigned short, RegisterClassA, (const Class*));
 WIN(user32, 8, Handle, LoadCursorA, (Handle, const char*));
 WIN(user32, 48, Handle, CreateWindowExA,
     (Dword, const char*, const char*, Dword, int, int, int, int, Handle, Handle, Handle, void*));
+WIN(user32, 48, Handle, CreateWindowExW,
+    (Dword, const Wide*, const Wide*, Dword, int, int, int, int, Handle, Handle, Handle, void*));
+WIN(user32, 12, int, SetDlgItemTextW, (Handle, int, const Wide*));
+WIN(user32, 16, unsigned, GetDlgItemTextW, (Handle, int, Wide*, int));
+WIN(user32, 12, int, CheckDlgButton, (Handle, int, unsigned));
+WIN(user32, 8, unsigned, IsDlgButtonChecked, (Handle, int));
 WIN(user32, 8, int, ShowWindow, (Handle, int));
 WIN(user32, 4, int, UpdateWindow, (Handle));
 WIN(user32, 16, int, GetMessageA, (Message*, Handle, unsigned, unsigned));
@@ -80,6 +90,7 @@ CRT(int, atoi, (const char*));
 #define WM_CREATE 1
 #define WM_DESTROY 2
 #define WM_PAINT 15
+#define WM_CLOSE 16
 #define WM_COMMAND 273
 #define WM_TIMER 275
 
@@ -87,6 +98,11 @@ static inline Handle child(Handle parent, const char* type, const char* text, Wo
                            int x, int y, int width, int height)
 {
     return CreateWindowExA(0, type, text, 0x50000000 | style, x, y, width, height, parent, (Handle)id, GetModuleHandleA(0), 0);
+}
+
+static inline Handle edit(Handle parent, Word id, unsigned style, int x, int y, int width, int height)
+{
+    return CreateWindowExW(0, L"EDIT", L"", 0x50800000 | style, x, y, width, height, parent, (Handle)id, GetModuleHandleA(0), 0);
 }
 
 static inline void application(Procedure proc, const char* title, int width, int height)

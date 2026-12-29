@@ -13,6 +13,8 @@ struct Example {
 };
 
 constexpr Example examples[] = {
+    {"Notes.exe", "Notes", "symbols/file-text", 0xff299f92, "x64"},
+    {"Tasks32.exe", "Task list", "symbols/list-check", 0xff7554dd, "x86"},
     {"Counter.exe", "Counter", "symbols/plus-circle", 0xff3279e9, "x64"},
     {"Stopwatch32.exe", "Stopwatch", "symbols/timer", 0xffed872d, "x86"},
     {"Convert.exe", "Temperature", "symbols/refresh", 0xff1aaa91, "x64"},
@@ -107,7 +109,7 @@ public:
     }
     Size measure(Size available) override
     {
-        return {available.w, empty ? 230.f : 94.f * ((children().size() + 1) / 2) + 6};
+        return {available.w, empty ? 230.f : 84.f * ((children().size() + 1) / 2) + 6};
     }
     void arrange() override
     {
@@ -118,7 +120,7 @@ public:
         float width = (bounds().w - 60) / 2;
         unsigned i = 0;
         for (const auto& tile : children()) {
-            tile->setFrame({23 + (i & 1) * (width + 14), 6 + (i / 2) * 94.f, width, 81});
+            tile->setFrame({23 + (i & 1) * (width + 14), 6 + (i / 2) * 84.f, width, 73});
             ++i;
         }
     }
@@ -201,7 +203,7 @@ void showInfo(Window* host)
 {
     string text = tr("Simple Windows x86 and x64 programs can use the console, dialogs, controls and basic drawing.");
     text += "\n\n";
-    text += tr("No .NET, DirectX, drivers, installers, external DLLs, disk or network access.");
+    text += tr("Each EXE has 4 MiB of private storage. No .NET, DirectX, drivers, installers, external DLLs or network.");
     text += "\n\n";
     text += tr("Open an EXE in Files, or press Win+R and type Counter.exe. For the console, try winrun Hello32.exe.");
     showAlert(host, {tr("Compatibility"), text, {tr("OK")}});
@@ -211,7 +213,7 @@ void showLibrary()
 {
     auto area = Application::get().workArea();
     auto* w = Window::create({.title = tr("Windows Programs"), .size = {std::min(744.f, area.w - 28),
-                              std::min(564.f, area.h - 20)}, .minSize = {584, 400}});
+                              std::min(610.f, area.h - 20)}, .minSize = {584, 400}});
     w->setContent<Library>(w);
     w->show();
 }

@@ -1,4 +1,5 @@
 #include "surface.h"
+#include <wincompat/storage.h>
 
 namespace winexe
 {
@@ -69,7 +70,8 @@ public:
         input->setText("");
         previousBytes = 0;
         string bytes;
-        if (wincompat::readProgram(path, bytes, problem)) run.load(bytes, {base::pathName(path)});
+        if (wincompat::readProgram(path, bytes, problem) && run.load(bytes, {base::pathName(path)}))
+            storage.attach(run, bytes, problem);
         host->setTitle(base::pathName(path));
         host->resize({560, 308});
         update();
@@ -116,6 +118,7 @@ private:
     Window* host;
     string path, problem;
     wincompat::Runtime run;
+    wincompat::Storage storage;
     ScrollView* scroll;
     Surface* surface;
     TextView* console;
@@ -233,6 +236,7 @@ private:
         showAlert(host, std::move(options), [this, guard = alive, responses](int choice, bool) {
             if (!*guard) return;
             dialog = false;
+            closing = false;
             run.answer(responses[choice < 0 || size_t(choice) >= responses.size() ? 0 : size_t(choice)]);
             schedule(1);
         });
@@ -240,8 +244,12 @@ private:
 
     void update()
     {
-        if (problem.empty()) run.step(base::nowMs(), 10000);
+        if (problem.empty()) {
+            run.step(base::nowMs(), 10000);
+            storage.commit(run, problem);
+        }
         auto state = run.state();
+        if (state == State::Messages && run.window().exists) closing = false;
         bool visible = !failed() && run.window().visible;
         if (state == State::Exited && !failed() && (closing || (opened && !run.exitCode()))) {
             host->destroy();

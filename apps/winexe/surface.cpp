@@ -79,6 +79,7 @@ void Surface::reset()
 {
     removeAll();
     controls.clear();
+    types.clear();
     revision = 0;
 }
 
@@ -87,6 +88,14 @@ void Surface::sync()
     auto& w = run.window();
     if (revision == w.revision) return;
     if (controls.size() > w.controls.size()) reset();
+    auto type = [](const wincompat::Control& item) {
+        return unsigned(item.kind) | ((item.kind == ControlKind::Edit && (item.style & 4)) ? 256u : 0u);
+    };
+    for (unsigned i = 0; i < types.size(); ++i) {
+        if (types[i] == type(w.controls[i])) continue;
+        reset();
+        break;
+    }
     revision = w.revision;
     for (unsigned i = 0; i < w.controls.size(); ++i) {
         auto& c = w.controls[i];
@@ -102,6 +111,22 @@ void Surface::sync()
                 view = add<Checkbox>(c.text, c.checked, [this, i](bool) { run.click(i); resume(); });
                 break;
             case ControlKind::Edit: {
+                if (c.style & 4) {
+                    auto* editor = add<TextView>();
+                    editor->font = {15};
+                    editor->readOnly = c.style & 0x800;
+                    editor->onChange = [this, editor, i] {
+                        string text = editor->text();
+                        if (text.size() > 32768) {
+                            editor->setText(run.window().controls[i].text);
+                            return;
+                        }
+                        run.edit(i, text);
+                        resume();
+                    };
+                    view = editor;
+                    break;
+                }
                 auto* input = add<TextField>(c.text);
                 input->maxLength = 4096;
                 input->secure = c.style & 32;
@@ -120,6 +145,7 @@ void Surface::sync()
             }
             }
             controls.push_back(view);
+            types.push_back(type(c));
         }
         auto* v = controls[i];
         v->setVisible(c.visible);
@@ -128,8 +154,13 @@ void Surface::sync()
         case ControlKind::Button: static_cast<Button*>(v)->setTitle(c.text); break;
         case ControlKind::Check: static_cast<Checkbox*>(v)->setChecked(c.checked); break;
         case ControlKind::Edit: {
-            auto* input = static_cast<TextField*>(v);
-            if (input->text() != c.text) input->setText(c.text);
+            if (c.style & 4) {
+                auto* editor = static_cast<TextView*>(v);
+                if (editor->text() != c.text) editor->setText(c.text);
+            } else {
+                auto* input = static_cast<TextField*>(v);
+                if (input->text() != c.text) input->setText(c.text);
+            }
             break;
         }
         case ControlKind::Progress: static_cast<ProgressBar*>(v)->setValue(double(c.value) / c.limit); break;
@@ -146,6 +177,7 @@ void Surface::arrange()
     for (size_t i = 0; i < controls.size() && i < run.window().controls.size(); ++i) {
         auto& c = run.window().controls[i];
         Rect r{origin.x + c.x, origin.y + c.y, float(c.w), float(c.h)};
+        if (c.kind == ControlKind::Edit && (c.style & 4)) r = r.inset(1);
         if (c.kind == ControlKind::Group) r = {r.x + 12, r.y, r.w - 24, 20};
         controls[i]->setFrame(r);
     }
@@ -177,9 +209,13 @@ void Surface::paint(Painter& p)
             }
         }
     }
-    for (const auto& c : w.controls)
-        if (c.visible && c.kind == ControlKind::Group)
+    for (const auto& c : w.controls) {
+        if (!c.visible) continue;
+        if (c.kind == ControlKind::Group)
             p.stroke({float(c.x), float(c.y + 8), float(c.w), float(c.h - 8)}, 8, 1, 0xffccd2db);
+        if (c.kind == ControlKind::Edit && (c.style & 4))
+            p.stroke({float(c.x), float(c.y), float(c.w), float(c.h)}, 1, 1, 0xffbdc6d9);
+    }
     p.restore();
 }
 

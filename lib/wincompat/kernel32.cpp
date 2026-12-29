@@ -61,7 +61,9 @@ bool Process::systemCall(const string& name, Word& result, unsigned& count)
         if (id != -10 && id != -11 && id != -12) return errorCode(1, 6);
         return call(1, id == -10 ? StdIn : id == -11 ? StdOut : StdErr);
     }
-    if (name == "GetFileType") return console(a) ? call(1, 2) : errorCode(1, 6);
+    if ((name == "ReadFile" || name == "WriteFile" || name == "GetFileType") && !console(a))
+        return fileCall(name, result, count);
+    if (name == "GetFileType") return call(1, 2);
     if (name == "GetConsoleMode" || name == "SetConsoleMode") {
         if (!console(a)) return errorCode(2, 6);
         auto& mode = a == StdIn ? consoleInputMode : consoleOutputMode;
@@ -181,6 +183,6 @@ bool Process::systemCall(const string& name, Word& result, unsigned& count)
         }
         return call(params, need);
     }
-    return false;
+    return fileCall(name, result, count);
 }
 }

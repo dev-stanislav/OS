@@ -130,6 +130,66 @@ static void examples()
     }
 }
 
+static void storage()
+{
+    Runtime r;
+    if (start(r, "Notes.exe", State::Messages) && check(r.window().controls.size() == 3, "note controls")) {
+        const string sample = "Привіт, MiniOS!\nSecond line 🚀";
+        r.edit(2, sample);
+        r.click(1);
+        advance(r, State::Messages);
+        check(r.modified(), "WriteFile changed data");
+        string saved = r.snapshot();
+        r.saved();
+        check(!r.modified(), "commit completed");
+        r.edit(2, "Do not save");
+        r.requestClose();
+        advance(r, State::Dialog);
+        r.answer(2);
+        advance(r, State::Messages);
+        check(r.window().visible, "cancel close");
+        r.requestClose();
+        advance(r, State::Dialog);
+        r.answer(7);
+        advance(r, State::Exited);
+        check(r.load(example("Notes.exe"), {"Notes.exe"}) && r.restore(saved), "restore note");
+        advance(r, State::Messages);
+        if (check(r.window().controls.size() == 3, "reopened editor"))
+            check(r.window().controls[2].text == sample, "Unicode file round trip");
+        check(!r.modified(), "no write on open");
+        check(r.load(example("Notes.exe"), {}) && !r.restore(saved.substr(0, saved.size() - 1)), "reject partial file");
+    }
+    if (start(r, "Tasks32.exe", State::Messages) && check(r.window().controls.size() == 10, "task list controls")) {
+        r.edit(3, "Перший пункт");
+        r.edit(5, "Second");
+        r.click(2);
+        advance(r, State::Messages);
+        check(r.window().controls[0].text == "1 of 4 complete", "checkbox status");
+        r.requestClose();
+        advance(r, State::Exited);
+        check(r.modified(), "fwrite saves tasks");
+        string saved = r.snapshot();
+        check(r.load(example("Tasks32.exe"), {"Tasks32.exe"}) && r.restore(saved), "restore task list");
+        advance(r, State::Messages);
+        const auto& controls = r.window().controls;
+        if (check(controls.size() == 10, "reopened tasks"))
+            check(controls[2].checked && controls[3].text == "Перший пункт" && controls[5].text == "Second",
+                  "checkbox and edit fields persisted");
+    }
+    Process drive;
+    check(!drive.openFile("C:\\Windows\\file.txt", 3, 2), "outside virtual directory");
+    check(!drive.openFile("../file.txt", 3, 2), "parent names");
+    Word id = drive.openFile("C:\\Programs\\File.txt", 3, 2);
+    if (auto* h = drive.handle(id)) {
+        check(drive.writeFile(*h, "42"), "binary write");
+        check(!drive.truncateFile(h->file, MaxStorage + 1), "bound private drive");
+        check(drive.files[h->file].bytes == "42", "failed growth keeps previous data");
+        check(!drive.removeFile("file.txt"), "file still in use");
+        *h = {};
+        check(drive.removeFile("FILE.TXT"), "case insensitive deletion");
+    } else check(false, "open private file");
+}
+
 static void standard()
 {
     Runtime r;
@@ -205,6 +265,7 @@ int main(int argc, char** argv)
     folder = argv[1];
     examples();
     validation();
+    storage();
     if (argc > 2 && string(argv[2]) == "--mingw") standard();
     printf("Wincompat checks: %d failures\n", failed);
     return failed ? 1 : 0;

@@ -109,6 +109,18 @@ struct FontObject {
     int width = 1;
 };
 
+constexpr unsigned MaxStorage = 4 * MiB;
+constexpr unsigned MaxFiles = 128;
+constexpr unsigned MaxHandles = 64;
+
+struct File {
+    string name, bytes;
+};
+struct OpenFile {
+    unsigned file = MaxFiles, offset = 0;
+    bool read = false, write = false, append = false, binary = true, end = false;
+};
+
 struct Process {
     State state = State::Empty;
     Program info;
@@ -134,6 +146,11 @@ struct Process {
     uint32_t status = 0, lastError = 0;
     bool started = false;
     string consoleTitle;
+    vector<File> files;
+    OpenFile handles[MaxHandles];
+    bool modified = false;
+    unsigned stored = 0;
+    static constexpr Word Handle = 0x8000;
     uint32_t consoleInputMode = 7, consoleOutputMode = 3;
     unsigned codePage = 65001;
     unsigned randomSeed = 1;
@@ -152,8 +169,6 @@ struct Process {
     Word createStruct = 0;
     Word userData = 0;
     int messageX = 0, messageY = 0;
-    bool paintPending = false;
-    bool closePending = false;
     vector<Message> queue;
     vector<Timer> timers;
     Message invoke;
@@ -191,6 +206,15 @@ struct Process {
     Word arg(unsigned n);
     bool api();
     bool systemCall(const string& name, Word& value, unsigned& count);
+    OpenFile* handle(Word id);
+    int findFile(const string& key) const;
+    Word openFile(const string& key, unsigned access, unsigned disposition);
+    bool removeFile(const string& key);
+    bool truncateFile(unsigned file, Word bytes);
+    unsigned readFile(OpenFile& file, Word dest, Word size);
+    bool writeFile(OpenFile& file, string_view data);
+    bool fileCall(const string& name, Word& value, unsigned& count);
+    bool streamCall(const string& name, Word& value);
     bool crtCall(const string& name, Word& value);
     bool userCall(const string& name, Word& value, unsigned& count);
     bool windowCall(const string& name, Word& value, unsigned& count);

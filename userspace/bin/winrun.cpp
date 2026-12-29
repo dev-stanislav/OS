@@ -1,4 +1,5 @@
 #include <wincompat/programs.h>
+#include <wincompat/storage.h>
 #include <base/apps.h>
 #include <base/system.h>
 #include <cstdio>
@@ -57,10 +58,13 @@ int main(int argc, char** argv)
         auto result = base::launchApp("winexe", {path});
         return result.ok ? 0 : error(result.error);
     }
-    bytes.clear();
+    Storage storage;
+    if (!storage.attach(run, bytes, reason)) return error(reason);
+    string().swap(bytes);
     size_t printed = 0;
     for (;;) {
         State state = run.step(base::nowMs());
+        if (!storage.commit(run, reason)) return error(reason);
         auto& out = run.output();
         if (out.size() > printed) {
             fwrite(out.data() + printed, 1, out.size() - printed, stdout);

@@ -6,6 +6,11 @@ namespace wincompat
 bool Process::crtCall(const string& name, Word& result)
 {
     auto value = [&](Word v) { result = v; return true; };
+    if (name[0] == 'f' || name == "remove" || name == "rewind" || name == "putc" || name == "getc" ||
+        name == "clearerr" || name == "vfprintf" || name.find("_w") == 0 || name == "_unlink" ||
+        name == "_fseeki64" || name == "_ftelli64" || name.find("__stdio_common_vf") == 0) {
+        if (streamCall(name, result)) return true;
+    }
     Word a = arg(0);
     Word data = environment.base;
     if (name == "_exit" || name == "quick_exit") { quit(uint32_t(a)); return true; }

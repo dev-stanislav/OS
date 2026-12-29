@@ -8,7 +8,7 @@ def test_winrun(context):
     with context.vm("winrun", initrd=context.initrd, memory=512, cmdline="console=ttyS0", net=None) as vm:
         shell(vm)
         files = vm.run("winrun --list")
-        for name in ("Counter", "Convert", "Stopwatch32", "Echo64", "Hello32", "Welcome32"):
+        for name in ("Notes", "Tasks32", "Counter", "Convert", "Stopwatch32", "Echo64", "Hello32", "Welcome32"):
             assert "/Library/Windows/%s.exe" % name in files, files
         info = vm.run("winrun --info counter.EXE")
         assert "PE32+ x64 Windows desktop" in info and "user32.dll" in info, info

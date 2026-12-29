@@ -69,6 +69,12 @@ public:
     // First argument is the program's display name. Nothing in the image
     // grants access to MiniOS paths, devices, services or host DLLs.
     bool load(std::string_view file, const vector<string>& args);
+    // An optional, private virtual drive. Only the embedding MiniOS program
+    // can import or commit this bounded snapshot. No path in it is a host path.
+    bool restore(std::string_view data);
+    bool modified() const;
+    string snapshot() const;
+    void saved();
     State step(uint64_t monotonicMs, unsigned budget = 20000);
     State state() const;
     // Milliseconds until another step is useful, -1 if waiting for external input.

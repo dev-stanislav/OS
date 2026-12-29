@@ -21,6 +21,7 @@ private:
     wincompat::Runtime& run;
     std::function<void()> resume;
     vector<View*> controls;
+    vector<unsigned> types;
     uint32_t revision = 0;
 };
 }
