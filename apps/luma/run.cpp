@@ -7,7 +7,8 @@ vector<string> pinnedApps()
 {
     base::Prefs pref("desktop");
     auto ids = pref.has("dock_items") ? pref.getList("dock_items")
-                                     : vector<string>{"files", "browser", "editor", "terminal", "calculator", "settings"};
+                                     : vector<string>{"files", "browser", "editor", "terminal",
+                                                      "paint", "calculator", "settings"};
     vector<string> out;
     for (auto& id : ids)
         if (installedApp(id) && std::find(out.begin(), out.end(), id) == out.end()) out.push_back(id);
@@ -55,6 +56,13 @@ void runInput(string input)
         return;
     }
     string key = base::lower(input);
+    for (const char* folder : {"Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos"})
+        if (key == base::lower(folder)) {
+            auto dir = base::userDir(folder);
+            if (base::makeDirs(dir)) open(dir);
+            else message("Не вдалося відкрити", dir);
+            return;
+        }
     if (key == "control" || key == "settings") {
         showSettings();
         return;

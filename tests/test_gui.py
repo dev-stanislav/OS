@@ -258,3 +258,52 @@ def test_capture(context):
         wait_file(vm, pasted)
         vm.run("cmp " + pictures + shots[0] + " " + pasted, check=True)
         power_off(vm)
+
+
+def test_paint(context):
+    def blue(r, g, b):
+        return abs(r - 22) + abs(g - 119) + abs(b - 237) < 10
+
+    def paper(r, g, b):
+        return min(r, g, b) > 246
+
+    with context.vm("paint", initrd=context.initrd, memory=768,
+                    cmdline="console=ttyS0", pointer="usb-tablet", net=None) as vm:
+        login(vm)
+        vm.key("meta_l", "r")
+        wait_pixel(vm, 478, 400, lambda r, g, b: min(r, g, b) > 235)
+        vm.type_text("mspaint\n")
+        wait_app(vm, "paint")
+        wait_pixel(vm, 584, 359, paper)
+        time.sleep(.35)
+        vm.key("r")
+        vm.drag(420, 280, 810, 480)
+        vm.key("f")
+        vm.click(590, 375)
+        wait_pixel(vm, 584, 359, blue)
+        wait_pixel(vm, 367, 359, paper)
+        vm.key("ctrl", "z")
+        wait_pixel(vm, 584, 359, paper)
+        vm.key("ctrl", "y")
+        wait_pixel(vm, 584, 359, blue)
+        vm.key("ctrl", "s")
+        wait_pixel(vm, 584, 359, lambda r, g, b: min(r, g, b) > 226)
+        time.sleep(.45)
+        vm.key("ctrl", "a")
+        vm.type_text("board.png\n")
+        path = "/Users/user/Pictures/board.png"
+        wait_file(vm, path)
+        assert image_size(vm, path) == (800, 448)
+        time.sleep(.55)
+        vm.key("alt", "f4")
+        wait_app(vm, "paint", False)
+        vm.key("meta_l", "r")
+        wait_pixel(vm, 478, 400, lambda r, g, b: min(r, g, b) > 235)
+        vm.type_text("pictures\n")
+        wait_app(vm, "files")
+        wait_pixel(vm, 680, 365, paper)
+        time.sleep(.5)
+        vm.double_click(431, 207)
+        wait_pixel(vm, 584, 359, blue)
+        wait_pixel(vm, 354, 359, paper)
+        power_off(vm)

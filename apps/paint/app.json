@@ -1,0 +1,7 @@
+{
+  "id": "paint", "name": "Paint", "version": "1.0.0", "developer": "MiniOS", "category": "media",
+  "icon": "apps/paint", "description": "Draw and annotate images and screenshots",
+  "documents": ["image/png", "image/jpeg", "image/bmp", "ext:png", "ext:jpg", "ext:jpeg", "ext:bmp"],
+  "keywords": ["mspaint", "draw", "скетч", "пензель", "малювання", "малюнок", "малювати", "графіка"],
+  "singleInstance": false
+}

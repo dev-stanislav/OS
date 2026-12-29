@@ -443,6 +443,10 @@ class Files final : public View
                 });
             if (shown[i].kind == "image" && !trash()) {
                 string file = shown[i].path;
+                m.items.emplace_back("Редагувати в Paint", [this, file] {
+                    auto result = base::launchApp("paint", {resolveShortcut(file)});
+                    if (!result.ok) error(result.error);
+                });
                 m.items.emplace_back("Зробити тлом робочого столу", [this, file] {
                     string data;
                     int w = 0, h = 0;
