@@ -140,13 +140,35 @@ static void start()
             if (app.id == "hello") app.icon = base::iconPath("apps/users");
             ui.installed.push_back(app);
         }
-    base::Prefs prefs("desktop");
-    ui.wallpaper = prefs.get("wallpaper", "/System/Library/Wallpapers/swell.jpg");
-    ui.magnify = prefs.getBool("dock_magnify", true);
+    auto prefs = std::make_shared<base::Prefs>("desktop");
+    ui.wallpaper = prefs->get("wallpaper", "/System/Library/Wallpapers/swell.jpg");
+    ui.magnify = prefs->getBool("dock_magnify", true);
+    ui.showIcons = prefs->getBool("show_icons", true);
     shell::subscribe();
     makeDesktop();
     makePanel();
     makeDock();
+    if (int fd = prefs->watchFd(); fd >= 0)
+        watchFd(fd, true, false, [prefs] {
+            if (!prefs->reload()) return;
+            string file = prefs->get("wallpaper", "/System/Library/Wallpapers/swell.jpg");
+            if (file != ui.wallpaper) {
+                ui.wallpaper = file;
+                ui.reloadWallpaper();
+            }
+            ui.magnify = prefs->getBool("dock_magnify", true);
+            bool show = prefs->getBool("show_icons", true);
+            if (show != ui.showIcons) {
+                ui.showIcons = show;
+                ui.reloadFiles();
+            }
+            ui.loadPins();
+        });
+    shell::onIdle = [](int seconds) {
+        if (seconds <= 0) return;
+        int minutes = base::Prefs("security").getInt("lock_minutes", 0);
+        if (minutes > 0 && seconds / 60 == minutes) lock();
+    };
     startBridge();
     shell::onSwitcher = switchWindows;
     shell::onWindowsChanged = [] { ui.updateIcons(); };
@@ -187,6 +209,9 @@ static void start()
     });
     shell::setHotkey("Super+R", [](bool down) {
         if (down) showRun();
+    });
+    shell::setHotkey(KEY_PAUSE, {.super = true}, [](bool down) {
+        if (down) launch("settings", {"settings://system"});
     });
     shell::setHotkey("Super+I", [](bool down) {
         if (down) showSettings();

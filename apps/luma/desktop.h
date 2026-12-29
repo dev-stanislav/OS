@@ -14,7 +14,7 @@ struct Session {
     Window *desktop = nullptr, *panel = nullptr, *dock = nullptr, *overlay = nullptr;
     View *background = nullptr, *bar = nullptr, *shelf = nullptr;
     vector<base::AppInfo> installed;
-    bool magnify = true;
+    bool magnify = true, showIcons = true;
     string wallpaper;
     std::function<void()> reloadWallpaper, reloadFiles, updateIcons, reloadDock, loadPins;
 };

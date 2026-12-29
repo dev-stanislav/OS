@@ -520,6 +520,24 @@ class Files final : public View
         if (inside(i)) {
             m.items.emplace_back("Відкрити", [this, i] { open(i); });
             m.items.emplace_back("Властивості", [this, i] { info(i); });
+            if (shown[i].kind == "image" && !trash()) {
+                string file = shown[i].path;
+                m.items.emplace_back("Зробити тлом робочого столу", [this, file] {
+                    string data;
+                    int w = 0, h = 0;
+                    const char* type = nullptr;
+                    struct stat st{};
+                    if (lstat(file.c_str(), &st) || !S_ISREG(st.st_mode) ||
+                        !base::readFile(file, &data, 16 << 20) ||
+                        !gfx_image_info(data.data(), data.size(), &w, &h, &type) ||
+                        w <= 0 || h <= 0 || int64_t(w) * h > 16000000) {
+                        error("Непідтримуваний формат або завелике зображення.");
+                        return;
+                    }
+                    if (!base::Prefs("desktop").set("wallpaper", file))
+                        error("Не вдалося встановити шпалери.");
+                });
+            }
             m.items.push_back(MenuItem::line());
             if (trash())
                 m.items.emplace_back("Відновити", [this] { restore(); });

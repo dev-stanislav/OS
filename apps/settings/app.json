@@ -1,0 +1,7 @@
+{
+  "id":"settings","name":"Settings","names":{"uk":"Параметри"},
+  "version":"1.0.0","developer":"MiniOS","category":"system","icon":"apps/settings",
+  "description":"Personalise MiniOS and manage this account, input, sound and desktop",
+  "keywords":["control","panel","preferences","settings","налаштування","панель","параметри","шпалери","мережа"],
+  "singleInstance":true
+}

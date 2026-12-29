@@ -1,5 +1,7 @@
 #include "desktop.h"
 #include <ctime>
+#include <cstdlib>
+#include <minios.h>
 
 namespace luma
 {
@@ -28,6 +30,7 @@ class MenuBar final : public View
 {
     vector<Action> actions;
     string stamp;
+    bool connected = false;
     int hover = -1, timer = 0;
     int at(Point pt) const
     {
@@ -39,7 +42,14 @@ class MenuBar final : public View
     {
         time_t now = time(nullptr);
         string next = base::formatDate(now, false) + "   " + base::formatTime(now);
-        if (stamp != next) {
+        size_t count = 0;
+        auto* nets = static_cast<si_netif*>(minios_sysinfo_list(SYSINFO_NETIFS, sizeof(si_netif), 0, &count));
+        bool linked = false;
+        for (size_t i = 0; nets && i < count; i++)
+            if (!(nets[i].flags & 1) && nets[i].up && nets[i].running && nets[i].ipv4[0]) linked = true;
+        free(nets);
+        if (stamp != next || linked != connected) {
+            connected = linked;
             stamp = next;
             invalidate();
         }
@@ -75,6 +85,9 @@ public:
         };
         symbol("symbols/sliders", showControls);
         symbol("symbols/search", toggleLauncher);
+        if (w > 910)
+            symbol(connected ? "symbols/ethernet" : "symbols/ethernet-off",
+                   [] { launch("settings", {"settings://network"}); });
         auto layouts = shell::keyboardLayouts();
         if (layouts.size() > 1) {
             int index = shell::keyboardLayout();

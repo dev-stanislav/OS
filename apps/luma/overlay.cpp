@@ -78,6 +78,7 @@ class Overlay final : public View
                 if (row(i).contains(pt)) return i;
             for (int i = 0; i < int(papers.size()); i++)
                 if (wallpaper(i).contains(pt)) return 2 + i;
+            if (row(4).contains(pt)) return 2 + int(papers.size());
         } else
             for (int i = 0; i < 2; i++)
                 if (arrow(i).contains(pt)) return i;
@@ -325,6 +326,11 @@ class Overlay final : public View
             p.imageFill(presets[i], r, 11);
             if (ui.wallpaper == path(i) || hover == i + 2) p.stroke(r.inset(-2), 13, 2, 0xffffffff);
         }
+        auto more = row(4);
+        p.fill(more, 15, hover == 2 + int(papers.size()) ? 0x62ffffff : 0x28ffffff);
+        p.icon("symbols/gear", {more.x + 13, more.y + 11, 21, 21}, theme().text);
+        p.text("Усі параметри", more.inset({45, 0, 30, 0}), {14, Weight::Medium}, theme().text);
+        p.icon("symbols/chevron-right", {more.right() - 30, more.y + 13, 17, 17}, theme().textSecondary);
     }
     string path(int i) const { return "/System/Library/Wallpapers/" + papers[i] + ".jpg"; }
     void calendar(Painter& p)
@@ -472,10 +478,14 @@ public:
             } else if (i == 1) {
                 ui.magnify = !ui.magnify;
                 base::Prefs("desktop").set("dock_magnify", ui.magnify);
+            } else if (i >= 2 + int(papers.size())) {
+                showSettings();
+                return true;
             } else {
-                ui.wallpaper = path(i - 2);
-                base::Prefs("desktop").set("wallpaper", ui.wallpaper);
-                ui.reloadWallpaper();
+                if (base::Prefs("desktop").set("wallpaper", path(i - 2))) {
+                    ui.wallpaper = path(i - 2);
+                    ui.reloadWallpaper();
+                }
             }
         } else {
             month += i ? 1 : -1;
@@ -504,7 +514,7 @@ void show(Panel mode)
     Rect frame{0, 0, s.w, s.h};
     Rect r = mode == Apps ? frame.centered({std::min(620.f, s.w - 36),
                                             94.f + 100 * std::clamp((int(ui.installed.size()) + 4) / 5, 2, 3)})
-             : mode == Controls ? Rect{s.w - 380, 40, 360, 268}
+             : mode == Controls ? Rect{s.w - 380, 40, 360, 308}
                                 : Rect{s.w - 346, 40, 330, 310};
     if (mode == Start) {
         float height = 150.f + 48 * std::clamp(int((s.h - 310) / 48), 4, 8);

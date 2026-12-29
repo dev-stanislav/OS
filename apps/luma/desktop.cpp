@@ -41,6 +41,12 @@ class Background final : public View
     }
     void reload()
     {
+        if (!ui.showIcons) {
+            items.clear();
+            selected = -1;
+            invalidate();
+            return;
+        }
         vector<Item> next;
         if (installedApp("files")) {
             next.push_back({"MiniOS", "/", "files/disk", {}});
@@ -77,7 +83,17 @@ public:
         watch = std::make_unique<FileWatch>(path, [this] { reload(); });
         ui.reloadFiles = [this] { reload(); };
         ui.reloadWallpaper = [this] {
-            wallpaper = Image::load(ui.wallpaper);
+            // Custom pictures come from the user. Check dimensions before decoding.
+            string bytes;
+            int w = 0, h = 0;
+            const char* type = nullptr;
+            struct stat st{};
+            wallpaper = {};
+            if (lstat(ui.wallpaper.c_str(), &st) == 0 && S_ISREG(st.st_mode) &&
+                base::readFile(ui.wallpaper, &bytes, 16 << 20) &&
+                gfx_image_info(bytes.data(), bytes.size(), &w, &h, &type) &&
+                w > 0 && h > 0 && int64_t(w) * h <= 16000000)
+                wallpaper = Image::decode(bytes.data(), bytes.size());
             if (!wallpaper) wallpaper = Image::load("/System/Library/Wallpapers/swell.jpg");
             invalidate();
         };
@@ -184,6 +200,10 @@ Menu desktopMenu()
                  {"Застосунки", toggleLauncher, "Ctrl+Space"},
                  {"Огляд вікон", [] { shell::showOverview(LUMA_OVERVIEW_ALL); }, "F3"},
                  MenuItem::line(),
-                 {"Змінити шпалери…", showControls}});
+                 {ui.showIcons ? "Сховати значки" : "Показати значки", [] {
+                      base::Prefs("desktop").set("show_icons", !ui.showIcons);
+                  }},
+                 {"Персоналізація…", [] { launch("settings", {"settings://desktop"}); }},
+                 {"Параметри", showSettings, "Super+I"}});
 }
 }
