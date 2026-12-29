@@ -26,7 +26,8 @@ constexpr Example examples[] = {
 class Tile final : public View
 {
 public:
-    Tile(string file, const Example* meta) : path(std::move(file)), example(meta)
+    Tile(string file, const Example* meta, bool installed = false)
+        : path(std::move(file)), example(meta), installed(installed)
     {
         focusable = true;
         name = example ? tr(example->title) : base::pathStem(path);
@@ -44,9 +45,13 @@ public:
         if (example) {
             p.fill({15, middle - 21, 42, 42}, 12, color);
             p.icon(example->icon, {24, middle - 12, 24, 24}, 0xffffffff);
+        } else if (base::pathExtension(path) == "zip" || base::exists(path + ".winzip")) {
+            p.fill({15, middle - 21, 42, 42}, 12, 0xff8053d4);
+            p.icon("symbols/package", {24, middle - 12, 24, 24}, 0xffffffff);
         } else p.icon("apps/winexe", {10, middle - 26, 52, 52});
         p.text(name, {69, middle - 22, r.w - 114, 23}, {15, Weight::SemiBold}, t.text);
         string secondary = base::pathName(path);
+        if (installed) secondary = base::pathName(wincompat::packageRoot(path)) + "  ·  " + secondary;
         if (example) secondary += "  ·  " + string(example->arch);
         p.text(secondary, {69, middle + 2, r.w - 114, 19}, {12}, t.textSecondary);
         p.circle({r.w - 25, middle}, 13, hovered() ? t.accent : t.rowHover);
@@ -66,6 +71,27 @@ public:
         invalidate();
         if (open) launch(path);
     }
+    bool contextMenuAt(Point at) override
+    {
+        if (!installed) return false;
+        string file = path;
+        Menu({{tr("Open"), [file] { launch(file); }},
+              {tr("Show in Files"), [file] { base::openPath(base::pathParent(file)); }},
+              {tr("Uninstall package…"), [file] {
+                  auto title = tr("Move this whole package to Trash?");
+                  auto message = base::pathName(wincompat::packageRoot(file)) + "\n" +
+                                 tr("All programs in this package will be removed. Saved data is kept.");
+                  showAlert(Application::get().activeWindow(),
+                            {title, message, {tr("Cancel"), tr("Uninstall")}, AlertOptions::Warning, 0, true},
+                            [file](int choice, bool) {
+                      if (choice != 1) return;
+                      string error;
+                      if (wincompat::uninstall(file, error)) showInstalled();
+                      else showAlert(Application::get().activeWindow(), {tr("Could not uninstall"), error, {tr("OK")}});
+                  });
+              }}}).popup(this, at);
+        return true;
+    }
     void mouseEnter() override { invalidate(); }
     void mouseLeave() override { invalidate(); }
     bool keyDown(const KeyEvent& e) override
@@ -80,17 +106,19 @@ public:
 private:
     string path;
     const Example* example;
-    bool pressed = false;
+    bool installed = false, pressed = false;
 };
 
 class Grid final : public View
 {
 public:
-    void load(bool mine)
+    void load(int tab)
     {
         removeAll();
-        if (mine) {
-            for (auto& file : wincompat::programs(wincompat::importsFolder())) add<Tile>(file, nullptr);
+        if (tab == 2) {
+            for (auto& file : wincompat::installedPrograms()) add<Tile>(file, nullptr, true);
+        } else if (tab == 1) {
+            for (auto& file : wincompat::programs(wincompat::importsFolder(), true)) add<Tile>(file, nullptr);
         } else {
             for (const auto& item : examples) {
                 string file = base::pathJoin(wincompat::examplesFolder, item.file);
@@ -100,7 +128,8 @@ public:
         empty = children().empty();
         if (empty) {
             add<EmptyState>(Icon("apps/winexe"), tr("No EXE files here"),
-                            mine ? tr("Copy EXE files to Downloads/Windows or open one from another folder.") :
+                            tab == 2 ? tr("Open a setup EXE or game archive to install a program.") :
+                            tab == 1 ? tr("Copy EXE files to Downloads/Windows or open one from another folder.") :
                                    tr("Open a Windows program to get started."),
                             tr("Open EXE…"), [this] { browse(window()); });
         }
@@ -131,14 +160,23 @@ private:
 class Library final : public View
 {
 public:
-    explicit Library(Window* host) : host(host)
+    inline static Library* current = nullptr;
+    ~Library() override { if (current == this) current = nullptr; }
+    Library(Window* host, int tab) : host(host)
     {
+        current = this;
         open = add<Button>(tr("Open EXE…"), [this] { browse(this->host); }, ButtonStyle::Primary);
         open->setIcon("symbols/folder-open");
-        tabs = add<SegmentedControl>(vector<SegmentedControl::Segment>{{tr("Examples")}, {tr("My EXEs")}}, 0,
-                                     [this](int) { reload(); });
+        vector<SegmentedControl::Segment> sections{{tr("Examples")}, {tr("My EXEs")}, {tr("Installed")}};
+        tabs = add<SegmentedControl>(sections, tab, [this](int) { reload(); });
+        games = add<Button>(tr("Install games"), [] {
+            launch(base::pathJoin(wincompat::examplesFolder, "ArcadeSetup.exe"));
+        });
+        games->setIcon("symbols/game");
+        games->setVisible(base::exists(base::pathJoin(wincompat::examplesFolder, "ArcadeSetup.exe")));
         files = add<Button>(tr("Show in Files"), [this] {
-            string folder = tabs->selected() ? wincompat::importsFolder() : wincompat::examplesFolder;
+            string folder = tabs->selected() == 2 ? wincompat::installedFolder() :
+                            tabs->selected() == 1 ? wincompat::importsFolder() : wincompat::examplesFolder;
             if (tabs->selected()) base::makeDirs(folder);
             auto result = base::openPath(folder);
             if (!result.ok) showAlert(this->host, {tr("Could not open folder"), result.error, {tr("OK")}});
@@ -152,16 +190,18 @@ public:
         host->addShortcut("Ctrl+O", [this] { browse(this->host); });
         host->addShortcut("Ctrl+R", [this] { reload(); });
     }
+    void installed() { tabs->select(2); reload(); host->show(); host->activate(); }
     void reload()
     {
-        grid->load(tabs->selected() != 0);
+        grid->load(tabs->selected());
         scroll->scrollTo({});
     }
     void arrange() override
     {
         auto r = bounds();
-        open->setFrame({r.w - 189, 45, 150, 34});
-        tabs->setFrame({23, 134, 246, 30});
+        open->setFrame({r.w - 198, 24, 159, 34});
+        games->setFrame({r.w - 198, 65, 159, 34});
+        tabs->setFrame({23, 134, std::min(358.f, r.w - 258.f), 30});
         files->setFrame({r.w - 231, 134, 210, 30});
         scroll->setFrame({0, 176, r.w, r.h - 220});
         info->setFrame({r.w - 48, r.h - 37, 28, 28});
@@ -183,7 +223,7 @@ public:
     }
 private:
     Window* host;
-    Button *open, *files, *info;
+    Button *open, *files, *info, *games;
     SegmentedControl* tabs;
     ScrollView* scroll;
     Grid* grid;
@@ -195,7 +235,7 @@ void browse(Window* host)
     string folder = wincompat::importsFolder();
     if (!base::isDirectory(folder)) folder = base::userDir("Downloads");
     if (!base::isDirectory(folder)) folder = base::homeDir();
-    showFileDialog(host, {.title = tr("Open EXE…"), .directory = folder, .extensions = {"exe"}},
+    showFileDialog(host, {.title = tr("Open EXE…"), .directory = folder, .extensions = {"exe", "zip"}},
                    [](const vector<string>& files) { if (!files.empty()) launch(files[0]); });
 }
 
@@ -203,10 +243,16 @@ void showInfo(Window* host)
 {
     string text = tr("Simple Windows x86 and x64 programs can use the console, dialogs, controls and basic drawing.");
     text += "\n\n";
-    text += tr("Each EXE has 4 MiB of private storage. No .NET, DirectX, drivers, installers, external DLLs or network.");
+    text += tr("Simple setups and ZIP games up to 32 MiB. No .NET, drivers, external DLLs or network.");
     text += "\n\n";
     text += tr("Open an EXE in Files, or press Win+R and type Counter.exe. For the console, try winrun Hello32.exe.");
     showAlert(host, {tr("Compatibility"), text, {tr("OK")}});
+}
+
+void showInstalled()
+{
+    if (!Library::current) showLibrary();
+    if (Library::current) Library::current->installed();
 }
 
 void showLibrary()
@@ -214,7 +260,7 @@ void showLibrary()
     auto area = Application::get().workArea();
     auto* w = Window::create({.title = tr("Windows Programs"), .size = {std::min(744.f, area.w - 28),
                               std::min(610.f, area.h - 20)}, .minSize = {584, 400}});
-    w->setContent<Library>(w);
+    w->setContent<Library>(w, 0);
     w->show();
 }
 }
@@ -235,6 +281,7 @@ int main(int argc, char** argv)
     app.setMenus({{tr("File"), vector<MenuItem>{
         {tr("Open EXE…"), [&app] { browse(app.activeWindow()); }, "Ctrl+O"},
         {tr("Windows Programs"), showLibrary, "Ctrl+N"},
+        {tr("Installed"), showInstalled},
         {tr("Compatibility"), [&app] { showInfo(app.activeWindow()); }},
     }}});
     return app.run();

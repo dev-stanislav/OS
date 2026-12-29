@@ -57,10 +57,11 @@ void runInput(string input)
         return;
     }
     string key = base::lower(input);
-    if (base::endsWith(key, ".exe")) {
+    if (base::endsWith(key, ".exe") || base::endsWith(key, ".zip")) {
         string exe = wincompat::resolve(input);
         if (base::exists(exe)) {
-            open(exe);
+            if (base::endsWith(key, ".zip")) base::launchApp("winexe", {exe});
+            else open(exe);
             return;
         }
     }

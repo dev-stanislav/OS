@@ -30,6 +30,13 @@ struct Dialog {
     unsigned style = 0;
 };
 
+// Names belong to the application's virtual C: drive. The MiniOS front
+// end validates them independently before installing a package.
+struct File {
+    string name, bytes;
+    bool directory = false, removed = false, asset = false;
+};
+
 struct Control {
     uint32_t id = 0;
     int x = 0, y = 0, w = 0, h = 0;
@@ -78,6 +85,9 @@ public:
     // An optional, private virtual drive. Only the embedding MiniOS program
     // can import or commit this bounded snapshot. No path in it is a host path.
     bool restore(std::string_view data);
+    bool mount(const string& path, string bytes, bool directory = false);
+    const vector<File>& files() const;
+    bool hasPrograms() const;
     bool modified() const;
     string snapshot() const;
     void saved();

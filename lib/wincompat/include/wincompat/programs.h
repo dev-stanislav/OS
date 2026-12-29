@@ -2,19 +2,22 @@
 #include <base/files.h>
 #include <base/strings.h>
 #include <wincompat/runtime.h>
+#include <wincompat/install.h>
 
 namespace wincompat
 {
 constexpr const char* examplesFolder = "/Library/Windows";
 inline string importsFolder() { return base::pathJoin(base::userDir("Downloads"), "Windows"); }
 
-inline vector<string> programs(const string& folder)
+inline vector<string> programs(const string& folder, bool archives = false)
 {
     vector<base::DirEntry> entries;
     vector<string> files;
     if (base::listDir(folder, &entries)) {
         for (const auto& entry : entries) {
-            if (entry.link || !S_ISREG(entry.st.st_mode) || base::pathExtension(entry.name) != "exe") continue;
+            if (entry.link || !S_ISREG(entry.st.st_mode)) continue;
+            auto ext = base::pathExtension(entry.name);
+            if (ext != "exe" && !(archives && ext == "zip")) continue;
             files.push_back(entry.path(folder));
         }
     }
@@ -26,8 +29,10 @@ inline string resolve(const string& name)
     if (base::exists(name) || name.find('/') != string::npos) return name;
     auto key = base::lower(name);
     for (const string& dir : {importsFolder(), string(examplesFolder)})
-        for (const string& file : programs(dir))
+        for (const string& file : programs(dir, true))
             if (base::lower(base::pathName(file)) == key) return file;
+    for (const string& file : installedPrograms())
+        if (base::lower(base::pathName(file)) == key) return file;
     return name;
 }
 

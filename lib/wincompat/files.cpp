@@ -4,29 +4,16 @@ namespace wincompat
 {
 namespace
 {
-// A flat application-local namespace. A Windows name is only ever used as
-// a key in this table. The front end receives a single opaque snapshot.
-string fileKey(string path)
-{
-    for (auto& c : path) if (c == '/') c = '\\';
-    path = lower(std::move(path));
-    if (path.find("c:\\programs\\") == 0) path.erase(0, 12);
-    else if (path.find(".\\") == 0) path.erase(0, 2);
-    if (path.empty() || path.size() > 240 || path.back() == '.' || path.back() == ' ') return {};
-    for (unsigned char c : path)
-        if (c < 32 || c == 127 || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' ||
-            c == '>' || c == '|') return {};
-    return path;
-}
-
-constexpr string_view signature = "MWFS1\r\n";
+constexpr string_view oldSignature = "MWFS1\r\n";
+constexpr string_view signature = "MWFS2\r\n";
 }
 
 bool Runtime::restore(string_view data)
 {
     if (p->state != State::Running || p->started || !p->files.empty()) return false;
     if (data.empty()) return true;
-    if (data.size() > MaxStorage + 65536 || data.substr(0, signature.size()) != signature)
+    bool legacy = data.substr(0, signature.size()) == oldSignature;
+    if (data.size() > MaxStorage + 131072 || (!legacy && data.substr(0, signature.size()) != signature))
         return p->fail("Invalid application storage header");
     data.remove_prefix(signature.size());
     while (!data.empty()) {
@@ -35,16 +22,42 @@ bool Runtime::restore(string_view data)
         memcpy(&nameSize, data.data(), 4);
         memcpy(&size, data.data() + 4, 4);
         data.remove_prefix(8);
-        if (!nameSize || nameSize > 240 || nameSize > data.size() || size > MaxStorage - p->stored ||
-            size > data.size() - nameSize) return p->fail("Truncated application storage");
+        bool directory = !legacy && (nameSize & 0x80000000u);
+        bool removed = !legacy && (nameSize & 0x40000000u);
+        if (!legacy) nameSize &= 0x3fffffff;
+        if (((directory || removed) && size) || !nameSize || nameSize > 240 || nameSize > data.size() ||
+            size > MaxStorage - p->stored || size > data.size() - nameSize) return p->fail("Truncated application storage");
         string key(data.substr(0, nameSize));
-        if (fileKey(key) != key || p->findFile(key) >= 0) return p->fail("Invalid application file name");
+        if (key == "." || fileKey(key) != key || p->entry(key) >= 0) return p->fail("Invalid application file name");
         data.remove_prefix(nameSize);
-        p->files.push_back({std::move(key), string(data.substr(0, size))});
+        p->files.push_back({std::move(key), string(data.substr(0, size)), directory, removed});
         p->stored += size;
         data.remove_prefix(size);
     }
     return true;
+}
+
+bool Runtime::mount(const string& name, string bytes, bool directory)
+{
+    if (p->state != State::Running || p->started || (directory && !bytes.empty())) return false;
+    string key = fileKey(name);
+    if (key.empty() || key == ".") return p->fail("Invalid game asset name");
+    if (p->entry(key) >= 0) return true; // A saved modification or deletion takes priority.
+    if (bytes.size() > MaxStorage - p->stored || p->files.size() >= MaxFiles)
+        return p->fail("Too many game files or more than 32 MiB of data");
+    p->stored += unsigned(bytes.size());
+    p->files.push_back({std::move(key), std::move(bytes), directory, false, true});
+    return true;
+}
+
+const vector<File>& Runtime::files() const { return p->files; }
+
+bool Runtime::hasPrograms() const
+{
+    for (const auto& f : p->files)
+        if (!f.removed && !f.asset && !f.directory && f.name.size() > 4 &&
+            fileEqual(string_view(f.name).substr(f.name.size() - 4), ".exe")) return true;
+    return false;
 }
 
 bool Runtime::modified() const { return p->modified; }
@@ -54,8 +67,9 @@ string Runtime::snapshot() const
 {
     string result(signature);
     for (const auto& f : p->files) {
-        if (f.name.empty()) continue;
-        uint32_t header[] = {uint32_t(f.name.size()), uint32_t(f.bytes.size())};
+        if (f.name.empty() || f.asset) continue;
+        uint32_t flags = (uint32_t(f.directory) << 31) | (uint32_t(f.removed) << 30);
+        uint32_t header[] = {flags | uint32_t(f.name.size()), uint32_t(f.bytes.size())};
         result.append(reinterpret_cast<const char*>(header), sizeof(header));
         result += f.name;
         result += f.bytes;
@@ -70,14 +84,6 @@ OpenFile* Process::handle(Word id)
     return h.file < files.size() ? &h : nullptr;
 }
 
-int Process::findFile(const string& key) const
-{
-    if (!key.empty())
-        for (size_t i = 0; i < files.size(); ++i)
-            if (files[i].name == key) return int(i);
-    return -1;
-}
-
 bool Process::truncateFile(unsigned file, Word length)
 {
     auto& data = files[file].bytes;
@@ -85,14 +91,17 @@ bool Process::truncateFile(unsigned file, Word length)
     if (length == data.size()) return true;
     stored = unsigned(stored - data.size() + length);
     data.resize(size_t(length));
+    files[file].asset = false;
     modified = true;
     return true;
 }
 
 Word Process::openFile(const string& name, unsigned access, unsigned disposition)
 {
-    string key = fileKey(name);
+    string key = fileKey(name, currentDirectory);
     if (key.empty()) { lastError = 123; return 0; }
+    if (isDirectory(key)) { lastError = 5; return 0; }
+    if (!isDirectory(fileParent(key))) { lastError = 3; return 0; }
     unsigned next = 0;
     while (next < MaxHandles && handle(Handle + next)) ++next;
     if (next == MaxHandles) { lastError = 4; return 0; }
@@ -104,12 +113,8 @@ Word Process::openFile(const string& name, unsigned access, unsigned disposition
     if (!exists) {
         if (disposition == 3 || disposition == 5) { lastError = 2; return 0; }
         if (!writable) { lastError = 5; return 0; }
-        size_t i = 0;
-        while (i < files.size() && !files[i].name.empty()) ++i;
-        if (i == MaxFiles) { lastError = 4; return 0; }
-        if (i == files.size()) files.push_back({});
-        files[i].name = key;
-        id = int(i);
+        id = newEntry(key);
+        if (id < 0) return 0;
         modified = true;
     } else if (disposition == 1) {
         lastError = 80;
@@ -125,13 +130,15 @@ Word Process::openFile(const string& name, unsigned access, unsigned disposition
 
 bool Process::removeFile(const string& path)
 {
-    int id = findFile(fileKey(path));
+    int id = findFile(fileKey(path, currentDirectory));
     if (id < 0) { lastError = 2; return false; }
     for (auto& h : handles)
         if (h.file == unsigned(id)) { lastError = 32; return false; }
     auto& file = files[size_t(id)];
     stored -= unsigned(file.bytes.size());
-    file = {};
+    file.bytes.clear();
+    file.removed = true;
+    file.asset = false;
     modified = true;
     return true;
 }
@@ -162,6 +169,7 @@ bool Process::writeFile(OpenFile& h, string_view data)
     if (end > bytes.size() && !truncateFile(h.file, end)) return false;
     memcpy(bytes.data() + h.offset, data.data(), data.size());
     h.offset = unsigned(end);
+    files[h.file].asset = false;
     modified = true;
     work += data.size();
     return true;
@@ -178,14 +186,6 @@ bool Process::fileCall(const string& name, Word& result, unsigned& count)
         return call(7, id ? id : trim(~Word(0)));
     }
     if (name == "DeleteFileA" || name == "DeleteFileW") return call(1, removeFile(text(a, wide, 512)));
-    if (name == "GetFileAttributesA" || name == "GetFileAttributesW") {
-        int i = findFile(fileKey(text(a, wide, 512)));
-        return i < 0 ? error(1, 2, 0xffffffff) : call(1, 0x80);
-    }
-    if (name == "GetCurrentDirectoryA" || name == "GetCurrentDirectoryW") {
-        string dir = "C:\\Programs";
-        return call(2, a <= dir.size() ? dir.size() + 1 : putText(arg(1), dir, wide, unsigned(a)));
-    }
     OpenFile* h = handle(a);
     if (name == "CloseHandle") {
         if (!h) return error(1, 6);
@@ -241,6 +241,6 @@ bool Process::fileCall(const string& name, Word& result, unsigned& count)
         lastError = 0;
         return call(n, large ? 1 : offset);
     }
-    return false;
+    return pathCall(name, result, count);
 }
 }

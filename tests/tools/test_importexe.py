@@ -6,10 +6,12 @@ import stat
 import struct
 import sys
 import unittest
+import zipfile
 from unittest import mock
 
 from common import ROOT, ToolTest
 import importexe
+import gamepacks
 import mnfs
 
 
@@ -67,6 +69,38 @@ class ImportExeTest(ToolTest):
             v = mnfs.Volume(image)
             self.assertEqual([v.read_file(v.resolve(n)) for n in names], [self.data, self.data + b'gui', self.data])
 
+    def test_game_directory_and_zip(self):
+        self.write('Old Game/Game.exe', self.data)
+        self.write('Old Game/levels/map.txt', b'level 1')
+        folder = Path(self.path('Old Game'))
+        archive = Path(self.write('Old Game.zip', gamepacks.pack_directory(folder)))
+        names = importexe.import_exes(self.disk, [folder, archive])
+        self.assertEqual([Path(n).name for n in names], ['Old Game.zip', 'Old Game (2).zip'])
+        with mnfs.open_image(self.disk) as image:
+            v = mnfs.Volume(image)
+            self.assertEqual(v.read_file(v.resolve(names[1])), archive.read_bytes())
+        with zipfile.ZipFile(archive) as package:
+            self.assertEqual(package.read('levels/map.txt'), b'level 1')
+
+    def test_untrusted_package_paths(self):
+        for key in ('../file', 'd:/folder/dev', '/Users/foo', 'folder/.data', 'reserved:', 'path//x'):
+            with self.assertRaises(ValueError):
+                gamepacks.clean_name(key)
+        with self.assertRaises(ValueError):
+            list(gamepacks.listing(b'Path = ..\\unsafe.exe\nSize = 9\n'))
+        entries = b'Path = $INSTDIR\\data\\test.bin\nSize = 5\n\nPath = $PLUGINSDIR\\temp.dll\nSize = 1\n'
+        self.assertEqual(list(gamepacks.listing(entries)), [('$INSTDIR\\data\\test.bin', 'data/test.bin', '5')])
+
+    def test_malformed_zip_cannot_partially_install(self):
+        archive = Path(self.path('Game.zip'))
+        with zipfile.ZipFile(archive, 'w') as z:
+            z.writestr('Run.exe', self.data)
+            z.writestr('../another.file', b'not imported')
+        before = self.disk.read_bytes()
+        with self.assertRaises(ValueError):
+            importexe.import_exes(self.disk, [self.exe, archive])
+        self.assertEqual(self.disk.read_bytes(), before)
+
     def test_bad_file_rolls_back_entire_selection(self):
         other = Path(self.write('bad.exe', b'not Windows'))
         before = self.disk.read_bytes()
@@ -102,7 +136,7 @@ class ImportExeTest(ToolTest):
         disk.parent.mkdir(parents=True)
         shutil.copyfile(self.disk, disk)
         (package / 'tools').mkdir()
-        for file in ['Import EXE.cmd', 'tools/importexe.py', 'tools/mnfs.py']:
+        for file in ['Import EXE.cmd', 'tools/importexe.py', 'tools/mnfs.py', 'tools/gamepacks.py']:
             shutil.copyfile(Path(ROOT) / file, package / file)
         other = Path(self.write('Box 64!.exe', self.data + b'64'))
         env = dict(os.environ)

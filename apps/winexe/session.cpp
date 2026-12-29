@@ -72,7 +72,7 @@ public:
         previousBytes = 0;
         string bytes;
         if (wincompat::readProgram(path, bytes, problem) && run.load(bytes, {base::pathName(path)}))
-            storage.attach(run, bytes, problem);
+            storage.attach(run, bytes, problem, path);
         host->setTitle(base::pathName(path));
         host->resize({560, 308});
         update();
@@ -251,6 +251,18 @@ private:
             storage.commit(run, problem);
         }
         auto state = run.state();
+        if (state == State::Exited && !failed() && !run.exitCode() && run.hasPrograms()) {
+            if (!host->isVisible()) {
+                timer = startTimer(1, false, [this, guard = alive] { if (*guard) { timer = 0; update(); } });
+                return;
+            }
+            wincompat::Package package;
+            string error;
+            package.installer(path, run, error);
+            review(std::move(package), std::move(error));
+            host->destroy();
+            return;
+        }
         if (state == State::Messages && run.window().exists) closing = false;
         bool visible = !failed() && run.window().visible;
         if (state == State::Exited && !failed() && (closing || (opened && !run.exitCode()))) {
@@ -311,6 +323,12 @@ private:
 
 void launch(const string& path)
 {
+    wincompat::Package package;
+    string error;
+    if (package.archive(path, error) || !error.empty()) {
+        review(std::move(package), std::move(error));
+        return;
+    }
     auto* host = Window::create({.title = base::pathName(path), .size = {560, 308}, .minSize = {360, 208}});
     auto* view = host->setContent<Session>(host, path);
     view->restart();

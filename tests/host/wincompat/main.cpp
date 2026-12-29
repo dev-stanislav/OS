@@ -176,7 +176,37 @@ static void storage()
             check(controls[2].checked && controls[3].text == "Перший пункт" && controls[5].text == "Second",
                   "checkbox and edit fields persisted");
     }
+    if (check(r.load(example("Notes.exe"), {}), "installed app setup")) {
+        check(r.mount("DATA", {}, true) && r.mount("DATA/map.txt", "floor"), "mount game resources");
+        check(!r.modified() && r.snapshot().size() == 7, "game assets are not copied into saves");
+        check(r.mount("notes.txt", string("A\0B\0", 4)), "installed default");
+        advance(r, State::Messages);
+        check(r.window().controls[2].text == "AB", "default text loaded");
+        r.edit(2, "OK");
+        r.click(1);
+        advance(r, State::Messages);
+        string overlay = r.snapshot();
+        check(overlay.find("floor") == string::npos, "save contains only modified files");
+        check(r.load(example("Notes.exe"), {}) && r.restore(overlay) &&
+              r.mount("NOTES.TXT", string("X\0", 2)), "overlay after reinstall");
+        advance(r, State::Messages);
+        check(r.window().controls[2].text == "OK", "save overrides installed data");
+        overlay[4] = '1';
+        check(r.load(example("Notes.exe"), {}) && r.restore(overlay), "read previous MWFS1 files");
+    }
     Process drive;
+    check(drive.makeDirectory("Arcade"), "create directory");
+    check(drive.makeDirectory("Arcade\\Maps"), "create nested directory");
+    check(!drive.removeDirectory("Arcade"), "keep nonempty folder");
+    check(!drive.openFile("Arcade\\Missing\\x", 3, 2), "require parent");
+    drive.currentDirectory = "Arcade\\Maps";
+    Word maps = drive.openFile("level.dat", 3, 2);
+    check(maps && drive.findFile("Arcade\\maps\\LEVEL.DAT") >= 0, "working folder");
+    check(!drive.openFile("..\\..\\..\\out.dat", 3, 2), "no escape from drive");
+    if (auto* item = drive.handle(maps)) *item = {};
+    check(drive.removeFile("Level.Dat"), "delete from working directory");
+    drive.currentDirectory.clear();
+    check(drive.removeDirectory("Arcade\\Maps") && drive.removeDirectory("Arcade"), "remove empty folders");
     check(!drive.openFile("C:\\Windows\\file.txt", 3, 2), "outside virtual directory");
     check(!drive.openFile("../file.txt", 3, 2), "parent names");
     Word id = drive.openFile("C:\\Programs\\File.txt", 3, 2);

@@ -2,6 +2,7 @@
 #include <base/files.h>
 #include <base/strings.h>
 #include <wincompat/runtime.h>
+#include <wincompat/install.h>
 #include <tls/tls.h>
 #include <fcntl.h>
 #include <sys/file.h>
@@ -15,7 +16,7 @@ namespace wincompat
 class Storage
 {
 public:
-    bool attach(Runtime& runtime, std::string_view image, string& error)
+    bool attach(Runtime& runtime, std::string_view image, string& error, const string& program)
     {
         uint8_t digest[32];
         tls_sha256(image.data(), image.size(), digest);
@@ -28,13 +29,13 @@ public:
             error = runtime.error();
             return false;
         }
-        return true;
+        return mountAssets(runtime, program, error);
     }
 
     bool commit(Runtime& runtime, string& error)
     {
-        if (!runtime.modified() || runtime.state() == State::Error || runtime.state() == State::Running ||
-            runtime.state() == State::Sleeping || runtime.exitCode() == 130) return true;
+        if (!runtime.modified() || runtime.hasPrograms() || runtime.state() == State::Error ||
+            runtime.state() == State::Running || runtime.state() == State::Sleeping || runtime.exitCode() == 130) return true;
         string lock = path + ".lock";
         int fd = open(lock.c_str(), O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600);
         if (fd < 0 || flock(fd, LOCK_EX | LOCK_NB) < 0) {
@@ -76,7 +77,7 @@ private:
     {
         bytes.clear();
         if (!regular(file)) return false;
-        return !base::exists(file) || base::readFile(file, &bytes, (4 << 20) + 65536);
+        return !base::exists(file) || base::readFile(file, &bytes, (32 << 20) + 131072);
     }
 };
 }

@@ -121,13 +121,13 @@ struct Modal {
     bool ending = false, destroyed = false;
 };
 
-constexpr unsigned MaxStorage = 4 * MiB;
-constexpr unsigned MaxFiles = 128;
+constexpr unsigned MaxStorage = 32 * MiB;
+constexpr unsigned MaxFiles = 512;
 constexpr unsigned MaxHandles = 64;
 
-struct File {
-    string name, bytes;
-};
+string fileKey(string path, const string& current = {});
+string fileParent(const string& path);
+bool fileEqual(string_view a, string_view b);
 struct OpenFile {
     unsigned file = MaxFiles, offset = 0;
     bool read = false, write = false, append = false, binary = true, end = false;
@@ -163,6 +163,7 @@ struct Process {
     bool started = false;
     string consoleTitle;
     vector<File> files;
+    string currentDirectory;
     OpenFile handles[MaxHandles];
     bool modified = false;
     unsigned stored = 0;
@@ -230,6 +231,13 @@ struct Process {
     Word comboMessage(Control& item, unsigned msg, Word w, Word l, bool wide);
     OpenFile* handle(Word id);
     int findFile(const string& key) const;
+    int entry(const string& key) const;
+    int newEntry(const string& key);
+    bool isDirectory(const string& key) const;
+    bool makeDirectory(const string& key, bool parents = false);
+    bool removeDirectory(const string& key);
+    bool pathCall(const string& name, Word& value, unsigned& count);
+    bool shellCall(const string& name, Word& value, unsigned& count);
     Word openFile(const string& key, unsigned access, unsigned disposition);
     bool removeFile(const string& key);
     bool truncateFile(unsigned file, Word bytes);

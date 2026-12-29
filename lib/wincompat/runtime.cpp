@@ -241,6 +241,7 @@ bool Process::api()
     else if (lib == "kernel32.dll" || lib == "kernelbase.dll" || lib.find("api-ms-win-core-") == 0)
         ok = systemCall(name, result, count);
     else if (lib == "user32.dll") ok = userCall(name, result, count);
+    else if (lib == "shell32.dll" || lib == "shfolder.dll") ok = shellCall(name, result, count);
     else if (lib == "gdi32.dll") ok = drawCall(name, result, count);
     if (!ok) return fail("Unsupported Windows call: " + lib + "!" + name);
     if (state != State::Running && state != State::Sleeping) return state != State::Error;

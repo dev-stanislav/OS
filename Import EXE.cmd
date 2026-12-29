@@ -11,7 +11,7 @@ goto :collect
 :start
 cd /d "%~dp0" || exit /b 1
 set "PYTHONUTF8=1"
-title MiniOS - Import EXE
+title MiniOS - Import EXE, game folder or ZIP
 where.exe /q python.exe
 if errorlevel 1 set "PATH=C:\msys64\ucrt64\bin;%PATH%"
 where.exe /q python.exe

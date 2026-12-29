@@ -18,6 +18,7 @@ import tempfile
 if __name__ == '__main__':
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mnfs
+import gamepacks
 
 ROOT = Path(__file__).resolve().parents[1]
 LIMIT = 32 << 20
@@ -31,7 +32,7 @@ def choose_files():
     try:
         window.withdraw()
         return filedialog.askopenfilenames(parent=window, title='Import into MiniOS',
-                                           filetypes=[('Windows applications', '*.exe')])
+                                           filetypes=[('Windows applications and games', '*.exe *.zip')])
     finally:
         window.destroy()
 
@@ -129,22 +130,45 @@ def destination(volume, user):
     return parent, uid, gid
 
 
+def prepare(source):
+    if source.is_dir():
+        name = source.name + '.zip'
+        if not source.name or source.name.startswith('.') or len(name.encode('utf-8')) > 230:
+            raise ValueError('Select a named game folder')
+        return name, gamepacks.pack_directory(source), None
+    if source.suffix.lower() == '.zip':
+        if source.name.startswith('.') or len(source.name.encode('utf-8')) > 230:
+            raise ValueError('Choose a shorter ZIP file name')
+        return source.name, gamepacks.read_zip(source), None
+    data = read_program(source)
+    return source.name, data, gamepacks.convert_installer(data)
+
+
 def copy_programs(image, files, user):
     place = mnfs.locate(image)
     volume = mnfs.Volume(image, *place, write=True)
     folder, uid, gid = destination(volume, user)
     taken = {os.fsdecode(item).casefold() for item in volume.dir(folder.ino)}
     expected = {}
-    for desired, data in files:
-        name = desired
-        i = 1
-        while name.casefold() in taken:
-            i += 1
-            name = f'{desired[:-4]} ({i}).exe'
+    visible = []
+
+    def put(name, data):
         taken.add(name.casefold())
         volume.make_node(folder, name.encode('utf-8'), stat.S_IFREG | 0o600, uid, gid, data)
-        expected[f'/Users/{user}/Downloads/Windows/{name}'] = (len(data), hashlib.sha256(data).digest())
-        del data
+        path = f'/Users/{user}/Downloads/Windows/{name}'
+        expected[path] = (len(data), hashlib.sha256(data).digest())
+        return path
+
+    for desired, data, bundle in files:
+        name = desired
+        i = 1
+        while name.casefold() in taken or (name + '.winzip').casefold() in taken:
+            i += 1
+            name = f'{desired[:-4]} ({i}){desired[-4:].lower()}'
+        visible.append(put(name, data))
+        if bundle is not None:
+            put(name + '.winzip', bundle)
+        del data, bundle
     volume.close()
     os.fsync(image.fileno())
     if mnfs.fsck(image, *place, repair=False):
@@ -155,7 +179,7 @@ def copy_programs(image, files, user):
         if (not node.is_file or node.uid != uid or node.gid != gid or node.size != length or
                 hashlib.sha256(check.read_file(node)).digest() != digest):
             raise ValueError(f'EXE readback failed for {path}')
-    return list(expected)
+    return visible
 
 
 def import_exe(disk, source, user='user'):
@@ -167,7 +191,7 @@ def import_exes(disk, sources, user='user'):
     sources = [Path(s) for s in sources]
     if not sources:
         return []
-    files = ((path.name, read_program(path)) for path in sources)
+    files = (prepare(path) for path in sources)
     first = next(files)
     disk = Path(disk).absolute()
     with tempfile.TemporaryDirectory(prefix='.minios-import-', dir=disk.parent) as folder:
