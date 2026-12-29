@@ -120,7 +120,7 @@ bool Process::setup(const vector<string>& args)
         !environment.create(arena + 24 * MiB, 65536))
         return fail("Not enough memory to start the application");
     gate = arena + 32 * MiB;
-    returned = gate + 16 * MaxImports;
+    returned = gate + 16 * (MaxImports + DisplayMethods);
     cpu.r[SP] = stack.base + stack.size - 256;
     push(returned);
     mainHandle = image.base;

@@ -220,9 +220,42 @@ static void storage()
     } else check(false, "open private file");
 }
 
+static void display()
+{
+    Runtime r;
+    auto exe = example("Display.exe");
+    auto success = [&] {
+        if (r.exitCode()) fprintf(stderr, "Display.exe failed at display.c line %u\n", r.exitCode());
+        check(r.exitCode() == 0, "DirectDraw exit");
+    };
+    if (check(r.load(exe, {"Display.exe", "8"}), "load indexed display")) {
+        if (advance(r, State::Dialog)) {
+            const auto& frame = r.window().pixels;
+            if (check(frame.size() == 320 * 200, "DirectDraw fullscreen")) {
+                check(frame[33 * 320 + 42] == 0xfff66000, "palette animation after Flip");
+                check(frame[33 * 320 + 41] == 0xff0000fa, "transparent index preserved the background");
+            }
+            r.answer(1);
+            advance(r, State::Exited);
+        }
+        success();
+    }
+    if (check(r.load(exe, {"Display.exe"}), "load windowed display")) {
+        advance(r, State::Exited);
+        success();
+        const auto& frame = r.window().pixels;
+        if (check(frame.size() == 320 * 240, "DirectDraw 7 window")) {
+            check(frame[24 * 320 + 32] == 0xffff0000, "locked surface rectangle");
+            check(frame[51 * 320 + 41] == 0xff0000ff, "GDI on DirectDraw surface");
+            check(frame[239 * 320 + 319] == 0xff00ff00, "clipped 16-to-32 bit stretch");
+        }
+    }
+}
+
 static void standard()
 {
     Runtime r;
+    display();
     auto console = example("standard.exe");
     if (check(r.load(console, {"standard.exe", "15", "27"}), "CRT console")) {
         advance(r, State::Exited);

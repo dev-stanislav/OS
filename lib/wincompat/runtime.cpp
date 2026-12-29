@@ -220,17 +220,21 @@ Word Process::arg(unsigned n)
 bool Process::api()
 {
     Word slot = (cpu.ip - gate) / 16;
-    if (slot >= imports.size() || (cpu.ip - gate) % 16) return fail("Invalid application function");
-    auto& fn = imports[size_t(slot)];
+    bool method = slot >= MaxImports && slot < MaxImports + DisplayMethods;
+    if ((!method && slot >= imports.size()) || (cpu.ip - gate) % 16) return fail("Invalid application function");
+    const Import virtualMethod;
+    const auto& fn = method ? virtualMethod : imports[size_t(slot)];
     const string& name = fn.name;
     const string& lib = fn.library;
     Word result = 0;
     unsigned count = 0;
     bool ok = false;
-    if (fn.crt) ok = crtCall(name, result);
+    if (method) ok = displayMethod(unsigned(slot - MaxImports), result, count);
+    else if (fn.crt) ok = crtCall(name, result);
     else if (lib == "kernel32.dll" || lib == "kernelbase.dll" || lib.find("api-ms-win-core-") == 0)
         ok = systemCall(name, result, count);
     else if (lib == "user32.dll") ok = userCall(name, result, count);
+    else if (lib == "ddraw.dll") ok = displayCall(name, result, count);
     else if (lib == "shell32.dll" || lib == "shfolder.dll") ok = shellCall(name, result, count);
     else if (lib == "gdi32.dll" || lib == "msimg32.dll") ok = drawCall(name, result, count);
     else if (lib == "winmm.dll") {

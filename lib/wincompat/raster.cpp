@@ -127,6 +127,7 @@ bool Process::rasterCall(const string& name, Word& result, unsigned& count)
     }
     if (name == "DeleteDC") {
         if (!dc || dc == &screen) return call(1, 0);
+        if (auto* b = bitmap(dc->bitmap); b && b->surface) return call(1, 0);
         *dc = {};
         return call(1, 1);
     }
@@ -175,7 +176,7 @@ bool Process::rasterCall(const string& name, Word& result, unsigned& count)
     }
     if (name == "DeleteObject" && a >= FirstBitmap) {
         auto* item = bitmap(a);
-        if (!item) return call(1, 0);
+        if (!item || item->surface) return call(1, 0);
         for (auto& entry : contexts) if (entry.used && entry.bitmap == a) return call(1, 0);
         release(item->address);
         *item = {};
@@ -184,6 +185,8 @@ bool Process::rasterCall(const string& name, Word& result, unsigned& count)
     if (name == "SelectObject" && arg(1) >= DefaultBitmap) {
         Word handle = arg(1);
         if (!dc || dc == &screen || (handle != DefaultBitmap && !bitmap(handle))) return call(2, 0);
+        if (auto* current = bitmap(dc->bitmap); current && current->surface) return call(2, 0);
+        if (auto* next = bitmap(handle); next && next->surface) return call(2, 0);
         if (handle != DefaultBitmap) {
             for (auto& entry : contexts)
                 if (&entry != dc && entry.used && entry.bitmap == handle) return call(2, 0);

@@ -15,6 +15,7 @@ constexpr unsigned MaxFile = 32 * MiB;
 constexpr unsigned MaxImage = 48 * MiB;
 constexpr unsigned MaxOutput = 256 * 1024;
 constexpr unsigned MaxImports = 4096;
+constexpr unsigned DisplayMethods = 49;
 constexpr unsigned MaxString = 32768;
 constexpr unsigned MaxControls = 128;
 constexpr unsigned MaxDraw = 2048;
@@ -130,8 +131,25 @@ struct BitmapFormat {
 struct Bitmap {
     BitmapFormat format;
     Word address = 0;
-    bool section = false;
+    bool section = false, surface = false;
     vector<Drawing> labels;
+};
+
+struct DisplayObject {
+    enum Kind { Device, Surface, Palette, Clipper } kind = Device;
+    unsigned version = 1, refs = 0, flags = 0, serial = 1;
+    Word handle = 0, owner = 0, attached = 0, palette = 0, clipper = 0;
+    Word bitmap = 0, dc = 0, window = 0;
+    bool locked = false, keyed = false;
+    uint32_t low = 0, high = 0;
+    vector<uint32_t> colors;
+};
+
+struct DisplayState {
+    Word table = 0, primary = 0, window = 0;
+    bool fullscreen = false;
+    int width = 0, height = 0, depth = 32, previousW = 0, previousH = 0;
+    vector<DisplayObject> objects;
 };
 
 struct Resource {
@@ -225,6 +243,7 @@ struct Process {
     static constexpr Word MemoryDC = 0x1000, FirstBitmap = 0x2000, DefaultBitmap = 0x1fff;
     DrawingContext screen, contexts[32];
     vector<Bitmap> bitmaps;
+    DisplayState display;
     unsigned apiCost = 0;
 
     bool load(string_view file, const vector<string>& args);
@@ -283,6 +302,8 @@ struct Process {
     Bitmap* bitmap(Word handle);
     Word newBitmap(const BitmapFormat& format, const Byte* bits = nullptr, bool section = false);
     bool rasterCall(const string& name, Word& value, unsigned& count);
+    bool displayCall(const string& name, Word& result, unsigned& count);
+    bool displayMethod(unsigned method, Word& result, unsigned& count);
     bool render(DrawingContext& dc, Drawing d);
     uint32_t objectColor(Word handle) const;
     bool scan(const string& name, Word& value);

@@ -20,6 +20,10 @@ WINCOMPAT_RC ?= $(patsubst %gcc,%windres,$(WINCOMPAT_CC))
 wincompat_ARGS += --mingw
 $(OUT)/wincompat/test: | $(OUT)/wincompat/examples/standard.exe $(OUT)/wincompat/examples/standard-gui.exe
 $(OUT)/wincompat/test: | $(OUT)/wincompat/examples/Packing.exe
+$(OUT)/wincompat/test: | $(OUT)/wincompat/examples/Display.exe
+$(OUT)/wincompat/examples/Display.exe: wincompat/display.c
+	@mkdir -p $(@D)
+	@$(WINCOMPAT_CC) -O2 -s -mwindows $< -o $@ -lddraw -ldxguid -lgdi32
 $(OUT)/wincompat/packing.res.o: wincompat/packing.rc
 	@mkdir -p $(@D)
 	@$(WINCOMPAT_RC) -O coff -i $< -o $@
