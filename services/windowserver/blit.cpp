@@ -3,6 +3,9 @@
 #include <cstdlib>
 #include <map>
 #include <memory>
+#if defined(__SSE2__)
+#include <emmintrin.h>
+#endif
 
 namespace ws {
 
@@ -24,6 +27,30 @@ void freeSurface(Surface& s)
 {
     if (s.owned) free(s.pixels);
     s = Surface{};
+}
+
+bool copyOpaqueRow(uint32_t* dst, const uint32_t* src, int n)
+{
+    // Copy and check the alpha bytes in one pass. The compositor redraws
+    // the entire damage region if any pixel needs a backdrop.
+    int i = 0;
+    unsigned mask = 0xffffffffu;
+#if defined(__SSE2__)
+    const auto full = _mm_set1_epi32(-1);
+    auto common = full;
+    for (; i + 4 <= n; i += 4) {
+        auto pixels = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src + i));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dst + i), pixels);
+        common = _mm_and_si128(common, pixels);
+    }
+    if ((_mm_movemask_epi8(_mm_cmpeq_epi8(common, full)) & 0x8888) != 0x8888) return false;
+#endif
+    for (; i < n; i++) {
+        uint32_t pixel = src[i];
+        dst[i] = pixel;
+        mask &= pixel;
+    }
+    return (mask >> 24) == 255;
 }
 
 void blendRow(uint32_t* d, const uint32_t* s, int n, const uint8_t* cov, unsigned alpha, bool opaque)
@@ -140,19 +167,41 @@ bool roundCoverageRow(uint8_t* cov, int x0, int n, int y, int w, int h, int r, u
 }
 
 // --- Scaling ------------------------------------------------------------------------
+struct FilterTap {
+    int a, b;
+    unsigned weight;
+
+    uint32_t sample(const uint32_t* row) const { return mixPx(row[a], row[b], weight); }
+};
+
+static inline FilterTap tapAt(int64_t pos, int size)
+{
+    if (pos <= 0) return {0, 0, 0};
+    if (pos >= ((int64_t)(size - 1) << 16)) return {size - 1, size - 1, 0};
+    int i = (int)(pos >> 16);
+    return {i, i + 1, (unsigned)(pos >> 8) & 255u};
+}
+
+struct FilterRows {
+    const uint32_t* top;
+    const uint32_t* bottom;
+    unsigned weight;
+    uint32_t sample(const FilterTap& x) const
+    {
+        return mixPx(x.sample(top), x.sample(bottom), weight);
+    }
+};
+
+static inline FilterRows rowsAt(const Image& s, int64_t v)
+{
+    auto y = tapAt(v, s.h);
+    return {s.px + (size_t)y.a * s.stride, s.px + (size_t)y.b * s.stride, y.weight};
+}
+
 static inline uint32_t sampleBilinear(const Image& s, int64_t u, int64_t v)
 {
-    int64_t maxU = (int64_t)(s.w - 1) << 16, maxV = (int64_t)(s.h - 1) << 16;
-    u = u < 0 ? 0 : u > maxU ? maxU : u;
-    v = v < 0 ? 0 : v > maxV ? maxV : v;
-    int x0 = (int)(u >> 16), y0 = (int)(v >> 16);
-    unsigned fx = (unsigned)(u >> 8) & 0xff, fy = (unsigned)(v >> 8) & 0xff;
-    int x1 = x0 + 1 < s.w ? x0 + 1 : x0, y1 = y0 + 1 < s.h ? y0 + 1 : y0;
-    const uint32_t* r0 = s.px + (size_t)y0 * s.stride;
-    const uint32_t* r1 = s.px + (size_t)y1 * s.stride;
-    uint32_t a = r0[x0], b = r0[x1], c = r1[x0], d = r1[x1];
-    if (s.opaque) a |= 0xff000000u, b |= 0xff000000u, c |= 0xff000000u, d |= 0xff000000u;
-    return mixPx(mixPx(a, b, fx), mixPx(c, d, fx), fy);
+    uint32_t p = rowsAt(s, v).sample(tapAt(u, s.w));
+    return s.opaque ? p | 0xff000000u : p;
 }
 
 static inline uint32_t average4(uint32_t a, uint32_t b, uint32_t c, uint32_t d)
@@ -174,24 +223,35 @@ void drawScaled(Surface& dst, const Rect& clip, const Rect& to, const Image& src
     bool minify = stepU > 98304 || stepV > 98304;
     static std::vector<uint8_t> cov;
     static std::vector<uint32_t> line;
+    static std::vector<FilterTap> columns;
     cov.resize((size_t)r.w);
     line.resize((size_t)r.w);
+    // Every scanline uses the same source columns, even when clipped.
+    columns.resize((size_t)r.w * (minify ? 2 : 1));
+    int64_t u = (int64_t)(r.x - to.x) * stepU + stepU / 2 - 32768;
+    for (int i = 0; i < r.w; ++i, u += stepU) {
+        if (minify) {
+            columns[2 * i] = tapAt(u - stepU / 4, src.w);
+            columns[2 * i + 1] = tapAt(u + stepU / 4, src.w);
+        } else
+            columns[i] = tapAt(u, src.w);
+    }
     for (int y = r.y; y < r.bottom(); y++) {
         int64_t v = (int64_t)(y - to.y) * stepV + stepV / 2 - 32768;
-        int64_t u = (int64_t)(r.x - to.x) * stepU + stepU / 2 - 32768;
         if (minify) {
-            int64_t qu = stepU / 4, qv = stepV / 4;
-            for (int i = 0; i < r.w; i++, u += stepU)
-                line[(size_t)i] = average4(sampleBilinear(src, u - qu, v - qv),
-                                           sampleBilinear(src, u + qu, v - qv),
-                                           sampleBilinear(src, u - qu, v + qv),
-                                           sampleBilinear(src, u + qu, v + qv));
+            auto top = rowsAt(src, v - stepV / 4), bottom = rowsAt(src, v + stepV / 4);
+            for (int i = 0; i < r.w; ++i) {
+                const auto& left = columns[2 * i];
+                const auto& right = columns[2 * i + 1];
+                line[i] = average4(top.sample(left), top.sample(right), bottom.sample(left), bottom.sample(right));
+            }
         } else {
-            for (int i = 0; i < r.w; i++, u += stepU) line[(size_t)i] = sampleBilinear(src, u, v);
+            auto rows = rowsAt(src, v);
+            for (int i = 0; i < r.w; ++i) line[i] = rows.sample(columns[i]);
         }
         bool masked = radius > 0 &&
                       roundCoverageRow(cov.data(), r.x - to.x, r.w, y - to.y, to.w, to.h, radius);
-        blendRow(rowOf(dst, y) + r.x, line.data(), r.w, masked ? cov.data() : nullptr, alpha, false);
+        blendRow(rowOf(dst, y) + r.x, line.data(), r.w, masked ? cov.data() : nullptr, alpha, src.opaque);
     }
 }
 
@@ -287,20 +347,23 @@ void drawShadow(Surface& dst, const Rect& clip, const Rect& frame, const ShadowT
         bool cornerRow = inHole && (y < hole.y + hr || y >= hole.bottom() - hr);
         int skip0 = inHole ? hole.x + (cornerRow ? hr : 0) : 0;
         int skip1 = inHole ? hole.right() - (cornerRow ? hr : 0) : 0;
-        for (int i = 0; i < r.w; i++) {
-            int x = r.x + i;
-            if (inHole && x >= skip0 && x < skip1) {
-                cov[(size_t)i] = 0;
-                continue;
+        auto span = [&](int x0, int x1) {
+            if (x0 >= x1) return;
+            for (int x = x0; x < x1; x++) {
+                int dx = x - bounds.x;
+                int tx = dx < t.cx ? dx : dx >= bounds.w - tailX ? t.tw - (bounds.w - dx) : t.cx;
+                unsigned c = trow[tx];
+                if (inHole && x >= hole.x && x < hole.right())
+                    c = c * (255u - roundCoverage(x - hole.x, y - hole.y, hole.w, hole.h, hr)) / 255u;
+                cov[(size_t)(x - x0)] = (uint8_t)c;
             }
-            int dx = x - bounds.x;
-            int tx = dx < t.cx ? dx : dx >= bounds.w - tailX ? t.tw - (bounds.w - dx) : t.cx;
-            unsigned c = trow[tx];
-            if (inHole && x >= hole.x && x < hole.right())
-                c = c * (255u - roundCoverage(x - hole.x, y - hole.y, hole.w, hole.h, hr)) / 255u;
-            cov[(size_t)i] = (uint8_t)c;
-        }
-        fillRow(rowOf(dst, y) + r.x, r.w, color | 0xff000000u, cov.data(), alpha);
+            fillRow(rowOf(dst, y) + x0, x1 - x0, color | 0xff000000u, cov.data(), alpha);
+        };
+        if (inHole && skip0 < skip1) {
+            span(r.x, std::min(skip0, r.right()));
+            span(std::max(skip1, r.x), r.right());
+        } else
+            span(r.x, r.right());
     }
 }
 
@@ -337,13 +400,32 @@ void upscaleCells(Surface& dst, const Rect& at, const Rect& area, const uint32_t
 {
     Rect r = area.intersect(at).intersect(Rect(0, 0, dst.width, dst.height));
     if (r.empty() || sw <= 0 || sh <= 0 || factor <= 0) return;
-    Image img{small, sw, sh, sw, true};
     int64_t step = 65536 / factor, first = step / 2 - 32768;    // cell centres map to themselves
+    // Each pair of source rows contributes to several output rows. Keep
+    // two horizontally filtered lines, keyed by source row for this call.
+    static std::vector<FilterTap> columns;
+    static std::vector<uint32_t> lines;
+    columns.resize((size_t)r.w);
+    lines.resize((size_t)r.w * 2);
+    int64_t u = (int64_t)(r.x - at.x) * step + first;
+    for (int i = 0; i < r.w; ++i, u += step) columns[i] = tapAt(u, sw);
+    int cached[2] = {-1, -1};
+    auto filtered = [&](int sy) {
+        int slot = sy & 1;
+        auto* line = lines.data() + slot * r.w;
+        if (cached[slot] != sy) {
+            const auto* src = small + (size_t)sy * sw;
+            for (int i = 0; i < r.w; ++i) line[i] = columns[i].sample(src) | 0xff000000u;
+            cached[slot] = sy;
+        }
+        return line;
+    };
     for (int y = r.y; y < r.bottom(); y++) {
         uint32_t* d = rowOf(dst, y) + r.x;
-        int64_t v = (int64_t)(y - at.y) * step + first;
-        int64_t u = (int64_t)(r.x - at.x) * step + first;
-        for (int i = 0; i < r.w; i++, u += step) d[i] = sampleBilinear(img, u, v);
+        auto v = tapAt((int64_t)(y - at.y) * step + first, sh);
+        const auto* top = filtered(v.a);
+        const auto* bottom = filtered(v.b);
+        for (int i = 0; i < r.w; ++i) d[i] = mixPx(top[i], bottom[i], v.weight);
     }
 }
 

@@ -58,6 +58,12 @@ TEST(image_inflate_reference_streams)
     CHECK(out != NULL);
     free(out);
     CHECK(!gfx_inflate(fx_deflate_dynamic, sizeof(fx_deflate_dynamic), sizeof(fx_text) - 1, &n));
+    out = gfx_inflate_exact(fx_deflate_dynamic, sizeof(fx_deflate_dynamic), sizeof(fx_text));
+    CHECK(out && !memcmp(out, fx_text, sizeof(fx_text)));
+    free(out);
+    CHECK(!gfx_inflate_exact(fx_deflate_dynamic, sizeof(fx_deflate_dynamic), sizeof(fx_text) + 1));
+    CHECK(!gfx_inflate_exact(fx_deflate_dynamic, sizeof(fx_deflate_dynamic), sizeof(fx_text) - 1));
+    CHECK(!gfx_inflate_exact(fx_deflate_stored, sizeof(fx_deflate_stored), 0));
     /* truncated at every length: an error, never a crash or a hang */
     for (size_t len = 0; len < sizeof(fx_deflate_dynamic); len++)
         CHECK(!gfx_inflate(fx_deflate_dynamic, len, 0, &n));
@@ -71,6 +77,20 @@ TEST(image_inflate_reference_streams)
     out = gfx_inflate("\x03\x00", 2, 0, &n);
     CHECK(out && n == 0);
     free(out);
+}
+
+TEST(image_inflate_repeated_runs)
+{
+    uint8_t raw[8193];
+    for (int period = 1; period <= 33; ++period) {
+        for (int i = 0; i < GFX_COUNT(raw); ++i) raw[i] = (uint8_t)(i % period);
+        size_t compressed = 0;
+        void *stream = gfx_deflate(raw, sizeof(raw), &compressed);
+        void *pixels = gfx_inflate_exact(stream, compressed, sizeof(raw));
+        CHECK(pixels && !memcmp(pixels, raw, sizeof(raw)));
+        free(pixels);
+        free(stream);
+    }
 }
 
 TEST(image_deflate_round_trip)

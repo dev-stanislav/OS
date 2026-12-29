@@ -3,6 +3,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+#include "blit.h"
 #include "harness.h"
 
 using namespace wstest;
@@ -135,6 +136,71 @@ TEST(partial_damage_updates_only_that_part)
     CHECK_EQ(f.server->compositor->lastArea, 40 * 40);
     CHECK(f.verify());
     cv.release();
+}
+
+TEST(opaque_damage_in_translucent_client)
+{
+    Fixture f;
+    TestClient a(f, "a");
+    uint32_t win = a.window(300, 200, 0xff000000, LUMA_KIND_NORMAL, kAll, 0, 0, 100, 100);
+    Canvas canvas;
+    canvas.make(a, win, false, 42);
+    f.settle();
+    Rect d(37, 57, 131, 45);
+    for (int y = d.y; y < d.bottom(); ++y)
+        for (int x = d.x; x < d.right(); ++x)
+            canvas.px[y * canvas.w + x] = 0xff2768a4;
+    a.commit(win, canvas.buf, 0, &d);
+    f.settle();
+    CHECK_EQ(f.pixel(145, 164), 0x2768a4);
+    CHECK(f.verify());
+    // Hit both a vector lane and a scalar tail on the last copied row.
+    for (int i : {101, 130}) {
+        canvas.px[(d.bottom() - 1) * canvas.w + d.x + i] = 0x80103020;
+        a.commit(win, canvas.buf, 0, &d);
+        f.settle();
+        CHECK(f.verify());
+        canvas.px[(d.bottom() - 1) * canvas.w + d.x + i] = 0xff2768a4;
+    }
+    a.commit(win, canvas.buf, 0, &d);
+    f.settle();
+    CHECK(f.verify());
+    canvas.release();
+}
+
+TEST(blur_and_window_scaling_preserve_clipped_sample_positions)
+{
+    uint32_t cells[7 * 5];
+    Rng rng{123};
+    for (auto& cell : cells) cell = rng.next();   // opaque source, undefined alpha
+    auto reference = [&](int u, int v) {
+        u = ws::clampv(u, 0, 6 << 16);
+        v = ws::clampv(v, 0, 4 << 16);
+        int x = u >> 16, y = v >> 16;
+        auto horizontal = [&](int row) {
+            const auto* p = cells + 7 * row;
+            return ws::mixPx(p[x], p[x < 6 ? x + 1 : x], (u >> 8) & 255);
+        };
+        return ws::mixPx(horizontal(y), horizontal(y < 4 ? y + 1 : y), (v >> 8) & 255) | 0xff000000u;
+    };
+    for (int f : {1, 2, 3, 4, 8}) {
+        Rect at(-1, 2, 7 * f, 5 * f), clip(1, 1, 7 * f - 2, 5 * f + 3);
+        auto glass = ws::makeSurface(7 * f, 5 * f + 4, true);
+        auto window = ws::makeSurface(7 * f, 5 * f + 4, true);
+        REQUIRE(glass.pixels && window.pixels);
+        ws::upscaleCells(glass, at, clip, cells, 7, 5, f);
+        ws::drawScaled(window, clip, at, {cells, 7, 5, 7, true}, 7, 5, 255, 0);
+        int step = 65536 / f, first = step / 2 - 32768;
+        for (int y = 0; y < glass.height; ++y)
+            for (int x = 0; x < glass.width; ++x) {
+                uint32_t want = clip.contains(x, y) && at.contains(x, y)
+                                    ? reference((x - at.x) * step + first, (y - at.y) * step + first) : 0;
+                CHECK_EQ(ws::rowOf(glass, y)[x], want);
+                CHECK_EQ(ws::rowOf(window, y)[x], want);
+            }
+        ws::freeSurface(window);
+        ws::freeSurface(glass);
+    }
 }
 
 TEST(material_is_blurred_tinted_and_cached)

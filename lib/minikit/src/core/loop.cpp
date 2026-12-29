@@ -5,6 +5,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <minikit/window.h>
@@ -38,13 +39,30 @@ struct Job {
     std::function<void()> work, done;
 };
 constexpr int maxWorkers = 16;
+constexpr int maxIdleWorkers = 2;
 pthread_mutex_t sharedLock = PTHREAD_MUTEX_INITIALIZER;
+pthread_cond_t workAvailable = PTHREAD_COND_INITIALIZER;
 int wakePipe[2] = {-1, -1};
 
 struct Shared {
     std::vector<std::function<void()>> posted;
     std::vector<Job> jobs;
-    int workers = 0;
+    size_t head = 0;
+    int workers = 0, idle = 0;
+
+    Job takeJob()
+    {
+        Job result = std::move(jobs[head++]);
+        if (head == jobs.size()) {
+            jobs.clear();
+            head = 0;
+        } else if (head >= 64 && head >= jobs.size() / 2) {
+            // Amortize compaction instead of shifting the queue on each pop.
+            jobs.erase(jobs.begin(), jobs.begin() + static_cast<ptrdiff_t>(head));
+            head = 0;
+        }
+        return result;
+    }
 };
 Shared& shared()
 {
@@ -57,19 +75,34 @@ struct Locked {
     ~Locked() { pthread_mutex_unlock(&sharedLock); }
 };
 
-void* workerMain(void*)
+void* workerMain(void* background)
 {
     for (;;) {
         Job job;
         {
             Locked lock;
             Shared& s = shared();
+            // Keep a small number of workers through short gaps between
+            // thumbnails or frames. The UI-thread fallback must never wait.
+            if (background && s.jobs.empty() && s.idle < maxIdleWorkers) {
+                struct timespec until{};
+                if (clock_gettime(CLOCK_REALTIME, &until) == 0) {
+                    until.tv_nsec += 500000000;
+                    if (until.tv_nsec >= 1000000000) {
+                        until.tv_nsec -= 1000000000;
+                        ++until.tv_sec;
+                    }
+                    ++s.idle;
+                    while (s.jobs.empty())
+                        if (pthread_cond_timedwait(&workAvailable, &sharedLock, &until) != 0) break;
+                    --s.idle;
+                }
+            }
             if (s.jobs.empty()) {
                 s.workers--;
                 return nullptr;
             }
-            job = std::move(s.jobs.front());
-            s.jobs.erase(s.jobs.begin());
+            job = s.takeJob();
         }
         job.work();
         job.work = nullptr;             // captured data goes before done() runs
@@ -161,12 +194,14 @@ void EventLoop::post(std::function<void()> fn)
 {
     {
         Locked lock;
-        shared().posted.push_back(std::move(fn));
+        auto& queue = shared().posted;
+        queue.push_back(std::move(fn));
+        // runPosted swaps out the entire queue under the same lock.
+        if (queue.size() != 1) return;
     }
     char c = 0;
-    if (wakePipe[1] >= 0 && write(wakePipe[1], &c, 1) < 0) {
-        // Full pipe: the loop is going to wake up anyway.
-    }
+    if (wakePipe[1] >= 0)
+        while (write(wakePipe[1], &c, 1) < 0 && errno == EINTR) {}
 }
 
 bool EventLoop::runPosted()
@@ -191,11 +226,15 @@ void EventLoop::runAsync(std::function<void()> work, std::function<void()> done)
         Locked lock;
         Shared& s = shared();
         s.jobs.push_back({std::move(work), std::move(done)});
-        if (s.workers < maxWorkers) s.workers++, start = true;
+        if (s.idle) pthread_cond_signal(&workAvailable);
+        if (s.workers < maxWorkers && s.jobs.size() - s.head > (size_t)s.idle) {
+            ++s.workers;
+            start = true;
+        }
     }
     if (!start) return;
     pthread_t thread;
-    if (pthread_create(&thread, nullptr, workerMain, nullptr) == 0) {
+    if (pthread_create(&thread, nullptr, workerMain, &shared()) == 0) {
         pthread_detach(thread);
     } else {
         // Without threads the work is still done, only not in the background.

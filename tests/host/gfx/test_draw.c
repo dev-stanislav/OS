@@ -818,6 +818,24 @@ TEST(draw_gradient_dither)
     canvas_free(&c);
 }
 
+TEST(draw_vertical_gradient_clip_phase)
+{
+    struct gfx_gradient g;
+    gfx_matrix matrix = {1, 0, 0, 1, 0, 0};
+    gfx_stop stops[] = {{0, 0x80412370}, {1, 0xff447b33}};
+    CHECK(gfx_gradient_linear(&g, &matrix, (gfx_point){0, 0}, (gfx_point){0, 45}));
+    gfx_gradient_stops(&g, stops, 2);
+    uint32_t span[173];
+    for (int y = -1; y <= 46; y++) {
+        gfx_gradient_shade(&g, 7, y, GFX_COUNT(span), span);
+        for (int x = 0; x < GFX_COUNT(span); ++x) {
+            uint32_t pixel = 0;
+            gfx_gradient_shade(&g, 7 + x, y, 1, &pixel);
+            CHECK(pixel == span[x]);
+        }
+    }
+}
+
 TEST(draw_gradient_radial)
 {
     gfx_canvas c;

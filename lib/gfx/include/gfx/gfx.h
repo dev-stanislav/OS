@@ -179,6 +179,8 @@ bool gfx_image_encode_bmp(const gfx_surface *s, void **out, size_t *size);
 bool gfx_image_encode_jpeg(const gfx_surface *s, int quality, void **out, size_t *size);
 /* DEFLATE, also used by the archive manager and the package tools. */
 void *gfx_inflate(const void *data, size_t size, size_t max_output, size_t *out_size);
+/* Known non-zero output size. Allocate once and reject short/long streams. */
+void *gfx_inflate_exact(const void *data, size_t size, size_t output_size);
 void *gfx_deflate(const void *data, size_t size, size_t *out_size);
 
 /* --- Fonts and text -------------------------------------------------------------------- */

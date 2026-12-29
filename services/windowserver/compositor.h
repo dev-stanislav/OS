@@ -61,6 +61,7 @@ private:
     void bounds(Node& n) const;
     Region opaqueRegion(const Node& n) const;
     void prepareCaches(std::vector<Record>& records);
+    bool directUpdate(const Region& damage);
     void render(const std::vector<Record>& records, Region* damageOut);
     void updateCaches(const Node& n);
     void drawNode(Surface& dst, const Node& n, const Rect& clip, int ox, int oy, bool decorations);

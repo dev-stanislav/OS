@@ -99,8 +99,8 @@ static int decode(struct inflater *s, const struct huffman *h)
 
 static bool room(struct inflater *s, size_t n)
 {
-    if (s->len + n <= s->cap) return true;
-    if (s->len + n > s->max || s->len + n < s->len) return false;
+    if (n <= s->cap - s->len) return true;
+    if (n > s->max - s->len) return false;
     size_t cap = s->cap * 2;
     if (cap < s->len + n) cap = s->len + n;
     if (cap > s->max) cap = s->max;
@@ -142,7 +142,18 @@ static bool block(struct inflater *s, const struct huffman *lit, const struct hu
         const uint8_t *from = to - distance;
         s->len += len;
         if (distance >= len) memcpy(to, from, len);
-        else while (len--) *to++ = *from++;     /* overlapping: repeats the pattern */
+        else if (distance == 1) memset(to, *from, len);
+        else if (len >= 32) {
+            /* The prefix grows with each copy. Never read beyond the
+             * already decoded prefix or pass overlapping spans to memcpy. */
+            while (len) {
+                size_t count = GFX_MIN(distance, len);
+                memcpy(to, from, count);
+                to += count;
+                distance += count;
+                len -= count;
+            }
+        } else while (len--) *to++ = *from++;
     }
 }
 
@@ -175,7 +186,7 @@ static bool dynamic_block(struct inflater *s, struct huffman *lit, struct huffma
     return build(dist, lengths + nlit, ndist) && build(lit, lengths, nlit);
 }
 
-void *gfx_inflate(const void *data, size_t size, size_t max_output, size_t *out_size)
+static void *inflate_stream(const void *data, size_t size, size_t max_output, size_t *out_size, bool exact)
 {
     struct inflater s;
     struct huffman *lit = data ? malloc(2 * sizeof(*lit)) : NULL, *dist = lit ? lit + 1 : NULL;
@@ -185,7 +196,7 @@ void *gfx_inflate(const void *data, size_t size, size_t max_output, size_t *out_
     s.in = data;
     s.end = s.in + size;
     s.max = max_output ? max_output : (size_t)256 << 20;
-    if (ok) ok = room(&s, GFX_MIN(s.max, GFX_MAX(size * 3, (size_t)4096)));
+    ok = room(&s, exact ? s.max : GFX_MIN(s.max, GFX_MAX(size * 3, (size_t)4096)));
     while (ok && !last) {
         last = take(&s, 1);
         switch (take(&s, 2)) {
@@ -225,12 +236,23 @@ void *gfx_inflate(const void *data, size_t size, size_t max_output, size_t *out_
         if (s.overrun > 4 || (s.overrun && (size_t)s.nbits < s.overrun * 8)) ok = false;
     }
     free(lit);
-    if (!ok) {
+    if (!ok || (exact && s.len != s.max)) {
         free(s.out);
         return NULL;
     }
     if (out_size) *out_size = s.len;
     return s.out ? s.out : malloc(1);
+}
+
+void *gfx_inflate(const void *data, size_t size, size_t max_output, size_t *out_size)
+{
+    return inflate_stream(data, size, max_output, out_size, false);
+}
+
+void *gfx_inflate_exact(const void *data, size_t size, size_t output_size)
+{
+    if (!output_size) return NULL;
+    return inflate_stream(data, size, output_size, NULL, true);
 }
 
 void *gfx_zlib_inflate(const void *data, size_t size, size_t max_output, size_t *out_size)

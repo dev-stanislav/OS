@@ -11,7 +11,7 @@ namespace mk {
 // crisp at every scale.  Rotated canvases are left alone.
 namespace {
 
-const gfx_matrix& matrix(const gfx_canvas* c) { return c->state[c->depth].matrix; }
+const gfx_matrix& matrix(const gfx_canvas* c) { return c->state[std::min(c->depth, GFX_STATE_MAX - 1)].matrix; }
 bool upright(const gfx_matrix& m) { return m.b == 0 && m.c == 0 && m.a > 0 && m.d > 0; }
 
 float snapX(const gfx_matrix& m, float x) { return (std::floor(m.a * x + m.e + 0.5f) - m.e) / m.a; }
@@ -222,7 +222,11 @@ void Painter::icon(const Icon& icon, Rect r, Color tint)
 void Painter::image(const Image& image, Rect r)
 {
     if (!image || r.empty()) return;
-    gfx_draw_image(c_, image.surface(), nullptr, snapped(c_, r), GFX_SMOOTH);
+    auto to = snapped(c_, r);
+    // Smooth shrinking constructs an intermediate bitmap before drawing.
+    // Skip that work when the entire destination misses the damage clip.
+    if (!visible({to.x, to.y, to.w, to.h})) return;
+    gfx_draw_image(c_, image.surface(), nullptr, to, GFX_SMOOTH);
 }
 void Painter::imageFit(const Image& image, Rect r, float radius)
 {
@@ -239,13 +243,17 @@ void Painter::imageFit(const Image& image, Rect r, float radius)
 void Painter::imageFill(const Image& image, Rect r, float radius)
 {
     if (!image || r.empty()) return;
+    auto to = snapped(c_, r);
+    if (!visible({to.x, to.y, to.w, to.h})) return;
     float iw = static_cast<float>(image.width()), ih = static_cast<float>(image.height());
     float k = std::max(r.w / iw, r.h / ih);
     gfx_rectf from = {(iw - r.w / k) / 2, (ih - r.h / k) / 2, r.w / k, r.h / k};
-    save();
-    if (radius > 0) clip(r, radius);
-    gfx_draw_image(c_, image.surface(), &from, snapped(c_, r), GFX_SMOOTH);
-    restore();
+    if (radius > 0) {
+        save();
+        clip(r, radius);
+    }
+    gfx_draw_image(c_, image.surface(), &from, to, GFX_SMOOTH);
+    if (radius > 0) restore();
 }
 
 // --- State ---------------------------------------------------------------------------
@@ -266,6 +274,9 @@ bool Painter::visible(Rect r) const
     const gfx_matrix& m = matrix(c_);
     gfx_rect clip = gfx_clip_bounds(c_);
     if (gfx_rect_empty(clip) || r.empty()) return false;
+    if (upright(m))
+        return m.a * r.x + m.e < clip.x + clip.w && m.a * r.right() + m.e > clip.x &&
+               m.d * r.y + m.f < clip.y + clip.h && m.d * r.bottom() + m.f > clip.y;
     float x[4], y[4];
     for (int i = 0; i < 4; i++) {
         float px = i & 1 ? r.right() : r.x, py = i & 2 ? r.bottom() : r.y;

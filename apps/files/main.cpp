@@ -126,6 +126,11 @@ class Files final : public View
     {
         return inspector ? std::clamp((bounds().w - side) * .44f, 0.f, 215.f) : 0;
     }
+    Rect inspectorBounds() const
+    {
+        float width = previewWidth();
+        return {bounds().w - width, trail, width, bounds().h - trail - bottom};
+    }
     vector<Item> results;
     bool deep = false, pendingSearch = false, limited = false;
     std::shared_ptr<std::atomic_bool> searchTask;
@@ -145,48 +150,116 @@ class Files final : public View
     struct Thumb {
         int64_t modified, size;
         Image image;
+        int row;
+        uint64_t used, request;
     };
     std::map<string, Thumb> thumbs;
-    vector<string> waiting;
+    uint64_t thumbClock = 0;
     bool decoding = false;
+    bool inInspector(int row) const
+    {
+        return previewWidth() && list()->current() == row && list()->selected().count(row);
+    }
+    bool needsImage(const string& file, int row) const
+    {
+        if (!inside(row) || shown[row].path != file) return false;
+        return inInspector(row) || (asGrid && grid->itemRect(row).intersects(grid->bounds()));
+    }
     void decodeNext()
     {
-        if (decoding || waiting.empty()) return;
-        string file = waiting.back();
-        waiting.pop_back();
-        auto it = thumbs.find(file);
-        if (it == thumbs.end()) return;
-        auto stamp = it->second.modified, size = it->second.size;
+        if (decoding) return;
+        // The bounded cache doubles as the work list. Scrolling past a
+        // hundred JPEGs should never queue a hundred offscreen decodes.
+        auto next = thumbs.end();
+        for (auto it = thumbs.begin(); it != thumbs.end(); ++it) {
+            const auto& job = it->second;
+            if (!job.request || !needsImage(it->first, job.row)) continue;
+            if (inInspector(job.row)) {
+                next = it;
+                break;
+            }
+            if (next == thumbs.end() || job.request < next->second.request) next = it;
+        }
+        if (next == thumbs.end()) return;
+        string file = next->first;
+        auto ticket = next->second.request;
         auto result = std::make_shared<Image>();
         std::weak_ptr<int> guard = alive;
         decoding = true;
         runAsync([file, result] { *result = thumbnail(file); },
-                 [this, guard, file, result, stamp, size] {
+                 [this, guard, file, result, ticket] {
                      if (guard.expired()) return;
                      auto current = thumbs.find(file);
-                     if (current != thumbs.end() && current->second.modified == stamp &&
-                         current->second.size == size) {
-                         current->second.image = *result;
-                         grid->invalidate();
-                         if (previewWidth()) invalidate();
+                     // A refresh, directory change or edit supersedes this request.
+                     if (current != thumbs.end() && current->second.request == ticket) {
+                         auto& thumb = current->second;
+                         thumb.request = 0;
+                         thumb.image = *result;
+                         if (*result && needsImage(file, thumb.row)) {
+                             if (asGrid) grid->invalidate(grid->itemRect(thumb.row).inset(-4));
+                             if (inInspector(thumb.row)) invalidate(inspectorBounds());
+                         }
                      }
                      decoding = false;
                      decodeNext();
                  });
     }
-    Image preview(const Item& item)
+    Image preview(int row)
     {
+        const auto& item = shown[row];
         if (item.kind != "image" || item.size > 6 * 1024 * 1024) return {};
+        if (!needsImage(item.path, row)) return {};
         auto found = thumbs.find(item.path);
-        if (found != thumbs.end() && found->second.modified == item.modified && found->second.size == item.size)
+        if (found != thumbs.end() && found->second.modified == item.modified && found->second.size == item.size) {
+            found->second.row = row;
+            found->second.used = ++thumbClock;
+            if (found->second.request) decodeNext();
             return found->second.image;
-        if (thumbs.size() >= 96 || waiting.size() >= 24) return {};
-        thumbs[item.path] = {item.modified, item.size, {}};
-        waiting.push_back(item.path);
+        }
+        if (found == thumbs.end() && thumbs.size() >= 128) {
+            auto victim = thumbs.end();
+            for (auto it = thumbs.begin(); it != thumbs.end(); ++it) {
+                if (needsImage(it->first, it->second.row)) continue;
+                if (victim == thumbs.end() || it->second.used < victim->second.used) victim = it;
+            }
+            if (victim == thumbs.end()) return {};
+            thumbs.erase(victim);
+        }
+        ++thumbClock;
+        thumbs[item.path] = {item.modified, item.size, {}, row, thumbClock, thumbClock};
         decodeNext();
         return {};
     }
     std::shared_ptr<int> alive = std::make_shared<int>(1);
+    string textPath, textPreview;
+    uint64_t listingGeneration = 0;
+    bool readingText = false;
+    void requestText(const string& file)
+    {
+        // At most one read at a time. If selection moves while it is in
+        // flight, the next paint requests only the final selection.
+        if (readingText || file == textPath) return;
+        readingText = true;
+        auto result = std::make_shared<string>();
+        auto generation = listingGeneration;
+        std::weak_ptr<int> guard = alive;
+        runAsync(
+            [file, result] {
+                struct stat st{};
+                if (lstat(file.c_str(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size > 65536 ||
+                    !base::readFile(file, result.get(), 65536) || !base::utf8Valid(*result))
+                    result->clear();
+            },
+            [this, file, result, guard, generation] {
+                if (guard.expired()) return;
+                readingText = false;
+                if (generation == listingGeneration) {
+                    textPath = file;
+                    textPreview = std::move(*result);
+                }
+                if (previewWidth()) invalidate(inspectorBounds());
+            });
+    }
     Collection* list() const { return asGrid ? static_cast<Collection*>(grid) : static_cast<Collection*>(table); }
     bool trash() const { return directory == base::trashDir(); }
     void error(const string& why) { showError(host, "Файли", why); }
@@ -209,7 +282,13 @@ class Files final : public View
     }
     void show(bool keep = false)
     {
-        Paths old = keep ? selected() : Paths{};
+        ++listingGeneration;
+        textPath.clear();
+        textPreview.clear();
+        std::set<string> old;
+        if (keep)
+            for (int row : list()->selected())
+                if (inside(row)) old.insert(shown[row].path);
         list()->clearSelection();
         shown.clear();
         for (auto& item : deep ? results : all)
@@ -230,7 +309,7 @@ class Files final : public View
         std::set<int> retained;
         if (!old.empty())
             for (int i = 0; i < int(shown.size()); i++)
-                if (std::find(old.begin(), old.end(), shown[i].path) != old.end()) retained.insert(i);
+                if (old.count(shown[i].path)) retained.insert(i);
         if (!retained.empty()) list()->setSelection(retained);
         invalidate();
     }
@@ -247,10 +326,7 @@ class Files final : public View
             query.clear();
             filter->setText("");
         }
-        if (path != directory) {
-            thumbs.clear();
-            waiting.clear();
-        }
+        if (path != directory) thumbs.clear();
         directory = path;
         all.clear();
         for (auto& e : entries) {
@@ -807,11 +883,9 @@ class Files final : public View
     }
     void details(Painter& p)
     {
-        float width = previewWidth();
-        if (!width) return;
-        auto b = bounds();
+        Rect area = inspectorBounds();
+        if (!p.visible(area)) return;
         auto& t = theme();
-        Rect area{b.w - width, trail, width, b.h - trail - bottom};
         p.vline(area.x, area.y, area.h, t.separator);
         int i = list()->current();
         if (!inside(i) || !list()->selected().count(i)) {
@@ -820,7 +894,7 @@ class Files final : public View
         }
         auto& item = shown[i];
         Rect box{area.x + 16, area.y + 12, area.w - 32, std::min(142.f, area.h * .35f)};
-        if (auto image = preview(item))
+        if (auto image = preview(i))
             p.imageFit(image, box, 9);
         else
             p.icon(item.icon, box.centered({std::min(92.f, box.h), std::min(92.f, box.h)}));
@@ -831,14 +905,13 @@ class Files final : public View
         p.text(base::formatDateShort(item.modified), line.offset(0, 48), t.body, t.textSecondary, TextAlign::Center);
         p.text(base::pathDisplay(pathParent(item.path)), line.offset(0, 71), t.caption,
                t.textSecondary, TextAlign::Center, true);
-        if (item.kind == "text" || item.kind == "code") {
-            string text;
-            struct stat st{};
+        if ((item.kind == "text" || item.kind == "code") && item.size <= 65536) {
             Rect excerpt{box.x, line.y + 110, box.w, area.bottom() - line.y - 119};
-            if (excerpt.h >= 32 && lstat(item.path.c_str(), &st) == 0 && S_ISREG(st.st_mode) &&
-                item.size <= 65536 && base::readFile(item.path, &text, 65536) && base::utf8Valid(text)) {
+            if (excerpt.h < 32 || !p.visible(excerpt)) return;
+            requestText(item.path);
+            if (textPath == item.path && !textPreview.empty()) {
                 p.clip(excerpt);
-                p.textBox(text, excerpt, t.body, t.textSecondary, TextAlign::Left, 8);
+                p.textBox(textPreview, excerpt, t.body, t.textSecondary, TextAlign::Left, 8);
             }
         }
     }
@@ -928,7 +1001,7 @@ public:
         grid->item = [this](int i) {
             auto& item = shown[i];
             bool dim = std::find(cut.begin(), cut.end(), item.path) != cut.end() || pathName(item.path)[0] == '.';
-            return GridView::Item{item.title, item.icon, preview(item), dim};
+            return GridView::Item{item.title, item.icon, preview(i), dim};
         };
         setGrid(base::Prefs("files").getBool("grid", true));
         w->addShortcut("Alt+Left", [this] { history(-1); });
@@ -952,7 +1025,6 @@ public:
         w->addShortcut("Ctrl+2", [this] { setGrid(false); });
         w->addShortcut("F5", [this] {
             thumbs.clear();
-            waiting.clear();
             refresh();
         });
         w->addShortcut("Ctrl+Shift+N", [this] { create(true); });
@@ -1022,12 +1094,13 @@ public:
     {
         auto b = bounds();
         p.fill({side, 0, b.w - side, b.h}, theme().content);
-        breadcrumbs(p);
+        if (p.visible({side, 0, b.w - side, trail})) breadcrumbs(p);
         p.save();
         details(p);
         p.restore();
         p.hline(side, trail - 1, b.w - side, theme().separator);
         p.hline(side, b.h - bottom, b.w - side, theme().separator);
+        if (!p.visible({side, b.h - bottom, b.w - side, bottom})) return;
         string n = std::to_string(shown.size());
         string summary = "Об’єктів  " + n;
         if (!list()->selected().empty())

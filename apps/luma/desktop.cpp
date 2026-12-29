@@ -17,7 +17,42 @@ struct Item {
 };
 class Background final : public View
 {
-    Image wallpaper;
+    Image wallpaper, fitted;
+    Rect progressBox() const { return {bounds().center().x - 160, bounds().h - 153, 320, 36}; }
+    void paintWallpaper(Painter& p)
+    {
+        Rect r = bounds();
+        if (!wallpaper) {
+            p.fill(r, 0xff2277cf);
+            return;
+        }
+        // Fit once per wallpaper / display scale. The resulting bitmap
+        // supports clipped row copies when the user drags desktop icons.
+        auto* gc = p.canvas();
+        const auto& m = gc->state[std::min(gc->depth, GFX_STATE_MAX - 1)].matrix;
+        int w = int(r.w * m.a + .5f), h = int(r.h * m.d + .5f);
+        if (w <= 0 || h <= 0 || m.b || m.c || int64_t(w) * h > 4194304) {
+            p.imageFill(wallpaper, r);
+            return;
+        }
+        if (wallpaper.width() == w && wallpaper.height() == h) {
+            p.image(wallpaper, r);
+            return;
+        }
+        if (fitted.width() != w || fitted.height() != h) {
+            fitted = {};
+            if (auto* surface = gfx_surface_create(w, h)) {
+                gfx_canvas canvas;
+                gfx_canvas_init(&canvas, surface);
+                Painter(&canvas).imageFill(wallpaper, {0, 0, float(w), float(h)});
+                gfx_canvas_finish(&canvas);
+                surface->opaque = wallpaper.surface()->opaque;
+                fitted = Image(surface);
+            }
+        }
+        if (fitted) p.image(fitted, r);
+        else p.imageFill(wallpaper, r);
+    }
     vector<Item> items;
     std::set<string> selected, anchor;
     int current = -1, target = -1;
@@ -43,10 +78,11 @@ class Background final : public View
     }
     void select(int i)
     {
+        for (int k = 0; k < int(items.size()); ++k)
+            if ((k == i) != bool(selected.count(items[k].path))) invalidate(items[k].hit());
         selected.clear();
         current = i;
         if (i >= 0) selected.insert(items[i].path);
-        invalidate();
     }
     void activate(const string& file)
     {
@@ -151,7 +187,7 @@ public:
         watch = std::make_unique<FileWatch>(path, [this] { reload(); });
         trashWatch = std::make_unique<FileWatch>(base::trashDir(), [this] { reload(); });
         actions.onChange = [this](const string& file) { reload(file); };
-        actions.onProgress = [this] { invalidate(); };
+        actions.onProgress = [this] { invalidate(progressBox()); };
         ui.makeShortcut = [this](const string& source, const string& name) { actions.shortcut(source, name); };
         ui.reloadFiles = [this] { reload(); };
         ui.reloadWallpaper = [this] {
@@ -159,6 +195,7 @@ public:
             int w = 0, h = 0;
             const char* type = nullptr;
             struct stat st{};
+            fitted = {};
             wallpaper = {};
             if (lstat(ui.wallpaper.c_str(), &st) == 0 && S_ISREG(st.st_mode) &&
                 base::readFile(ui.wallpaper, &bytes, 16 << 20) &&
@@ -173,11 +210,9 @@ public:
     }
     void paint(Painter& p) override
     {
-        if (wallpaper)
-            p.imageFill(wallpaper, bounds());
-        else
-            p.fill(bounds(), 0xff2277cf);
-        p.gradient({0, 0, bounds().w, 112}, 0, 0x6c041937, 0x00041937);
+        paintWallpaper(p);
+        Rect shade{0, 0, bounds().w, 112};
+        if (p.visible(shade)) p.gradient(shade, 0, 0x6c041937, 0x00041937);
         for (int i = 0; i < int(items.size()); i++) {
             auto& item = items[i];
             Rect hit = item.hit();
@@ -205,7 +240,7 @@ public:
             p.stroke(band, 4, 1, 0xcfffffff);
         }
         if (actions.busy()) {
-            auto r = Rect{bounds().center().x - 160, bounds().h - 153, 320, 36};
+            auto r = progressBox();
             p.fill(r, 18, 0xce162139);
             p.text(actions.status(), r.inset({9, 0}), theme().bodyStrong, 0xffffffff, TextAlign::Center);
         }
@@ -218,7 +253,7 @@ public:
         if (e.button != 1) return false;
         focus();
         if (i < 0) {
-            if (!e.mods.ctrl) selected.clear();
+            if (!e.mods.ctrl) select(-1);
             choosing = true;
             anchor = selected;
             grab = e.pos;
@@ -227,6 +262,7 @@ public:
             auto& item = items[i];
             if (e.mods.ctrl || e.mods.shift) {
                 if (!selected.erase(item.path)) selected.insert(item.path);
+                invalidate(item.hit());
             } else if (!selected.count(item.path) || e.clicks == 2)
                 select(i);
             if (e.clicks == 2)
@@ -237,7 +273,6 @@ public:
                 dragging = true;
             }
         }
-        invalidate();
         return true;
     }
     void mouseDrag(const MouseEvent& e) override
@@ -270,21 +305,24 @@ public:
     {
         if (choosing) {
             choosing = false;
-            invalidate();
+            invalidate(band);
+            band = {};
         }
         if (dragging && moved && current >= 0) {
             auto& it = items[current];
             if (target >= 0 && !it.pinned) {
                 string to = items[target].path;
+                invalidate(items[target].hit());
+                invalidate(it.hit());
                 target = -1;
                 it.pos = origin;
+                invalidate(it.hit());
                 actions.transfer(files(), to, true);
             } else {
                 auto key = base::hex(it.path.data(), it.path.size());
                 base::Prefs("desktop-icons")
                     .apply({{"x" + key, std::to_string(int(it.pos.x))}, {"y" + key, std::to_string(int(it.pos.y))}});
             }
-            invalidate();
         }
         dragging = false;
     }
@@ -295,7 +333,11 @@ public:
         dragTarget(e.pos);
         return e.mods.shift && (e.offered & DropMove) ? DropMove : DropCopy;
     }
-    void dragLeave() override { target = -1; invalidate(); }
+    void dragLeave() override
+    {
+        if (target >= 0) invalidate(items[target].hit());
+        target = -1;
+    }
     int dropped(const DragEvent& e) override
     {
         int action = dragOver(e);
@@ -336,9 +378,10 @@ public:
             actions.recycle(files());
         else if (e.is(KEY_A, {.ctrl = true})) {
             selected.clear();
-            for (auto& it : items)
+            for (auto& it : items) {
                 if (!it.pinned) selected.insert(it.path);
-            invalidate();
+                invalidate(it.hit());
+            }
         } else if (e.is(KEY_ESC)) {
             actions.cancel();
             select(-1);
@@ -397,7 +440,6 @@ public:
                 m.items.push_back(action);
         }
         m.popup(this, point);
-        invalidate();
         return true;
     }
 };

@@ -81,6 +81,33 @@ TEST(run_async)
     CHECK(mainThread);
 }
 
+TEST(worker_bursts_preserve_every_completion)
+{
+    ui::begin();
+    constexpr int count = 193;
+    struct Results {
+        int finished = 0;
+        int work[count] = {};
+        int completions[count] = {};
+    };
+    for (int burst = 0; burst < 3; ++burst) {
+        auto result = std::make_shared<Results>();
+        for (int i = 0; i < count; ++i)
+            runAsync([i, result] { result->work[i] = 1 + i; }, [i, result] {
+                ++result->completions[i];
+                ++result->finished;
+            });
+        double limit = milliseconds() + 5000;
+        while (result->finished < count && milliseconds() < limit) EventLoop::get().iterate(10);
+        EQUAL(result->finished, count);
+        if (result->finished != count) return;
+        for (int i = 0; i < count; ++i) {
+            EQUAL(result->completions[i], 1);
+            EQUAL(result->work[i], i + 1);
+        }
+    }
+}
+
 TEST(animations)
 {
     ui::begin();

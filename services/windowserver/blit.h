@@ -14,6 +14,8 @@ namespace ws {
 using Surface = gfx_surface;
 Surface makeSurface(int w, int h, bool opaque);         // zero filled; pixels null when out of memory
 void freeSurface(Surface& s);
+// On false dst may already be partially overwritten. Redraw the whole row.
+bool copyOpaqueRow(uint32_t* dst, const uint32_t* src, int n);
 inline uint32_t* rowOf(const Surface& s, int y) { return s.pixels + (size_t)y * s.stride; }
 
 // p * a / 256 for a in 0..256, all four channels.

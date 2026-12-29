@@ -1,5 +1,6 @@
 #include "desktop.h"
 #include <cmath>
+#include <map>
 
 namespace luma
 {
@@ -11,6 +12,48 @@ struct Tile {
     Image image;
     float gain = 0, goal = 0;
     Rect box;
+    int windows = 0;
+    vector<Image> scaled{};
+
+    void draw(Painter& p, Rect r)
+    {
+        // Position changes every tick, but most icons retain the same
+        // pixel dimensions. Keep a few exact-size rasters for each tile.
+        auto* gc = p.canvas();
+        const auto& m = gc->state[std::min(gc->depth, GFX_STATE_MAX - 1)].matrix;
+        if (!image || m.b != 0 || m.c != 0 || m.a <= 0 || m.d <= 0) {
+            p.image(image, r);
+            return;
+        }
+        auto snap = [](float x) { return int(std::floor(x + .5f)); };
+        int x = snap(r.x * m.a + m.e), y = snap(r.y * m.d + m.f);
+        int w = snap(r.right() * m.a + m.e) - x, h = snap(r.bottom() * m.d + m.f) - y;
+        if (gfx_rect_empty(gfx_rect_intersect({x, y, w, h}, gfx_clip_bounds(gc)))) return;
+        if (w < 1 || h < 1 || w >= image.width() || h >= image.height()) {
+            p.image(image, r);
+            return;
+        }
+        for (auto it = scaled.begin(); it != scaled.end(); ++it) {
+            if (it->width() == w && it->height() == h) {
+                p.image(*it, r);
+                std::rotate(it, it + 1, scaled.end());
+                return;
+            }
+        }
+        // Do not pollute the cache with transient magnification sizes.
+        auto* pixels = gain == goal ? gfx_surface_create(w, h) : nullptr;
+        if (!pixels) {
+            p.image(image, r);
+            return;
+        }
+        gfx_canvas canvas;
+        gfx_canvas_init(&canvas, pixels);
+        Painter(&canvas).image(image, {0, 0, float(w), float(h)});
+        gfx_canvas_finish(&canvas);
+        if (scaled.size() == 4) scaled.erase(scaled.begin());
+        scaled.emplace_back(pixels);
+        p.image(scaled.back(), r);
+    }
 };
 // Draw SVG paths once at the largest size. Animating only resamples the raster.
 Image raster(const Icon& icon)
@@ -28,7 +71,56 @@ class Shelf final : public View
     vector<Tile> tiles;
     int hot = -1, timer = 0, pressed = -1;
     float step = 0, scale = 1;
-    Rect glass;
+    Rect glass, lastArea;
+    std::map<uint32_t, Rect> iconSlots;
+    void updateWindows()
+    {
+        // Count indicators on shell notifications, not on every frame.
+        std::map<uint32_t, Rect> next;
+        for (auto& tile : tiles) {
+            int count = 0;
+            Rect r = tile.box.offset(0, ui.screen.h - height);
+            for (const auto& app : shell::apps()) {
+                if (app.id != tile.id) continue;
+                for (const auto& w : shell::windows()) {
+                    if (w.kind != LUMA_KIND_NORMAL || w.client != app.client) continue;
+                    ++count;
+                    auto it = iconSlots.find(w.id);
+                    if (it == iconSlots.end() || it->second.x != r.x || it->second.y != r.y ||
+                        it->second.w != r.w || it->second.h != r.h)
+                        shell::setIconRect(w.id, r);
+                    next[w.id] = r;
+                }
+            }
+            if (count != tile.windows)
+                invalidate({tile.box.center().x - 18, glass.bottom() - 10, 36, 9});
+            tile.windows = count;
+        }
+        iconSlots = std::move(next);
+    }
+    void redrawTiles()
+    {
+        float left = glass.x, right = glass.right(), top = glass.y;
+        for (const auto& tile : tiles) {
+            left = std::min(left, tile.box.x - 10);
+            right = std::max(right, tile.box.right() + 3);
+            top = std::min(top, tile.box.y - 3);
+        }
+        if (hot >= 0) {
+            const Rect& b = tiles[hot].box;
+            left = std::min(left, b.center().x - 108);
+            right = std::max(right, b.center().x + 108);
+            top = std::min(top, b.y - 36);
+        }
+        Rect current{left, top, right - left, height - top};
+        if (!lastArea.empty()) {
+            left = std::min(left, lastArea.x);
+            right = std::max(right, lastArea.right());
+            top = std::min(top, lastArea.y);
+        }
+        lastArea = current;
+        invalidate({left, top, right - left, height - top});
+    }
     bool separator(int i) const { return tiles[i].id == "trash"; }
     void position()
     {
@@ -58,7 +150,7 @@ class Shelf final : public View
             }
         }
         position();
-        invalidate();
+        redrawTiles();
         if (!more && timer) {
             stopTimer(timer);
             timer = 0;
@@ -185,11 +277,8 @@ public:
             pins = pinnedApps();
             refresh();
         };
-        ui.updateIcons = [this] {
-            for (auto& tile : tiles)
-                for (auto& w : appWindows(tile.id))
-                    shell::setIconRect(w.id, tile.box.offset(0, ui.screen.h - height));
-        };
+        ui.updateIcons = [this] { updateWindows(); };
+        updateWindows();
         for (int index = 0; index < 9; index++)
             for (bool spawn : {false, true})
                 shell::setHotkey(KEY_1 + index, {.shift = spawn, .super = true}, [this, index, spawn](bool down) {
@@ -215,14 +304,13 @@ public:
     void paint(Painter& p) override
     {
         for (int i = 0; i < int(tiles.size()); i++) {
-            const auto& t = tiles[i];
+            auto& t = tiles[i];
             if (separator(i)) p.vline(t.box.x - 7, glass.y + 13, glass.h - 26, 0x62ffffff);
             Rect r = t.box;
             if (pressed == i) r = r.inset(3);
-            p.image(t.image, r);
+            t.draw(p, r);
             if (auto* app = running(t.id)) {
-                auto group = appWindows(t.id);
-                int n = std::clamp(int(group.size()), 1, 4);
+                int n = std::clamp(t.windows, 1, 4);
                 for (int j = 0; j < n; j++)
                     p.circle({r.center().x + (j - (n - 1) * .5f) * 7, glass.bottom() - 6}, 2.3f,
                              theme().dark ? 0xfffcffff : 0xef0d2042);
@@ -251,14 +339,14 @@ public:
         fresh = e.mods.shift || e.button == 3;
         pressed = hit(e.pos);
         hover(pressed);
-        invalidate();
+        if (pressed >= 0) invalidate(tiles[pressed].box.inset(-4));
         return true;
     }
     void mouseUp(const MouseEvent& e) override
     {
         int i = pressed;
         pressed = -1;
-        invalidate();
+        if (i >= 0) invalidate(tiles[i].box.inset(-4));
         if (i >= 0 && i == hit(e.pos)) run(tiles[i].id, fresh);
     }
     bool contextMenuAt(Point point) override

@@ -184,42 +184,58 @@ bool Compositor::frame(Nanos t)
     if (full_) {
         records.push_back({scr, -1});
     } else {
-        std::unordered_map<uint64_t, int> before;
-        for (size_t i = 0; i < prev_.size(); i++) before[prev_[i].key] = (int)i;
-        int last = -1;
-        for (const Node& n : scene_) {
-            auto it = before.find(n.key);
-            if (it == before.end()) continue;
-            if (it->second < last) reordered = true;
-            last = std::max(last, it->second);
-        }
-        std::vector<bool> seen(prev_.size(), false);
-        for (size_t i = 0; i < scene_.size(); i++) {
-            const Node& n = scene_[i];
-            int level = reordered ? -1 : (int)i;
-            auto it = before.find(n.key);
-            if (it == before.end()) {
-                records.push_back({n.bounds, level});
-                continue;
-            }
-            seen[(size_t)it->second] = true;
-            const Node& p = prev_[(size_t)it->second];
-            if (!n.sameLook(p) || n.bounds != p.bounds) {
-                records.push_back({p.bounds, level});
-                records.push_back({n.bounds, level});
-            }
-        }
-        for (size_t i = 0; i < prev_.size(); i++)
-            if (!seen[i]) records.push_back({prev_[i].bounds, -1});
-        if (reordered) {
-            // Only where two nodes that swapped places overlap does the picture change.
-            for (size_t i = 0; i < scene_.size(); i++)
-                for (size_t j = i + 1; j < scene_.size(); j++) {
-                    auto a = before.find(scene_[i].key), b = before.find(scene_[j].key);
-                    if (a == before.end() || b == before.end() || a->second < b->second) continue;
-                    Rect both = scene_[i].bounds.intersect(scene_[j].bounds);
-                    if (!both.empty()) records.push_back({both, -1});
+        // During typing, scrolling and canvas animation the scene's order
+        // usually stays fixed. Compare the parallel arrays without a map.
+        bool stable = scene_.size() == prev_.size();
+        for (size_t i = 0; stable && i < scene_.size(); ++i)
+            stable = scene_[i].key == prev_[i].key;
+        if (stable) {
+            for (size_t i = 0; i < scene_.size(); ++i) {
+                const auto& n = scene_[i];
+                const auto& p = prev_[i];
+                if (!n.sameLook(p) || n.bounds != p.bounds) {
+                    records.push_back({p.bounds, (int)i});
+                    if (p.bounds != n.bounds) records.push_back({n.bounds, (int)i});
                 }
+            }
+        } else {
+            std::unordered_map<uint64_t, int> before;
+            for (size_t i = 0; i < prev_.size(); i++) before[prev_[i].key] = (int)i;
+            int last = -1;
+            for (const Node& n : scene_) {
+                auto it = before.find(n.key);
+                if (it == before.end()) continue;
+                if (it->second < last) reordered = true;
+                last = std::max(last, it->second);
+            }
+            std::vector<bool> seen(prev_.size(), false);
+            for (size_t i = 0; i < scene_.size(); i++) {
+                const Node& n = scene_[i];
+                int level = reordered ? -1 : (int)i;
+                auto it = before.find(n.key);
+                if (it == before.end()) {
+                    records.push_back({n.bounds, level});
+                    continue;
+                }
+                seen[(size_t)it->second] = true;
+                const Node& p = prev_[(size_t)it->second];
+                if (!n.sameLook(p) || n.bounds != p.bounds) {
+                    records.push_back({p.bounds, level});
+                    records.push_back({n.bounds, level});
+                }
+            }
+            for (size_t i = 0; i < prev_.size(); i++)
+                if (!seen[i]) records.push_back({prev_[i].bounds, -1});
+            if (reordered) {
+                // Only where two nodes that swapped places overlap does the picture change.
+                for (size_t i = 0; i < scene_.size(); i++)
+                    for (size_t j = i + 1; j < scene_.size(); j++) {
+                        auto a = before.find(scene_[i].key), b = before.find(scene_[j].key);
+                        if (a == before.end() || b == before.end() || a->second < b->second) continue;
+                        Rect both = scene_[i].bounds.intersect(scene_[j].bounds);
+                        if (!both.empty()) records.push_back({both, -1});
+                    }
+            }
         }
         for (const Content& c : content_) {
             // Usually one node shows a window; the overview adds small copies.
@@ -332,6 +348,69 @@ void Compositor::prepareCaches(std::vector<Record>& records)
     }
 }
 
+// Layers such as the Dock reserve extra transparent space for animation.
+// A document can extend into this space without touching any visible UI.
+static bool clearOverlay(const Node& n, Rect box)
+{
+    if (n.kind != Node::Content || n.img.opaque || !n.img.px || n.shadow || n.outline || n.flash ||
+        n.frame.w != n.natW || n.frame.h != n.natH || n.img.w < n.frame.w || n.img.h < n.frame.h)
+        return false;
+    auto r = box.intersect(n.frame);
+    if (!n.clip.empty()) r = r.intersect(n.clip);
+    if (r.empty()) return true;
+    if (r.h > 98304 / r.w) return false;
+    auto local = r.moved(-n.frame.x, -n.frame.y);
+    if (n.win)
+        for (const auto& m : n.win->materials)
+            if (m.rect.intersects(local)) return false;
+    for (int y = local.y; y < local.bottom(); ++y) {
+        const auto* src = n.img.px + size_t(y) * n.img.stride + local.x;
+        uint32_t bits = 0;
+        for (int x = 0; x < local.w; ++x) bits |= src[x];
+        if (bits) return false;
+    }
+    return true;
+}
+
+bool Compositor::directUpdate(const Region& damage)
+{
+    // Most applications have a glass toolbar but an opaque document.
+    // If the entire update is inside it, skip composition below that
+    // window. Never bypass a pending backdrop, even behind an opaque client.
+    if (damage.empty()) return false;
+    const Rect box = damage.bounds();
+    const Node* front = nullptr;
+    for (size_t i = scene_.size(); i > 0; --i) {
+        const Node& n = scene_[i - 1];
+        if (n.win && !n.flat)
+            for (const auto& c : n.win->caches)
+                if (!c.dirty.empty()) return false;
+        if (!front && n.bounds.intersects(box) && !clearOverlay(n, box)) front = &n;
+    }
+    if (!front) return false;
+    const Node& n = *front;
+    if (n.kind != Node::Content || !n.img.px || n.alpha != 255 || n.flash ||
+        n.frame.w != n.natW || n.frame.h != n.natH || !n.frame.contains(box) ||
+        (!n.clip.empty() && !n.clip.contains(box)) || box.right() - n.frame.x > n.img.w ||
+        box.bottom() - n.frame.y > n.img.h)
+        return false;
+    bool edgeX = box.x < n.frame.x + n.radius || box.right() > n.frame.right() - n.radius;
+    bool edgeY = box.y < n.frame.y + n.radius || box.bottom() > n.frame.bottom() - n.radius;
+    if (edgeX && edgeY) return false;
+
+    for (const Rect& r : damage.rects()) {
+        for (int y = r.y; y < r.bottom(); ++y) {
+            auto* dst = rowOf(back_, y) + r.x;
+            const auto* src = n.img.px + size_t(y - n.frame.y) * n.img.stride + (r.x - n.frame.x);
+            if (n.img.opaque)
+                blendRow(dst, src, r.w, nullptr, 255, true);
+            else if (!copyOpaqueRow(dst, src, r.w))
+                return false;
+        }
+    }
+    return true;
+}
+
 void Compositor::render(const std::vector<Record>& records, Region* damageOut)
 {
     Rect scr(0, 0, back_.width, back_.height);
@@ -339,6 +418,10 @@ void Compositor::render(const std::vector<Record>& records, Region* damageOut)
     for (const Record& r : records) damage.add(r.r.intersect(scr));
     damage.simplify(96);
     lastArea = damage.area();
+    if (directUpdate(damage)) {
+        if (damageOut) *damageOut = damage;
+        return;
+    }
 
     // Top down: what each node has to draw, and what it hides from those below.
     std::vector<Region> vis(scene_.size());

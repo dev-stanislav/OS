@@ -156,6 +156,20 @@ void gfx_gradient_shade(const void *gradient, int x, int y, int n, uint32_t *out
         return;
     }
     int32_t ti = (int32_t)t0, step = (int32_t)dt;
+    /* A vertical gradient has one colour table entry per scan line.
+     * Preserve the exact ordered dither, including the clip's x phase. */
+    if (!step && n > 16) {
+        int idx = GFX_MIN(GFX_MAX(ti >> 16, 0), GFX_GRADIENT_SIZE - 1);
+        const uint16_t *entry = g->table[idx];
+        for (int i = 0; i < 16; i++)
+            out[i] = resolve(entry, dither[(x + i) & 15]);
+        for (int used = 16; used < n;) {
+            int count = GFX_MIN(used, n - used);
+            memcpy(out + used, out, (size_t)count * sizeof(*out));
+            used += count;
+        }
+        return;
+    }
     for (int i = 0; i < n; i++, ti = (int32_t)((uint32_t)ti + (uint32_t)step)) {
         int idx = ti >> 16;
         idx = idx < 0 ? 0 : idx > GFX_GRADIENT_SIZE - 1 ? GFX_GRADIENT_SIZE - 1 : idx;
