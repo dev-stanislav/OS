@@ -24,6 +24,7 @@ class Overlay final : public View
     struct Result {
         string name, app, path;
         Icon icon;
+        bool snip = false;
     };
     vector<Result> matches, files;
     int hover = -1, selected = 0, first = 0;
@@ -98,6 +99,8 @@ class Overlay final : public View
                 matches.push_back({a.name, a.id, "", Icon(a.icon)});
         }
         if (!s.empty()) {
+            if (base::matches("Знімок екрана Ножиці snippingtool screenshot", s))
+                matches.push_back({"Знімок ділянки", "", "", Icon("symbols/screenshot"), true});
             for (auto& file : files)
                 if (base::matches(file.name, s)) matches.push_back(file);
             if (base::startsWith(s, "https://") || base::startsWith(s, "http://"))
@@ -111,7 +114,9 @@ class Overlay final : public View
     {
         if (i < 0 || i >= int(matches.size())) return;
         auto row = matches[i];
-        if (!row.app.empty())
+        if (row.snip)
+            takeScreenshot(Shot::Area);
+        else if (!row.app.empty())
             launch(row.app, row.path.empty() ? vector<string>{} : vector<string>{row.path});
         else {
             dismissOverlay();

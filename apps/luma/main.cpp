@@ -74,6 +74,7 @@ void open(const string& path)
 }
 void lock()
 {
+    cancelScreenshot();
     hidePreviews();
     dismissOverlay();
     if (write(ui.channel, "L", 1) != 1)
@@ -81,6 +82,7 @@ void lock()
 }
 void logout()
 {
+    cancelScreenshot();
     dismissOverlay();
     if (ending) return;
     ending = true;
@@ -206,6 +208,15 @@ static void start()
                     shell::windowAction(w.id, LUMA_ACT_RESTORE);
             batch.pop_back();
         }
+    });
+    shell::setHotkey(KEY_SYSRQ, {}, [](bool down) {
+        if (down) takeScreenshot(Shot::Screen);
+    });
+    shell::setHotkey(KEY_SYSRQ, {.alt = true}, [](bool down) {
+        if (down) takeScreenshot(Shot::Window);
+    });
+    shell::setHotkey(KEY_S, {.shift = true, .super = true}, [](bool down) {
+        if (down) takeScreenshot(Shot::Area);
     });
     shell::setHotkey("Super+R", [](bool down) {
         if (down) showRun();

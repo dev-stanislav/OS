@@ -1,6 +1,8 @@
 """Exercise the graphical login, Luma and native apps in an isolated RAM disk."""
+import base64
 import os
 import re
+import struct
 import time
 
 from tests.test_boot import power_off, shell
@@ -223,4 +225,36 @@ def test_desktop_files(context):
         vm.key("ctrl", "z")
         wait_file(vm, desktop)
         assert vm.run("cat " + desktop, check=True) == "desktop note"
+        power_off(vm)
+
+
+def image_size(vm, path):
+    encoded = vm.run("head -c 24 " + path + " | base64", check=True)
+    header = base64.b64decode(encoded.strip(), validate=True)
+    assert header[:8] == b"\x89PNG\r\n\x1a\n" and header[12:16] == b"IHDR", header
+    return struct.unpack(">II", header[16:24])
+
+
+def test_capture(context):
+    with context.vm("capture", initrd=context.initrd, memory=768,
+                    cmdline="console=ttyS0", pointer="usb-tablet", net=None) as vm:
+        login(vm)
+        vm.key("meta_l", "shift", "s")
+        wait_pixel(vm, 1015, 94, lambda r, g, b: max(r, g, b) < 150)
+        vm.key("esc")
+        wait_pixel(vm, 1015, 94, lambda r, g, b: b > 166)
+        vm.key("meta_l", "shift", "s")
+        wait_pixel(vm, 1015, 94, lambda r, g, b: max(r, g, b) < 150)
+        vm.drag(250, 150, 960, 580)
+        wait_pixel(vm, 1015, 94, lambda r, g, b: min(r, g, b) > 170)
+        pictures = "/Users/user/Pictures/"
+        shots = [f for f in vm.run("ls -1 " + pictures, check=True).splitlines() if f.startswith("Screenshot-")]
+        assert len(shots) == 1, shots
+        w, h = image_size(vm, pictures + shots[0])
+        assert abs(w - 710) <= 2 and abs(h - 430) <= 2, (w, h)
+        vm.click(200, 355)
+        vm.key("ctrl", "v")
+        pasted = "/Users/user/Desktop/" + shots[0]
+        wait_file(vm, pasted)
+        vm.run("cmp " + pictures + shots[0] + " " + pasted, check=True)
         power_off(vm)

@@ -18,6 +18,8 @@ Menu systemMenu()
                  MenuItem::line(),
                  {"Диспетчер завдань", [] { launch("activity"); }, "Ctrl+Shift+Esc"},
                  {"Виконати…", showRun, "Super+R"},
+                 {"Знімок ділянки…", [] { takeScreenshot(Shot::Area); }, "Super+Shift+S"},
+                 {"Знімок екрана", [] { takeScreenshot(Shot::Screen); }, "Print"},
                  {"Пуск", toggleStart, "Ctrl+Esc"}});
 }
 namespace

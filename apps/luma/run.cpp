@@ -59,6 +59,10 @@ void runInput(string input)
         showSettings();
         return;
     }
+    if (key == "snip" || key == "snippingtool") {
+        takeScreenshot(Shot::Area);
+        return;
+    }
     if (key == "trash") {
         base::makeDirs(base::trashDir(), 0700);
         open(base::trashDir());

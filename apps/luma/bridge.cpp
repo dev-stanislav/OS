@@ -44,6 +44,7 @@ class Card final : public View
 {
     int fd;
     unsigned sequence;
+    std::function<void(string)> localAction;
     string id, title, body, app, icon;
     vector<std::pair<string, string>> actions;
     Rect closeBox() const { return {bounds().w - 35, 6, 29, 29}; }
@@ -54,13 +55,15 @@ class Card final : public View
     }
 
 public:
-    Card(int f, const Json& msg) : fd(f), sequence(clients[f].sequence)
+    Card(int f, const Json& msg, std::function<void(string)> local)
+        : fd(f), sequence(f < 0 ? 0 : clients[f].sequence), localAction(std::move(local))
     {
         id = msg["id"].asString();
         title = msg["title"].asString();
         body = msg["body"].asString();
+        if (localAction) icon = "symbols/screenshot";
         for (auto& a : shell::apps())
-            if (a.pid == clients[f].pid) {
+            if (f >= 0 && a.pid == clients[f].pid) {
                 app = a.id;
                 if (auto* info = installedApp(app)) icon = info->icon;
                 break;
@@ -94,6 +97,12 @@ public:
         string key;
         for (int i = 0; i < int(actions.size()); i++)
             if (button(i).contains(e.pos)) key = actions[i].first;
+        if (localAction) {
+            auto action = localAction;
+            hideToast();
+            action(key);
+            return true;
+        }
         auto peer = clients.find(fd);
         if (peer != clients.end() && peer->second.sequence == sequence)
             sendPacket(fd, Json::object({{"type", "activated"}, {"id", id}, {"action", key}}));
@@ -103,13 +112,13 @@ public:
         return true;
     }
 };
-void notify(int fd, const Json& request)
+void notify(int fd, const Json& request, std::function<void(string)> action = {})
 {
     if (request["title"].asString().empty()) return;
     hideToast();
     Rect frame{ui.screen.w - 386, 44, 368, 118};
     toast = shell::createSurface(LUMA_KIND_NOTIFICATION, frame, "Сповіщення");
-    auto* view = toast->setContent<Card>(fd, request);
+    auto* view = toast->setContent<Card>(fd, request, std::move(action));
     frame.h = view->height();
     shell::moveSurface(toast, frame);
     shell::setMaterials(toast, {{{0, 0, frame.w, frame.h}, 22, LUMA_MATERIAL_HUD}});
@@ -187,6 +196,23 @@ void incoming()
     }
     clients.emplace(fd, Client{watchFd(fd, true, false, [fd] { receive(fd); }), who.pid, ++nextSequence});
 }
+}
+void dismissToast()
+{
+    hideToast();
+}
+void screenshotToast(const string& file)
+{
+    Json buttons = Json::array();
+    if (installedApp("paint")) buttons.push(Json::object({{"id", "edit"}, {"title", "Змінити"}}));
+    buttons.push(Json::object({{"id", "folder"}, {"title", "Відкрити папку"}}));
+    notify(-1, Json::object({{"title", "Знімок збережено й скопійовано"},
+                             {"body", base::pathName(file)}, {"actions", buttons}}),
+           [file](string action) {
+               if (action == "edit") launch("paint", {file});
+               else if (action == "folder") open(base::pathParent(file));
+               else open(file);
+           });
 }
 void startBridge()
 {
