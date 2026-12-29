@@ -320,6 +320,8 @@ static void validation()
     }
 }
 
+int graphics(const string& image);
+
 int main(int argc, char** argv)
 {
     if (argc < 2) return 2;
@@ -327,6 +329,8 @@ int main(int argc, char** argv)
     examples();
     validation();
     storage();
+    failed += graphics(example("Hello32.exe"));
+    failed += graphics(example("Echo64.exe"));
     for (int i = 2; i < argc; ++i) {
         if (string(argv[i]) == "--crt-examples" && i + 1 < argc) folder = argv[++i];
         else if (string(argv[i]) == "--mingw") folder = argv[1];

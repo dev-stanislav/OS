@@ -103,20 +103,6 @@ void Runtime::edit(unsigned i, const string& value)
     p->changed();
 }
 
-void Runtime::mouse(int x, int y, bool down)
-{
-    if (!p->window.visible) return;
-    Word position = uint16_t(x) | (Word(uint16_t(y)) << 16);
-    p->post({Process::Main, down ? 0x201u : 0x202u, unsigned(down), position});
-}
-
-void Runtime::key(unsigned code, bool down, unsigned character)
-{
-    if (!p->window.visible) return;
-    p->post({Process::Main, down ? 0x100u : 0x101u, code, down ? 1u : 0xc0000001u});
-    if (down && character) p->post({Process::Main, 0x102, character, 1});
-}
-
 void Runtime::requestClose()
 {
     if (p->window.exists) p->post({Process::Main, 0x10});
@@ -140,6 +126,10 @@ void Process::quit(uint32_t code)
 void Process::post(Message m)
 {
     if (state == State::Exited || state == State::Error || state == State::Empty) return;
+    if (m.id == 0x200 && !queue.empty() && queue.back().id == m.id) {
+        queue.back() = m;
+        return;
+    }
     if (m.id == 15 || m.id == 275) {
         for (const auto& item : queue)
             if (item.id == m.id && m.target == item.target && m.w == item.w) return;
@@ -242,7 +232,20 @@ bool Process::api()
         ok = systemCall(name, result, count);
     else if (lib == "user32.dll") ok = userCall(name, result, count);
     else if (lib == "shell32.dll" || lib == "shfolder.dll") ok = shellCall(name, result, count);
-    else if (lib == "gdi32.dll") ok = drawCall(name, result, count);
+    else if (lib == "gdi32.dll" || lib == "msimg32.dll") ok = drawCall(name, result, count);
+    else if (lib == "winmm.dll") {
+        if (name == "timeGetTime") { result = uint32_t(ticks); ok = true; }
+        else if (name == "timeBeginPeriod" || name == "timeEndPeriod") {
+            result = arg(0) >= 1 && arg(0) <= 1000 ? 0 : 97;
+            count = 1;
+            ok = true;
+        } else if (name == "waveOutGetNumDevs" || name == "midiOutGetNumDevs" || name == "joyGetNumDevs") {
+            ok = true;
+        } else if (name == "PlaySoundA" || name == "PlaySoundW" || name == "sndPlaySoundA" || name == "sndPlaySoundW") {
+            count = name[0] == 'P' ? 3 : 2;
+            ok = true; // No audio device. The caller gets FALSE.
+        }
+    }
     if (!ok) return fail("Unsupported Windows call: " + lib + "!" + name);
     if (state != State::Running && state != State::Sleeping) return state != State::Error;
     // A modal dialog keeps its caller suspended. Restore the same import
@@ -274,11 +277,12 @@ void Process::pump(uint64_t now, unsigned budget)
         ++cost;
         if (cpu.ip == returned) leaveCallback();
         else if (cpu.ip >= gate && cpu.ip < returned) {
+            apiCost = 64;
             api();
-            work += 64;
-            cost += 64;
+            work += apiCost;
+            cost += apiCost;
         } else instruction();
     }
-    if (state == State::Messages || state == State::Input || state == State::Dialog) work = 0;
+    if (state == State::Messages || state == State::Input || state == State::Dialog || state == State::Sleeping) work = 0;
 }
 }

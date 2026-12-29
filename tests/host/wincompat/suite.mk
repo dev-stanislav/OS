@@ -1,5 +1,6 @@
 HOST_SUITES += wincompat
-wincompat_SRC := tests/host/wincompat/main.cpp $(patsubst ../../%,%,$(wildcard ../../lib/wincompat/*.cpp))
+wincompat_SRC := tests/host/wincompat/main.cpp tests/host/wincompat/graphics.cpp
+wincompat_SRC += $(patsubst ../../%,%,$(wildcard ../../lib/wincompat/*.cpp))
 wincompat_CFLAGS := -I$(ROOT)/lib/wincompat/include -I$(ROOT)/lib/wincompat
 wincompat_ARGS := build/host/wincompat/examples
 wincompat_IMAGES := $(patsubst ../../examples/windows/%.c,$(OUT)/wincompat/examples/%.exe,$(wildcard ../../examples/windows/*.c))

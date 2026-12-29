@@ -17,6 +17,9 @@ unsigned virtualKey(const KeyEvent& e)
     case KEY_BACKSPACE: return 8;
     case KEY_TAB: return 9;
     case KEY_KPENTER: case KEY_ENTER: return 13;
+    case KEY_LEFTSHIFT: case KEY_RIGHTSHIFT: return 16;
+    case KEY_LEFTCTRL: case KEY_RIGHTCTRL: return 17;
+    case KEY_LEFTALT: case KEY_RIGHTALT: return 18;
     case KEY_ESC: return 27;
     case KEY_SPACE: return 32;
     case KEY_END: return 35;
@@ -105,6 +108,10 @@ void Surface::sync()
     }
     revision = w.revision;
     generation = w.generation;
+    if (w.controls.empty() && controls.empty()) {
+        invalidate();
+        return;
+    }
     Button *primary = nullptr, *cancel = nullptr;
     for (unsigned i = 0; i < w.controls.size(); ++i) {
         auto& c = w.controls[i];
@@ -233,6 +240,7 @@ void Surface::paint(Painter& p)
     p.save();
     p.translate(offset.x, offset.y);
     p.clip({0, 0, float(w.width), float(w.height)});
+    if (!w.pixels.empty()) p.bitmap(w.pixels.data(), w.width, w.height, {0, 0, float(w.width), float(w.height)});
     for (auto& d : w.drawing) {
         Rect r{float(d.x), float(d.y), float(d.x2 - d.x), float(d.y2 - d.y)};
         if (d.kind == Drawing::Text) {
@@ -266,9 +274,10 @@ void Surface::paint(Painter& p)
 
 bool Surface::mouseDown(const MouseEvent& e)
 {
-    if (e.button != 1) return false;
+    if (e.button < 1 || e.button > 3) return false;
+    focus();
     auto o = origin();
-    run.mouse(int(e.pos.x - o.x), int(e.pos.y - o.y), true);
+    run.mouse(int(e.pos.x - o.x), int(e.pos.y - o.y), true, e.button);
     resume();
     return true;
 }
@@ -276,15 +285,31 @@ bool Surface::mouseDown(const MouseEvent& e)
 void Surface::mouseUp(const MouseEvent& e)
 {
     auto o = origin();
-    run.mouse(int(e.pos.x - o.x), int(e.pos.y - o.y), false);
+    run.mouse(int(e.pos.x - o.x), int(e.pos.y - o.y), false, e.button);
     resume();
+}
+
+void Surface::mouseMove(const MouseEvent& e)
+{
+    auto o = origin();
+    run.move(int(e.pos.x - o.x), int(e.pos.y - o.y));
+    resume();
+}
+
+void Surface::focusChanged(bool focused)
+{
+    View::focusChanged(focused);
+    if (!focused) {
+        run.releaseKeys();
+        resume();
+    }
 }
 
 bool Surface::keyDown(const KeyEvent& e)
 {
     if (run.window().modal && (e.code == KEY_ENTER || e.code == KEY_KPENTER || e.code == KEY_ESC)) return false;
-    if (e.mods.super || e.mods.ctrl || e.mods.alt || e.code == KEY_TAB) return false;
     unsigned vk = virtualKey(e);
+    if (e.mods.super || ((e.mods.ctrl || e.mods.alt) && vk != 17 && vk != 18) || e.code == KEY_TAB) return false;
     if (!vk && e.text.empty()) return false;
     run.key(vk, true, e.text.size() == 1 ? static_cast<unsigned char>(e.text[0]) : 0);
     resume();

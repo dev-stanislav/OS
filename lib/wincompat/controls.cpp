@@ -50,8 +50,8 @@ bool Process::windowCall(const string& name, Word& result, unsigned& count)
         if (main || item) focus = a;
         return call(1, was);
     }
-    if (fn == "GetFocus") return call(0, focus);
-    if (fn == "GetActiveWindow" || fn == "GetForegroundWindow") return call(0, window.visible ? Main : 0);
+    if (fn == "GetFocus") return call(0, active ? focus : 0);
+    if (fn == "GetActiveWindow" || fn == "GetForegroundWindow") return call(0, active && window.visible ? Main : 0);
     if (fn == "GetWindowLong" || fn == "SetWindowLong" || fn == "GetWindowLongPtr" || fn == "SetWindowLongPtr") {
         bool set = fn[0] == 'S';
         int index = signed32(arg(1));
@@ -119,6 +119,7 @@ bool Process::windowCall(const string& name, Word& result, unsigned& count)
             int height = std::clamp(int(signed32(arg(i + 3))), 1, 1536);
             if (item) { item->w = width; item->h = height; }
             else {
+                if (window.width != width || window.height != height) window.pixels.clear();
                 window.width = width;
                 window.height = height;
                 post({Main, 5, 0, Word(width) | (Word(height) << 16)});

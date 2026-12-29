@@ -219,6 +219,14 @@ void Painter::icon(const Icon& icon, Rect r, Color tint)
     if (icon.symbol()) gfx_draw_mask(c_, image.surface(), to, tint);
     else gfx_draw_image(c_, image.surface(), nullptr, to, GFX_NEAREST);
 }
+void Painter::bitmap(const uint32_t* pixels, int width, int height, Rect r)
+{
+    if (!pixels || width < 1 || height < 1 || r.empty()) return;
+    auto to = snapped(c_, r);
+    if (!visible({to.x, to.y, to.w, to.h})) return;
+    auto src = gfx_surface_wrap(const_cast<uint32_t*>(pixels), width, height, width, true);
+    gfx_draw_image(c_, &src, nullptr, to, GFX_NEAREST);
+}
 void Painter::image(const Image& image, Rect r)
 {
     if (!image || r.empty()) return;

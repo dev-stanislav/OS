@@ -67,6 +67,8 @@ struct Window {
     int initialFocus = -1;
     uint32_t background = 0xfff4f5f7;
     vector<Control> controls;
+    // Top-down opaque ARGB. Allocated on the first bitmap operation.
+    vector<uint32_t> pixels;
     vector<Drawing> drawing;
     uint32_t revision = 0;
 };
@@ -109,7 +111,10 @@ public:
     void click(unsigned index);
     void choose(unsigned index, int option);
     void edit(unsigned index, const string& text);
-    void mouse(int x, int y, bool down);
+    void mouse(int x, int y, bool down, unsigned button = 1);
+    void move(int x, int y);
+    void activate(bool active);
+    void releaseKeys();
     void key(unsigned code, bool down, unsigned character = 0);
     void requestClose();
     void stop();

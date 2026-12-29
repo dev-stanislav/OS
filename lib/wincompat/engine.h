@@ -109,6 +109,31 @@ struct FontObject {
     int width = 1;
 };
 
+struct DrawingContext {
+    bool used = false;
+    int x = 0, y = 0;
+    Word pen = 0x507, brush = 0x500, bitmap = 0;
+    uint32_t textColor = 0xff101010, bgColor = 0xffffffff;
+    unsigned align = 0, backgroundMode = 2, stretchMode = 1;
+};
+
+struct BitmapFormat {
+    int width = 0, height = 0, stride = 0, depth = 0;
+    bool topDown = true, rgb565 = false;
+    unsigned colors = 0;
+    uint32_t palette[256] = {};
+    bool layout(int w, int h, int bits, int alignment = 4);
+    bool parse(const Byte* header, size_t length, unsigned& infoBytes);
+    unsigned bytes() const { return stride * height; }
+};
+
+struct Bitmap {
+    BitmapFormat format;
+    Word address = 0;
+    bool section = false;
+    vector<Drawing> labels;
+};
+
 struct Resource {
     Word handle = 0, address = 0;
     unsigned bytes = 0;
@@ -186,16 +211,21 @@ struct Process {
     Word createStruct = 0;
     Word userData = 0;
     int messageX = 0, messageY = 0;
+    Byte keys[256] = {};
+    bool active = true;
+    Word capture = 0;
+    void pointerEvent(int x, int y, unsigned message);
+    bool inputCall(string_view fn, Word& result, unsigned& count);
     vector<Message> queue;
     vector<Timer> timers;
     Message invoke;
     bool callbackPending = false, useResult = false;
     Word callbackAddress = 0;
-    int pointerX = 0, pointerY = 0;
     vector<FontObject> objects;
-    Word pen = 0x507, brush = 0x500;
-    uint32_t textColor = 0xff101010, bgColor = 0xffffffff;
-    unsigned align = 0, backgroundMode = 2;
+    static constexpr Word MemoryDC = 0x1000, FirstBitmap = 0x2000, DefaultBitmap = 0x1fff;
+    DrawingContext screen, contexts[32];
+    vector<Bitmap> bitmaps;
+    unsigned apiCost = 0;
 
     bool load(string_view file, const vector<string>& args);
     bool setup(const vector<string>& args);
@@ -249,6 +279,12 @@ struct Process {
     bool userCall(const string& name, Word& value, unsigned& count);
     bool windowCall(const string& name, Word& value, unsigned& count);
     bool drawCall(const string& name, Word& value, unsigned& count);
+    DrawingContext* context(Word id);
+    Bitmap* bitmap(Word handle);
+    Word newBitmap(const BitmapFormat& format, const Byte* bits = nullptr, bool section = false);
+    bool rasterCall(const string& name, Word& value, unsigned& count);
+    bool render(DrawingContext& dc, Drawing d);
+    uint32_t objectColor(Word handle) const;
     bool scan(const string& name, Word& value);
     string format(Word fmt, bool wide, unsigned from, Word list = 0);
     void callback(Word address, Message message, bool useResult = true);

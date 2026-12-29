@@ -92,7 +92,9 @@ bool Process::userCall(const string& name, Word& result, unsigned& count)
         window.initialFocus = -1;
         window.title = std::move(title);
         window.controls.clear();
+        window.pixels.clear();
         window.drawing.clear();
+        screen = {};
         window.visible = style & 0x10000000;
         window.width = width > 0 ? std::clamp(width - ((style & 0xc00000) ? 16 : 0), 80, 2048) : 480;
         window.height = height > 0 ? std::clamp(height - ((style & 0xc00000) ? 39 : 0), 60, 1536) : 320;
@@ -186,6 +188,7 @@ bool Process::userCall(const string& name, Word& result, unsigned& count)
         string s = format(arg(1), wide, 2, fn == "wvsprintf" ? arg(2) : 0);
         return call(fn == "wvsprintf" ? 3 : 0, putText(a, s, wide, 1024));
     }
+    if (inputCall(fn, result, count)) return true;
     return windowCall(name, result, count);
 }
 }

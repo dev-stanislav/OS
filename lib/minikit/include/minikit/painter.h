@@ -66,6 +66,7 @@ public:
 
     void icon(const Icon& icon, Rect r, Color tint = 0);            // 0: theme().text
     void image(const Image& image, Rect r);                         // stretched
+    void bitmap(const uint32_t* pixels, int width, int height, Rect r); // opaque ARGB, nearest neighbour
     void imageFit(const Image& image, Rect r, float radius = 0);    // keeps the ratio
     void imageFill(const Image& image, Rect r, float radius = 0);
 

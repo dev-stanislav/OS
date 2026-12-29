@@ -15,6 +15,9 @@ public:
     void paint(Painter& p) override;
     bool mouseDown(const MouseEvent& e) override;
     void mouseUp(const MouseEvent& e) override;
+    void mouseMove(const MouseEvent& e) override;
+    void mouseDrag(const MouseEvent& e) override { mouseMove(e); }
+    void focusChanged(bool focused) override;
     bool keyDown(const KeyEvent& e) override;
     void keyUp(const KeyEvent& e) override;
 private:

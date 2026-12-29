@@ -15,6 +15,8 @@ public:
         scroll = add<ScrollView>();
         scroll->horizontal = true;
         surface = scroll->setContent<Surface>(run, [this] { schedule(1); });
+        host->onActivate = [this] { run.activate(true); schedule(1); };
+        host->onDeactivate = [this] { run.activate(false); schedule(1); };
         console = add<TextView>();
         console->readOnly = true;
         console->font = {14, Weight::Regular, true};
