@@ -7,7 +7,7 @@ vector<string> pinnedApps()
 {
     base::Prefs pref("desktop");
     auto ids = pref.has("dock_items") ? pref.getList("dock_items")
-                                     : vector<string>{"files", "browser", "editor", "terminal", "calculator"};
+                                     : vector<string>{"files", "browser", "editor", "terminal", "calculator", "settings"};
     vector<string> out;
     for (auto& id : ids)
         if (installedApp(id) && std::find(out.begin(), out.end(), id) == out.end()) out.push_back(id);
@@ -22,8 +22,8 @@ void pinApp(const string& id, bool pin)
     if (pin && installedApp(id)) pins.push_back(id);
     if (!base::Prefs("desktop").setList("dock_items", pins))
         message("Dock", "Не вдалося зберегти список програм.");
-    else if (ui.reloadDock)
-        ui.reloadDock();
+    else if (ui.loadPins)
+        ui.loadPins();
 }
 
 void showSettings()

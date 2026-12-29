@@ -76,6 +76,10 @@ class Shelf final : public View
     {
         if (index == hot) return;
         hot = index;
+        if (hot < 0)
+            leavePreviews();
+        else
+            previewApp(tiles[hot].id, tiles[hot].box.center().x);
         for (int i = 0; i < int(tiles.size()); i++) {
             int d = std::abs(i - hot);
             tiles[i].goal = (ui.magnify && index >= 0) ? (d == 0   ? 1.f
@@ -94,47 +98,109 @@ class Shelf final : public View
         shell::setInputRegion(window(), {hot < 0 ? Rect{glass.x, glass.y, glass.w, glass.h + 12}
                                                  : Rect{glass.x - 34, 40, glass.w + 68, height - 40}});
     }
-    void run(int i)
+    void run(const string& id, bool fresh = false)
     {
-        if (i < 0) return;
-        const string& id = tiles[i].id;
-        if (id == "launcher")
+        hidePreviews();
+        if (id == "launcher") {
             toggleStart();
-        else if (id == "controls")
+            return;
+        }
+        if (id == "controls") {
             showControls();
-        else if (id == "trash") {
+            return;
+        }
+        if (id == "trash") {
             base::makeDirs(base::trashDir(), 0700);
             open(base::trashDir());
-        } else
+            return;
+        }
+        auto group = appWindows(id);
+        if (fresh || group.empty()) {
             launch(id);
+            return;
+        }
+        if (group.size() > 1) {
+            for (auto& item : tiles)
+                if (item.id == id) previewApp(id, item.box.center().x, true);
+            return;
+        }
+        auto& w = group.front();
+        shell::windowAction(w.id, w.focused() && !w.minimized() ? LUMA_ACT_MINIMIZE : LUMA_ACT_RESTORE);
     }
+    void refresh()
+    {
+        vector<string> ids = pins;
+        ids.insert(ids.begin() + (ids.empty() ? 0 : 1), "launcher");
+        for (auto& a : shell::apps())
+            if (installedApp(a.id) && std::find(ids.begin(), ids.end(), a.id) == ids.end())
+                ids.push_back(a.id);
+        if (!installedApp("settings")) ids.push_back("controls");
+        if (installedApp("files")) ids.push_back("trash");
+        if (tiles.size() == ids.size()) {
+            bool same = true;
+            for (size_t i = 0; i < ids.size(); i++)
+                if (ids[i] != tiles[i].id) same = false;
+            if (same) return;
+        }
+        hidePreviews();
+        hot = pressed = -1;
+        vector<Tile> next;
+        for (auto& id : ids) {
+            auto found = std::find_if(tiles.begin(), tiles.end(), [&](auto& t) { return t.id == id; });
+            if (found != tiles.end()) {
+                next.push_back({id, found->title, found->image});
+            } else if (id == "launcher")
+                next.push_back({id, "Пуск", raster("apps/launcher")});
+            else if (id == "controls")
+                next.push_back({id, "Параметри", raster("apps/settings")});
+            else if (id == "trash")
+                next.push_back({id, "Кошик", raster("apps/trash")});
+            else if (auto* app = installedApp(id))
+                next.push_back({id, app->name, raster(app->icon)});
+        }
+        tiles = std::move(next);
+        float n = float(tiles.size());
+        scale = std::clamp((ui.screen.w - 114) / (n * 64 + 28), .35f, 1.f);
+        step = 64 * scale;
+        float w = n * step + 26 + (installedApp("files") ? 15 : 0);
+        glass = {(ui.screen.w - w) / 2, height - 12 - (step + 16), w, step + 16};
+        position();
+        if (window()) {
+            install();
+            ui.updateIcons();
+            invalidate();
+        }
+    }
+    vector<string> pins;
+    bool fresh = false;
 
 public:
     Shelf()
     {
         cursor = Cursor::Hand;
-        auto add = [this](string id, string name, string icon) { tiles.push_back({id, name, raster(icon)}); };
-        auto pin = [&](const string& id) {
-            if (auto* app = installedApp(id)) add(id, app->name, app->icon);
+        pins = pinnedApps();
+        refresh();
+        ui.reloadDock = [this] { refresh(); };
+        ui.loadPins = [this] {
+            pins = pinnedApps();
+            refresh();
         };
-        pin("files");
-        add("launcher", "Пуск", "apps/launcher");
-        for (auto id : {"browser", "editor", "terminal", "calculator", "gallery", "hello"})
-            pin(id);
-        add("controls", "Параметри", "apps/settings");
-        if (installedApp("files")) add("trash", "Кошик", "apps/trash");
-        float n = float(tiles.size());
-        scale = std::clamp((ui.screen.w - 114) / (n * 64 + 28), .5f, 1.f);
-        step = 64 * scale;
-        float w = n * step + 26 + (installedApp("files") ? 15 : 0);
-        glass = {(ui.screen.w - w) / 2, height - 12 - (step + 16), w, step + 16};
-        position();
         ui.updateIcons = [this] {
-            for (auto& w : shell::windows())
-                for (auto& tile : tiles)
-                    if (auto* a = running(tile.id); a && a->client == w.client)
-                        shell::setIconRect(w.id, tile.box.offset(0, ui.screen.h - height));
+            for (auto& tile : tiles)
+                for (auto& w : appWindows(tile.id))
+                    shell::setIconRect(w.id, tile.box.offset(0, ui.screen.h - height));
         };
+        for (int index = 0; index < 9; index++)
+            for (bool spawn : {false, true})
+                shell::setHotkey(KEY_1 + index, {.shift = spawn, .super = true}, [this, index, spawn](bool down) {
+                    if (!down) return;
+                    int number = 0;
+                    for (auto& t : tiles)
+                        if (installedApp(t.id) && number++ == index) {
+                            run(t.id, spawn);
+                            return;
+                        }
+                });
     }
     ~Shelf() override
     {
@@ -155,7 +221,11 @@ public:
             if (pressed == i) r = r.inset(3);
             p.image(t.image, r);
             if (auto* app = running(t.id)) {
-                p.circle({r.center().x, glass.bottom() - 6}, 2.5f, theme().dark ? 0xfffcffff : 0xef0d2042);
+                auto group = appWindows(t.id);
+                int n = std::clamp(int(group.size()), 1, 4);
+                for (int j = 0; j < n; j++)
+                    p.circle({r.center().x + (j - (n - 1) * .5f) * 7, glass.bottom() - 6}, 2.3f,
+                             theme().dark ? 0xfffcffff : 0xef0d2042);
                 if (!app->badge.empty()) {
                     Rect badge{r.right() - 23, r.y + 2, 22, 22};
                     p.fill(badge, 11, 0xfffa414c);
@@ -163,7 +233,7 @@ public:
                 }
             }
         }
-        if (hot >= 0) {
+        if (hot >= 0 && !showingPreviews()) {
             const auto& t = tiles[hot];
             Font f{13, Weight::Medium};
             float w = std::min(f.width(t.title) + 26, 206.f);
@@ -177,7 +247,8 @@ public:
     void mouseMove(const MouseEvent& e) override { hover(hit(e.pos)); }
     bool mouseDown(const MouseEvent& e) override
     {
-        if (e.button != 1) return false;
+        if (e.button != 1 && e.button != 3) return false;
+        fresh = e.mods.shift || e.button == 3;
         pressed = hit(e.pos);
         hover(pressed);
         invalidate();
@@ -188,21 +259,45 @@ public:
         int i = pressed;
         pressed = -1;
         invalidate();
-        if (i >= 0 && i == hit(e.pos)) run(i);
+        if (i >= 0 && i == hit(e.pos)) run(tiles[i].id, fresh);
     }
     bool contextMenuAt(Point point) override
     {
         int i = hit(point);
         if (i < 0) return false;
-        Menu menu({{"Відкрити", [this, i] { run(i); }}});
-        if (auto* a = running(tiles[i].id)) {
-            for (auto& w : shell::windows())
-                if (w.client == a->client)
-                    menu.items.emplace_back(w.title, [id = w.id] { shell::windowAction(id, LUMA_ACT_FOCUS); });
-            menu.items.push_back(MenuItem::line());
-            menu.items.emplace_back("Завершити",
-                                    [client = a->client] { shell::appAction(client, LUMA_APP_QUIT); });
-        }
+        hidePreviews();
+        string id = tiles[i].id;
+        Menu menu;
+        auto* app = installedApp(id);
+        if (app) {
+            auto group = appWindows(id);
+            if (group.empty() || !app->singleInstance) {
+                menu.items.emplace_back(group.empty() ? "Відкрити" : "Нове вікно", [id] { launch(id); });
+                menu.items.push_back(MenuItem::line());
+            }
+            for (auto& w : group) {
+                MenuItem item(w.title.empty() ? app->name : w.title,
+                              [wid = w.id] { shell::windowAction(wid, LUMA_ACT_RESTORE); });
+                item.checked = w.focused();
+                menu.items.push_back(item);
+            }
+            if (!group.empty()) {
+                menu.items.emplace_back("Згорнути всі вікна", [group] {
+                    for (auto& w : group)
+                        if (!w.minimized()) shell::windowAction(w.id, LUMA_ACT_MINIMIZE);
+                });
+                menu.items.emplace_back("Закрити всі вікна", [group] {
+                    for (auto& w : group) shell::windowAction(w.id, LUMA_ACT_CLOSE);
+                });
+                menu.items.push_back(MenuItem::line());
+            }
+            bool pinned = std::find(pins.begin(), pins.end(), id) != pins.end();
+            menu.items.emplace_back(pinned ? "Відкріпити від Dock" : "Закріпити в Dock",
+                                    [id, pinned] { pinApp(id, !pinned); });
+        } else
+            menu.items.emplace_back("Відкрити", [this, id] { run(id); });
+        menu.items.push_back(MenuItem::line());
+        menu.items.emplace_back("Диспетчер завдань", [] { launch("activity"); }, "Ctrl+Shift+Esc");
         menu.popup(this, point);
         return true;
     }

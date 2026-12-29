@@ -55,11 +55,10 @@ class Overlay final : public View
     int at(Point pt) const
     {
         if (mode == Apps) {
+            if (first > 0 && pageButton(0).contains(pt)) return Before;
+            if (first + page < int(matches.size()) && pageButton(1).contains(pt)) return After;
             for (int i = 0; i < page && first + i < int(matches.size()); i++)
                 if (slot(i).contains(pt)) return first + i;
-            if (int(matches.size()) > page)
-                for (int i = 0; i < 2; i++)
-                    if (pageButton(i).contains(pt)) return i ? After : Before;
         } else if (mode == Run) {
             if (runButton(0).contains(pt)) return Cancel;
             if (runButton(1).contains(pt)) return Accept;
@@ -425,6 +424,22 @@ public:
         if (mode == Calendar) calendar(p);
     }
     Cursor cursorAt(Point pt) override { return at(pt) != -1 ? Cursor::Hand : Cursor::Arrow; }
+    bool contextMenuAt(Point point) override
+    {
+        if (mode != Start && mode != Apps) return false;
+        int i = at(point);
+        if (i < 0 || i >= int(matches.size())) return false;
+        auto entry = matches[i];
+        if (entry.app.empty() || !entry.path.empty()) return false;
+        bool pinned = std::find(pins.begin(), pins.end(), entry.app) != pins.end();
+        Menu m({{"Відкрити", [entry] { launch(entry.app); }},
+                {pinned ? "Відкріпити від Dock" : "Закріпити в Dock", [pinned, entry] {
+                     pinApp(entry.app, !pinned);
+                     dismissOverlay();
+                 }}});
+        m.popup(this, point);
+        return true;
+    }
     bool scroll(const ScrollEvent& e) override
     {
         if ((mode != Apps && mode != Start) || !e.dy) return false;
@@ -479,6 +494,7 @@ public:
 };
 void show(Panel mode)
 {
+    hidePreviews();
     if (ui.overlay) {
         dismissOverlay();
         if (current == mode) return;

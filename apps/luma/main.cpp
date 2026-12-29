@@ -58,6 +58,7 @@ base::LaunchResult dispatch(const string& id, const vector<string>& files)
 }
 void launch(const string& id, const vector<string>& files)
 {
+    hidePreviews();
     dismissOverlay();
     auto result = dispatch(id, files);
     if (!result.ok) message(id, result.error);
@@ -73,6 +74,7 @@ void open(const string& path)
 }
 void lock()
 {
+    hidePreviews();
     dismissOverlay();
     if (write(ui.channel, "L", 1) != 1)
         message("Не вдалося заблокувати екран", "Завершіть сеанс і увійдіть знову.");
@@ -149,6 +151,7 @@ static void start()
     shell::onSwitcher = switchWindows;
     shell::onWindowsChanged = [] { ui.updateIcons(); };
     shell::onAppsChanged = [] {
+        ui.reloadDock();
         ui.shelf->invalidate();
         ui.bar->invalidate();
         ui.updateIcons();
@@ -160,6 +163,28 @@ static void start()
     };
     shell::setHotkey(KEY_LEFTMETA, {}, startMenu);
     shell::setHotkey(KEY_ESC, {.ctrl = true}, startMenu);
+    // Restore exactly the windows minimized by Win+M, back to front.
+    static vector<uint32_t> batch;
+    shell::setHotkey(KEY_M, {.super = true}, [](bool down) {
+        if (!down) return;
+        vector<uint32_t> visible;
+        for (auto& w : shell::windows())
+            if (w.kind == LUMA_KIND_NORMAL && !w.minimized() && int(w.workspace) == shell::workspace())
+                visible.push_back(w.id);
+        if (visible.empty()) return;
+        batch = visible;
+        for (auto id : batch)
+            shell::windowAction(id, LUMA_ACT_MINIMIZE);
+    });
+    shell::setHotkey(KEY_M, {.shift = true, .super = true}, [](bool down) {
+        if (!down) return;
+        while (!batch.empty()) {
+            for (auto& w : shell::windows())
+                if (w.id == batch.back() && w.minimized() && int(w.workspace) == shell::workspace())
+                    shell::windowAction(w.id, LUMA_ACT_RESTORE);
+            batch.pop_back();
+        }
+    });
     shell::setHotkey("Super+R", [](bool down) {
         if (down) showRun();
     });

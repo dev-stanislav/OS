@@ -16,11 +16,16 @@ struct Session {
     vector<base::AppInfo> installed;
     bool magnify = true;
     string wallpaper;
-    std::function<void()> reloadWallpaper, reloadFiles, updateIcons, reloadDock;
+    std::function<void()> reloadWallpaper, reloadFiles, updateIcons, reloadDock, loadPins;
 };
 extern Session ui;
 void makeDesktop();
 void makeDock();
+vector<shell::WindowInfo> appWindows(const string& id);
+void previewApp(const string& id, float center, bool immediate = false);
+void leavePreviews();
+void hidePreviews();
+bool showingPreviews();
 void switchWindows(int action);
 void makePanel();
 void toggleLauncher();
