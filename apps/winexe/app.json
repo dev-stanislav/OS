@@ -1,0 +1,15 @@
+{
+  "id": "winexe",
+  "name": "Windows Programs",
+  "names": {"uk": "Програми Windows"},
+  "version": "1.0.0",
+  "developer": "MiniOS",
+  "category": "utilities",
+  "description": "Run small Windows x86 and x64 applications",
+  "descriptions": {"uk": "Запуск простих програм Windows для x86 і x64"},
+  "icon": "apps/winexe",
+  "executable": "winexe",
+  "keywords": ["windows", "exe", "win32", "win64", "winrun", "запуск", "віндовс"],
+  "documents": ["ext:exe", "application/vnd.microsoft.portable-executable"],
+  "singleInstance": false
+}

@@ -71,6 +71,8 @@ public:
     bool load(std::string_view file, const vector<string>& args);
     State step(uint64_t monotonicMs, unsigned budget = 20000);
     State state() const;
+    // Milliseconds until another step is useful, -1 if waiting for external input.
+    int nextDelay() const;
     const Program& program() const;
     const string& error() const;
     const string& output() const;

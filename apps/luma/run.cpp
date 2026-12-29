@@ -1,4 +1,5 @@
 #include "desktop.h"
+#include <wincompat/programs.h>
 #include <unistd.h>
 
 namespace luma
@@ -56,6 +57,13 @@ void runInput(string input)
         return;
     }
     string key = base::lower(input);
+    if (base::endsWith(key, ".exe")) {
+        string exe = wincompat::resolve(input);
+        if (base::exists(exe)) {
+            open(exe);
+            return;
+        }
+    }
     for (const char* folder : {"Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos"})
         if (key == base::lower(folder)) {
             auto dir = base::userDir(folder);
@@ -78,7 +86,7 @@ void runInput(string input)
     }
     static const std::map<string, string> aliases = {
         {"taskmgr", "activity"}, {"cmd", "terminal"}, {"explorer", "files"}, {"notepad", "editor"},
-        {"calc", "calculator"}, {"mspaint", "paint"}, {"ripple", "browser"}};
+        {"calc", "calculator"}, {"mspaint", "paint"}, {"ripple", "browser"}, {"exe", "winexe"}};
     auto match = aliases.find(key);
     if (match != aliases.end()) key = match->second;
     for (auto& a : ui.installed)

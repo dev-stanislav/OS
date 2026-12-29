@@ -19,6 +19,18 @@ State Runtime::step(uint64_t now, unsigned budget)
 }
 
 State Runtime::state() const { return p->state; }
+int Runtime::nextDelay() const
+{
+    if (p->state == State::Running) return 1;
+    uint64_t next = 0;
+    if (p->state == State::Sleeping) next = p->wake;
+    else if (p->state == State::Messages && !p->timers.empty()) {
+        next = p->timers.front().next;
+        for (auto& t : p->timers) next = std::min(next, t.next);
+    } else return -1;
+    return next <= p->ticks ? 1 : int(std::min(uint64_t(60000), next - p->ticks));
+}
+
 const Program& Runtime::program() const { return p->info; }
 const string& Runtime::output() const { return p->output; }
 const string& Runtime::error() const { return p->error; }

@@ -106,7 +106,7 @@ static void examples()
         }
     }
     if (start(r, "Stopwatch32.exe", State::Messages)) {
-        check(r.window().drawing.size() == 4, "GDI paint");
+        check(r.window().drawing.size() == 7, "GDI paint");
         r.click(0);
         advance(r, State::Messages, 1200);
         advance(r, State::Messages, 3570);

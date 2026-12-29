@@ -1,0 +1,216 @@
+#include "surface.h"
+#include <cmath>
+
+namespace winexe
+{
+using wincompat::ControlKind;
+using wincompat::Drawing;
+
+namespace
+{
+unsigned virtualKey(const KeyEvent& e)
+{
+    if (e.base >= 'a' && e.base <= 'z') return e.base - 32;
+    if (e.base >= '0' && e.base <= '9') return e.base;
+    if (e.code >= KEY_F1 && e.code <= KEY_F10) return 112 + e.code - KEY_F1;
+    switch (e.code) {
+    case KEY_BACKSPACE: return 8;
+    case KEY_TAB: return 9;
+    case KEY_KPENTER: case KEY_ENTER: return 13;
+    case KEY_ESC: return 27;
+    case KEY_SPACE: return 32;
+    case KEY_END: return 35;
+    case KEY_HOME: return 36;
+    case KEY_LEFT: return 37;
+    case KEY_UP: return 38;
+    case KEY_RIGHT: return 39;
+    case KEY_DOWN: return 40;
+    case KEY_INSERT: return 45;
+    case KEY_DELETE: return 46;
+    default: return e.base;
+    }
+}
+
+void ellipse(Painter& p, Rect r, const Drawing& d)
+{
+    auto center = r.center();
+    float rx = r.w / 2, ry = r.h / 2;
+    if (rx == ry) {
+        if (d.color) p.circle(center, rx, d.color);
+        if (d.fill) p.circle(center, std::max(0.f, rx - (d.color ? d.thickness : 0)), d.fill);
+        return;
+    }
+    auto half = [](float x, float y, float dy) {
+        if (x <= 0 || y <= 0 || std::fabs(dy) >= y) return 0.f;
+        return x * std::sqrt(1 - dy * dy / (y * y));
+    };
+    for (int y = 0; y < r.h; ++y) {
+        float dy = y + .5f - ry;
+        float side = half(rx, ry, dy);
+        float inside = d.color ? half(rx - d.thickness, ry - d.thickness, dy) : side;
+        if (d.color) {
+            p.hline(center.x - side, r.y + y, side - inside, d.color);
+            p.hline(center.x + inside, r.y + y, side - inside, d.color);
+        }
+        if (inside && d.fill) p.hline(center.x - inside, r.y + y, 2 * inside, d.fill);
+    }
+}
+}
+
+Surface::Surface(wincompat::Runtime& runtime, std::function<void()> action)
+    : run(runtime), resume(std::move(action))
+{
+    focusable = true;
+    clips = true;
+}
+
+Point Surface::origin() const
+{
+    auto& w = run.window();
+    return {std::max(0.f, (bounds().w - w.width) * .5f), std::max(0.f, (bounds().h - w.height) * .5f)};
+}
+
+Size Surface::measure(Size)
+{
+    return {float(run.window().width), float(run.window().height)};
+}
+
+void Surface::reset()
+{
+    removeAll();
+    controls.clear();
+    revision = 0;
+}
+
+void Surface::sync()
+{
+    auto& w = run.window();
+    if (revision == w.revision) return;
+    if (controls.size() > w.controls.size()) reset();
+    revision = w.revision;
+    for (unsigned i = 0; i < w.controls.size(); ++i) {
+        auto& c = w.controls[i];
+        if (i == controls.size()) {
+            View* view = nullptr;
+            switch (c.kind) {
+            case ControlKind::Button: {
+                auto style = (c.style & 15) == 1 ? ButtonStyle::Primary : ButtonStyle::Normal;
+                view = add<Button>(c.text, [this, i] { run.click(i); resume(); }, style);
+                break;
+            }
+            case ControlKind::Check:
+                view = add<Checkbox>(c.text, c.checked, [this, i](bool) { run.click(i); resume(); });
+                break;
+            case ControlKind::Edit: {
+                auto* input = add<TextField>(c.text);
+                input->maxLength = 4096;
+                input->secure = c.style & 32;
+                input->onChange = [this, i](const string& s) { run.edit(i, s); resume(); };
+                view = input;
+                break;
+            }
+            case ControlKind::Progress: view = add<ProgressBar>(); break;
+            case ControlKind::Group: case ControlKind::Label: {
+                auto* label = add<Label>(c.text, c.h >= 34 ? Font{21, Weight::SemiBold} : Font{14}, 0xff20304c);
+                label->align = (c.style & 15) == 1 ? TextAlign::Center :
+                               (c.style & 15) == 2 ? TextAlign::Right : TextAlign::Left;
+                label->wrap = c.h > 42 && c.kind == ControlKind::Label;
+                view = label;
+                break;
+            }
+            }
+            controls.push_back(view);
+        }
+        auto* v = controls[i];
+        v->setVisible(c.visible);
+        v->setEnabled(c.enabled && !(c.kind == ControlKind::Edit && (c.style & 0x800)));
+        switch (c.kind) {
+        case ControlKind::Button: static_cast<Button*>(v)->setTitle(c.text); break;
+        case ControlKind::Check: static_cast<Checkbox*>(v)->setChecked(c.checked); break;
+        case ControlKind::Edit: {
+            auto* input = static_cast<TextField*>(v);
+            if (input->text() != c.text) input->setText(c.text);
+            break;
+        }
+        case ControlKind::Progress: static_cast<ProgressBar*>(v)->setValue(double(c.value) / c.limit); break;
+        default: static_cast<Label*>(v)->setText(c.text); break;
+        }
+    }
+    relayout();
+    invalidate();
+}
+
+void Surface::arrange()
+{
+    Point origin = this->origin();
+    for (size_t i = 0; i < controls.size() && i < run.window().controls.size(); ++i) {
+        auto& c = run.window().controls[i];
+        Rect r{origin.x + c.x, origin.y + c.y, float(c.w), float(c.h)};
+        if (c.kind == ControlKind::Group) r = {r.x + 12, r.y, r.w - 24, 20};
+        controls[i]->setFrame(r);
+    }
+}
+
+void Surface::paint(Painter& p)
+{
+    const auto& w = run.window();
+    auto offset = origin();
+    p.fill(bounds(), w.background);
+    p.save();
+    p.translate(offset.x, offset.y);
+    p.clip({0, 0, float(w.width), float(w.height)});
+    for (auto& d : w.drawing) {
+        Rect r{float(d.x), float(d.y), float(d.x2 - d.x), float(d.y2 - d.y)};
+        if (d.kind == Drawing::Text) {
+            Font font{14};
+            if (r.w <= 0) r.w = std::max(1.f, font.width(d.text) + 2);
+            if (r.h <= 0) r.h = 20;
+            if (d.fill) p.fill(r, d.fill);
+            p.text(d.text, r, font, d.color);
+        } else if (d.kind == Drawing::Line) {
+            if (d.color) p.line({r.x, r.y}, {float(d.x2), float(d.y2)}, float(d.thickness), d.color);
+        } else if (!r.empty()) {
+            if (d.kind == Drawing::Ellipse) ellipse(p, r, d);
+            else {
+                if (d.fill) p.fill(r, d.fill);
+                if (d.color && d.kind == Drawing::Box) p.stroke(r, 0, float(d.thickness), d.color);
+            }
+        }
+    }
+    for (const auto& c : w.controls)
+        if (c.visible && c.kind == ControlKind::Group)
+            p.stroke({float(c.x), float(c.y + 8), float(c.w), float(c.h - 8)}, 8, 1, 0xffccd2db);
+    p.restore();
+}
+
+bool Surface::mouseDown(const MouseEvent& e)
+{
+    if (e.button != 1) return false;
+    auto o = origin();
+    run.mouse(int(e.pos.x - o.x), int(e.pos.y - o.y), true);
+    resume();
+    return true;
+}
+
+void Surface::mouseUp(const MouseEvent& e)
+{
+    auto o = origin();
+    run.mouse(int(e.pos.x - o.x), int(e.pos.y - o.y), false);
+    resume();
+}
+
+bool Surface::keyDown(const KeyEvent& e)
+{
+    if (e.mods.super || e.mods.ctrl || e.mods.alt || e.code == KEY_TAB) return false;
+    unsigned vk = virtualKey(e);
+    if (!vk && e.text.empty()) return false;
+    run.key(vk, true, e.text.size() == 1 ? static_cast<unsigned char>(e.text[0]) : 0);
+    resume();
+    return true;
+}
+
+void Surface::keyUp(const KeyEvent& e)
+{
+    if (unsigned code = virtualKey(e)) { run.key(code, false); resume(); }
+}
+}
