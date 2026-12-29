@@ -5,6 +5,7 @@ the licence text of its component; `make lint` checks that nothing is missing he
 
 | Component | Where | Licence |
 |---|---|---|
+| [QuickJS 2026-06-04](https://bellard.org/quickjs/quickjs-2026-06-04.tar.xz) | `lib/quickjs/vendor` | MIT, see LICENSE. Core engine only. MiniOS uses its own malloc.h and disables Atomics. Trailing whitespace is trimmed. |
 | Lua | `userspace/ports/lua` | MIT |
 | Tiny C Compiler | `userspace/ports/tcc` | LGPL 2.1, see COPYING and individual files |
 | BearSSL 0.6 | `lib/tls/bearssl` | MIT |
