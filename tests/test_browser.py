@@ -106,8 +106,12 @@ def test_javascript(context):
             };
             xhr.send();
         });
+        document.addEventListener('pointerdown', () => {
+            body.dataset.pressed = 'true';
+            button.style.color = '#084359';
+        });
         body.addEventListener('click', event => {
-            if (event.target.closest('button') && +button.dataset.count + 2 === 42) {
+            if (body.dataset.pressed && event.target.closest('button') && +button.dataset.count + 2 === 42) {
                 event.preventDefault();
                 set('#4aae64');
                 window.addEventListener('keydown', e => { if (e.key === 'z') set('#e4a233'); }, {once:true});
@@ -123,8 +127,9 @@ def test_javascript(context):
     with website(files) as (url, seen), context.vm("javascript", initrd=context.initrd, memory=768,
                                                   cmdline="console=ttyS0", pointer="usb-tablet") as vm:
         login(vm)
-        local_file(vm, "local.js", "document.body.style.background = '#188699';")
-        local_file(vm, "local.html", '<body><script src="local.js"></script>')
+        local_file(vm, "local.js", "document.body.classList.add('js');")
+        local_file(vm, "local.css", "body.js{background:#188699}")
+        local_file(vm, "local.html", '<link rel="stylesheet" href="local.css?v=1"><body><script src="local.js?v=2"></script>')
         open_url(vm, url + "/")
         color(vm, (40, 92, 206))
         assert seen[:4] == ["/", "/app.js", "/data.json", "/more.json"], seen

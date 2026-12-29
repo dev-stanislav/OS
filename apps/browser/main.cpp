@@ -76,6 +76,17 @@ class Browser final : public View
     float grab = 0;
     string hover;
     vector<string> favorites;
+    string homepage = home;
+    string defaultHome = home;
+    void setHome(const string& next)
+    {
+        if (next.empty()) return;
+        if (base::Prefs("browser").set("homepage", next)) {
+            homepage = next;
+            invalidate();
+        } else
+            showError(host, "Домівка", "Не вдалося зберегти домашню сторінку.");
+    }
     struct Transfer {
         string url, file, error, savedPath;
         std::atomic<bool> cancelled{false};
@@ -422,7 +433,13 @@ class Browser final : public View
         }
         if (relayout && !tab().pending && !page()->readyPending) page()->dispatch("layout");
         if (!page()->needed.empty()) loadImages(tab().page);
-        if (!tab().pending) page()->viewTop = tab().top = std::clamp(tab().top, 0.f, limit());
+        if (!tab().pending) {
+            tab().top = std::clamp(tab().top, 0.f, limit());
+            if (page()->viewTop != tab().top) {
+                page()->viewTop = tab().top;
+                page()->dispatch("scroll");
+            }
+        }
     }
     // Commit the address and history only after a successful navigation
     // or a visible error page. Stopping a request leaves the old page intact.
@@ -558,7 +575,7 @@ class Browser final : public View
     void menu()
     {
         Menu items(
-            {{"Домашня сторінка", [this] { visit(home); }, "Alt+Home"},
+            {{"Домашня сторінка", [this] { visit(homepage); }, "Alt+Home"},
              {"Відкрити HTML…", [this] { openFile(); }, "Ctrl+O"},
              {"Знайти на сторінці…", [this] { search(); }, "Ctrl+F"},
              MenuItem::line(),
@@ -574,6 +591,11 @@ class Browser final : public View
             });
         items.items.emplace_back("Завантаження", [this] { openDownloads(); }, "Ctrl+J");
         items.items.push_back(MenuItem::line());
+        if (page() && !tab().pending && page()->error.empty() && homepage != tab().url())
+            items.items.emplace_back("Зробити домашньою", [this] { setHome(tab().url()); });
+        if (homepage != defaultHome)
+            items.items.emplace_back("Скинути домашню сторінку", [this] { setHome(defaultHome); });
+        if (homepage != home) items.items.emplace_back("werte.dev онлайн", [this] { visit(home); });
         items.items.emplace_back("JavaScript", [this] { toggleJS(); });
         items.items.back().checked = javascript;
         items.items.emplace_back("Консоль JavaScript", [this] { scriptConsole(); }, "Ctrl+Shift+J");
@@ -678,7 +700,10 @@ class Browser final : public View
         at.x /= tab().zoom;
         at.y = (at.y - tabHeight) / tab().zoom;
         for (size_t i = page()->hits.size(); i--;)
-            if (page()->hits[i].box.contains(at)) return page()->hits[i];
+            if (page()->hits[i].box.contains(at)) {
+                const auto& result = page()->hits[i];
+                if (!result.target || page()->doc.contains(result.target)) return result;
+            }
         return {};
     }
     struct Tile {
@@ -705,6 +730,10 @@ class Browser final : public View
         auto site = [&](const string& url, const string& name) {
             if (std::find(favorites.begin(), favorites.end(), url) == favorites.end()) add(url, name);
         };
+        if (homepage != home) {
+            auto name = web::parseUrl(homepage).host;
+            site(homepage, name.empty() ? "Домівка · Локальна копія" : name);
+        }
         site(home, "werte.dev");
         site("https://www.w3.org/History.html", "Історія вебу");
         site("http://info.cern.ch/hypertext/WWW/TheProject.html", "Перший вебсайт");
@@ -773,7 +802,11 @@ public:
     {
         focusable = true;
         clips = true;
-        javascript = base::Prefs("browser").getBool("javascript", true);
+        base::Prefs prefs("browser");
+        javascript = prefs.getBool("javascript", true);
+        defaultHome = prefs.get("default_home", home);
+        homepage = prefs.get("homepage", defaultHome.c_str());
+        if (homepage.empty()) homepage = home;
         scriptTimer = startTimer(35, true, [this] { service(); });
         string raw;
         base::Json saved;
@@ -783,7 +816,7 @@ public:
         auto* left = w->toolbarLeft();
         backBtn = left->add<Button>(Icon("symbols/chevron-left"), "Назад", [this] { history(-1); });
         nextBtn = left->add<Button>(Icon("symbols/chevron-right"), "Вперед", [this] { history(1); });
-        left->add<Button>(Icon("symbols/home"), "Домівка", [this] { visit(home); });
+        left->add<Button>(Icon("symbols/home"), "Домівка", [this] { visit(homepage); });
         reloadBtn = left->add<Button>(Icon("symbols/refresh"), "Оновити", [this] { reload(); });
         address = w->toolbarCenter()->add<Location>();
         address->input->onSubmit = [this](const string& s) { visit(s); };
@@ -817,7 +850,7 @@ public:
         w->addShortcut("Ctrl+D", [this] { bookmark(); });
         w->addShortcut("Alt+Left", [this] { history(-1); });
         w->addShortcut("Alt+Right", [this] { history(1); });
-        w->addShortcut("Alt+Home", [this] { visit(home); });
+        w->addShortcut("Alt+Home", [this] { visit(homepage); });
         Application::get().setMenus(
             {{"Сторінка", vector<MenuItem>{{"Нова вкладка", [this] { addTab(""); }, "Ctrl+T"},
                                            {"Відкрити файл…", [this] { openFile(); }, "Ctrl+O"},
@@ -831,7 +864,7 @@ public:
                                            {"Закрити вкладку", [this] { closeTab(active); }, "Ctrl+W"}}},
              {"Перехід", vector<MenuItem>{{"Назад", [this] { history(-1); }},
                                           {"Вперед", [this] { history(1); }},
-                                          {"Домівка", [this] { visit(home); }}}}});
+                                          {"Домівка", [this] { visit(homepage); }}}}});
     }
     ~Browser() override
     {
@@ -845,6 +878,7 @@ public:
             if (t->page) t->page->cancel.store(true);
         }
     }
+    void openHome() { addTab(homepage); }
     void addTab(const string& url)
     {
         if (tabs.size() >= 8) {
@@ -1097,7 +1131,7 @@ void start(Application& app)
     auto* window = Window::create(options);
     auto* browser = window->setContent<Browser>(window);
     auto show = [window, browser](const vector<string>& urls) {
-        if (urls.empty()) browser->addTab(home);
+        if (urls.empty()) browser->openHome();
         for (auto& url : urls)
             browser->addTab(url);
         window->show();

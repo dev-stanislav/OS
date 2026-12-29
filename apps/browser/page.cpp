@@ -2,6 +2,8 @@
 #include "../../lib/web/src/encoding.h"
 #include <cmath>
 #include <ctime>
+#include <cstdlib>
+#include <limits.h>
 
 namespace ripple
 {
@@ -58,6 +60,15 @@ string Page::resolve(std::string_view ref) const
 {
     string result = web::resolveUrl(baseUrl, ref);
     if (supported(result)) return result;
+    if (!localRoot.empty() && !ref.empty()) {
+        if (ref.front() == '#') return web::urlWithoutFragment(url) + string(ref);
+        auto path = localFile(result, Asset::Document);
+        if (!path.empty()) {
+            auto hash = result.find('#');
+            if (hash != string::npos) path += result.substr(hash);
+            return path;
+        }
+    }
     return {};
 }
 string Page::link(web::Node* n) const
@@ -65,7 +76,18 @@ string Page::link(web::Node* n) const
     if (!n) return {};
     auto* el = n->isElement() ? n->asElement() : n->parentElement();
     Element* a = el ? el->closest(web::T_a) : nullptr;
-    return a && a->hasAttr("href") ? resolve(a->attrValue("href")) : string();
+    if (!a || !a->hasAttr("href")) return {};
+    auto href = a->attrValue("href");
+    // A root-relative link out of a bundled website points to its public
+    // host. Resolve it only on the link path, never for script data access.
+    constexpr std::string_view sites = "/Library/Websites/";
+    if (base::startsWith(localRoot, sites) && base::startsWith(href, "/") && !base::startsWith(href, "//")) {
+        auto host = localRoot.substr(sites.size());
+        host.resize(host.find('/'));
+        if (host.find('.') != string::npos && host.find_first_of(":@?#") == string::npos)
+            return web::resolveUrl("https://" + host + "/", href);
+    }
+    return resolve(href);
 }
 bool Page::fetch(const string& ref, http::Response& r, size_t limit, int timeout)
 {
@@ -87,10 +109,15 @@ void Page::load(const string& request)
     url = baseUrl = request;
     if (!request.empty() && request[0] == '/') {
         string body;
-        if (!base::readFile(request, &body, maxDocument)) {
+        char resolved[PATH_MAX];
+        auto path = request.substr(0, request.find_first_of("?#"));
+        if (!realpath(path.c_str(), resolved) || !base::readFile(resolved, &body, maxDocument)) {
             error = "Не вдалося прочитати файл";
             return;
         }
+        localRoot = base::pathParent(resolved);
+        if (localRoot != "/") localRoot += "/";
+        baseUrl = "file://" + string(resolved);
         decode(std::move(body), "text/html");
         return;
     }
@@ -122,6 +149,7 @@ void Page::load(const string& request)
 }
 void Page::decode(string body, const string& type)
 {
+    documentUrl = web::urlWithoutFragment(url);
     web::Encoding enc;
     size_t bom = web::sniffBom(body, &enc);
     if (!bom && !web::encodingFromContentType(type, &enc) && !web::prescanMeta(body, &enc))
@@ -184,14 +212,13 @@ void Page::loadAssets()
         if (e->is(web::T_style) && styles.size() < 60) styles.push_back({baseUrl, {}, e});
         if (time(nullptr) - start >= 10) continue;
         if (e->is(web::T_link) && e->attrValue("rel") == "stylesheet" && sheets < 6 && bytes < 1024 * 1024) {
-            auto src = resolve(e->attrValue("href"));
-            if (src.empty() || !sameOrigin(url, src)) continue;
+            auto src = web::resolveUrl(baseUrl, e->attrValue("href"));
+            if (src.empty() || !permittedAsset(src)) continue;
             sheets++;
-            http::Response res;
-            if (fetch(src, res, 384 * 1024, 4200) && res.ok() && sameOrigin(url, res.url) &&
-                res.contentType() == "text/css") {
-                bytes += res.body.size();
-                styles.push_back({src, std::move(res.body), e});
+            string sheet;
+            if (readAsset(src, Asset::Style, sheet, 384 * 1024, 4200)) {
+                bytes += sheet.size();
+                styles.push_back({src, std::move(sheet), e});
             }
         }
         if (!e->is(web::T_img) || images >= 10 || bytes > 3500000 || !e->hasAttr("src")) continue;
@@ -201,12 +228,10 @@ void Page::loadAssets()
             string mime;
             if (!web::decodeDataUrl(src, &mime, &data)) continue;
         } else {
-            auto target = resolve(src);
-            if (target.empty() || !sameOrigin(url, target) || resources.count(src)) continue;
-            http::Response r;
+            auto target = web::resolveUrl(baseUrl, src);
+            if (target.empty() || !permittedAsset(target) || resources.count(src)) continue;
             images++;
-            if (!fetch(target, r, 1024 * 1024, 3800) || !r.ok() || !sameOrigin(url, r.url)) continue;
-            data = std::move(r.body);
+            if (!readAsset(target, Asset::Image, data, 1024 * 1024, 3800)) continue;
         }
         int w, h;
         const char* format = nullptr;
@@ -276,7 +301,8 @@ void Page::layout(float w, float h, bool force)
     for (auto* n = doc.firstChild; n; n = n->nextInOrder())
         if (auto* e = n->asElement()) e->extra.reset();
     if (dirty) {
-        hits.clear();
+        // Pointer up can arrive between layout and paint. Keep the hit
+        // regions of the last presented frame until paint replaces them.
         vectors.clear();
         dirty = false;
     }
@@ -295,7 +321,7 @@ void Page::layout(float w, float h, bool force)
                 count++;
             } else if (e->is(web::T_link)) {
                 for (const auto& sheet : styles)
-                    if (sheet.owner == e && sheet.url == resolve(e->attrValue("href"))) {
+                    if (sheet.owner == e && sheet.url == web::resolveUrl(baseUrl, e->attrValue("href"))) {
                         css->addSheet(web::parseStylesheet(sheet.content, css->parseContext(sheet.url)));
                         count++;
                     }
@@ -317,7 +343,7 @@ void Page::collect(Box* b)
     if (!b || needed.size() + backgrounds.size() >= 8) return;
     if (b->style && b->style->background) {
         for (const auto& item : b->style->background->value.images) {
-            if (item.kind != web::BgImage::Url || !sameOrigin(url, item.url) || backgrounds.count(item.url))
+            if (item.kind != web::BgImage::Url || !permittedAsset(item.url) || backgrounds.count(item.url))
                 continue;
             if (std::find(needed.begin(), needed.end(), item.url) == needed.end()) needed.push_back(item.url);
         }
@@ -327,13 +353,13 @@ void Page::collect(Box* b)
 }
 void Page::loadBackground(const string& source, mk::Image& image)
 {
-    http::Response r;
-    if (!fetch(source, r, 1024 * 1024, 5400) || !r.ok() || !sameOrigin(url, r.url)) return;
+    string data;
+    if (!readAsset(source, Asset::Image, data, 1024 * 1024, 5400)) return;
     int w, h;
     const char* format = nullptr;
-    if (gfx_image_info(r.body.data(), r.body.size(), &w, &h, &format) && w > 0 && h > 0 &&
+    if (gfx_image_info(data.data(), data.size(), &w, &h, &format) && w > 0 && h > 0 &&
         uint64_t(w) * h <= 1440000)
-        image = mk::Image::decode(r.body.data(), r.body.size());
+        image = mk::Image::decode(data.data(), data.size());
 }
 float Page::anchor(const string& fragment)
 {

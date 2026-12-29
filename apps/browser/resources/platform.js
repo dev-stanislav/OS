@@ -302,7 +302,9 @@
         item(index) { return this.tokens[index] || null; }
         contains(name) { return this.tokens.includes(String(name)); }
         add(...names) { this.value = [...new Set([...this.tokens, ...names])].join(' '); }
-        remove(...names) { this.value = this.tokens.filter(n => !names.includes(n)).join(' '); }
+        remove(...names) {
+            if (names.some(n => this.contains(n))) this.value = this.tokens.filter(n => !names.includes(n)).join(' ');
+        }
         toggle(name, force = !this.contains(name)) {
             if (force) this.add(name); else this.remove(name);
             return !!force;

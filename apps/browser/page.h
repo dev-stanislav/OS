@@ -46,6 +46,7 @@ struct Sheet {
 };
 struct Page : web::LayoutHost {
     string url, baseUrl, title, error, source;
+    string localRoot, documentUrl;
     bool secure = false, reader = false, scripted = false;
     int status = 0;
     web::Document doc;
@@ -108,6 +109,10 @@ private:
     void image(mk::Painter&, Box*, Rect);
     void decode(string body, const string& type);
     bool fetch(const string& ref, http::Response& response, size_t limit, int timeout);
+    enum class Asset { Script, Style, Image, Document };
+    string localFile(const string& address, Asset kind) const;
+    bool permittedAsset(const string& address) const;
+    bool readAsset(const string& address, Asset kind, string& out, size_t limit, int timeout);
     void loadAssets();
 };
 }

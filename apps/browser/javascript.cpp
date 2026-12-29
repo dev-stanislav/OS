@@ -227,7 +227,8 @@ struct Script {
         if (op == "go") {
             auto ref = str(a);
             auto url = page.resolve(ref);
-            if (!url.empty() && url.size() <= 4096 && sameOrigin(page.url, url)) page.navigation = url;
+            bool same = !page.localRoot.empty() ? base::startsWith(ref, "#") : sameOrigin(page.url, url);
+            if (!url.empty() && url.size() <= 4096 && same) page.navigation = url;
             return JS_UNDEFINED;
         }
         if (op == "scroll") {

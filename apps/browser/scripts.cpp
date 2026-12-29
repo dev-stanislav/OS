@@ -9,32 +9,57 @@ namespace ripple
 {
 namespace
 {
-bool localScript(const string& page, string ref, size_t limit, string& out)
-{
-    if (page.empty() || page.front() != '/' || ref.empty() || ref.front() == '/' || ref.size() > 1024 ||
-        ref.find_first_of(":\\") != string::npos || ref.find('\0') != string::npos)
-        return false;
-    auto end = ref.find_first_of("?#");
-    if (end != string::npos) ref.resize(end);
-    auto ext = base::pathExtension(ref);
-    if (ext != "js" && ext != "mjs") return false;
-    for (auto part : base::split(ref, '/'))
-        if (part == "..") return false;
-    char file[PATH_MAX], path[PATH_MAX];
-    if (!realpath(page.c_str(), file)) return false;
-    string parent = base::pathParent(file);
-    if (!realpath(base::pathJoin(parent, ref).c_str(), path) ||
-        !base::startsWith(path, parent == "/" ? "/" : parent + "/"))
-        return false;
-    return base::readFile(path, &out, limit);
-}
-
 bool jsMime(const string& type)
 {
     return type == "application/javascript" || type == "text/javascript" ||
            type == "application/ecmascript" || type == "text/ecmascript" ||
            type == "application/x-javascript" || type == "text/jscript";
 }
+}
+
+// A local document may use static assets from its own directory. Resolve
+// symlinks before checking the boundary, and check the final file extension.
+// No network document, fetch(), or XMLHttpRequest can enter this path.
+string Page::localFile(const string& address, Asset kind) const
+{
+    if (localRoot.empty() || address.size() >= PATH_MAX) return {};
+    auto uri = web::parseUrl(address);
+    if (uri.scheme != "file" || !uri.host.empty() || !uri.userinfo.empty() || !uri.port.empty()) return {};
+    string path = web::percentDecode(uri.path);
+    if (path.empty() || path[0] != '/' || path.find('\0') != string::npos || path.find('\\') != string::npos)
+        return {};
+    if (kind == Asset::Document && path.back() == '/') path += "index.html";
+    char resolved[PATH_MAX];
+    if (!realpath(path.c_str(), resolved) || !base::startsWith(resolved, localRoot)) return {};
+    const auto ext = base::pathExtension(resolved);
+    if (kind == Asset::Script && (ext == "js" || ext == "mjs")) return resolved;
+    if (kind == Asset::Style && ext == "css") return resolved;
+    if (kind == Asset::Document && (ext == "html" || ext == "htm")) return resolved;
+    if (kind == Asset::Image && (ext == "jpg" || ext == "jpeg" || ext == "png" || ext == "bmp" ||
+                                  ext == "gif" || ext == "qoi"))
+        return resolved;
+    return {};
+}
+
+bool Page::permittedAsset(const string& address) const
+{
+    if (!localRoot.empty()) return base::startsWith(address, "file:///");
+    return sameOrigin(documentUrl, address);
+}
+
+bool Page::readAsset(const string& address, Asset kind, string& out, size_t limit, int timeout)
+{
+    if (cancel.load() || !permittedAsset(address)) return false;
+    if (!localRoot.empty()) {
+        string path = localFile(address, kind);
+        return !path.empty() && base::readFile(path, &out, limit);
+    }
+    http::Response response;
+    if (!fetch(address, response, limit, timeout) || !response.ok() || !sameOrigin(address, response.url)) return false;
+    if (kind == Asset::Style && response.contentType() != "text/css") return false;
+    if (kind == Asset::Script && !jsMime(response.contentType())) return false;
+    out = std::move(response.body);
+    return true;
 }
 
 void Page::message(string text, bool failure)
@@ -123,21 +148,10 @@ void Page::loadScripts()
                 continue;
             }
             size_t limit = std::min<size_t>(remaining, 1280u * 1024);
-            if (!url.empty() && url[0] == '/') {
-                if (!localScript(url, src, limit, code)) {
-                    message("Cannot load local script: " + src, true);
-                    continue;
-                }
-                name = src;
-            } else {
-                http::Response response;
-                name = resolve(src);
-                if (name.empty() || !sameOrigin(url, name) || !fetch(name, response, limit, 5200) ||
-                    !response.ok() || !sameOrigin(url, response.url) || !jsMime(response.contentType())) {
-                    message("Cannot load script: " + src, true);
-                    continue;
-                }
-                code = std::move(response.body);
+            name = web::resolveUrl(baseUrl, src);
+            if (name.empty() || !readAsset(name, Asset::Script, code, limit, 5200)) {
+                message("Cannot load script: " + src, true);
+                continue;
             }
         } else {
             if (!allowInline) {
@@ -158,7 +172,8 @@ void Page::loadScripts()
 
 bool Page::queueRequest(const string& ref, int id)
 {
-    if (!allowConnect || requests.size() + inFlight >= 8 || ref.size() > 4096 || cancel.load()) return false;
+    if (!localRoot.empty() || !allowConnect || requests.size() + inFlight >= 8 ||
+        ref.size() > 4096 || cancel.load()) return false;
     auto target = resolve(ref);
     if (target.empty() || !sameOrigin(url, target)) return false;
     requests.push_back({target, id});
