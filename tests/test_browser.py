@@ -206,3 +206,46 @@ def test_canvas(context):
         vm.click(200, 201)
         color(vm, (55, 191, 104))
         power_off(vm)
+
+
+def test_web_storage(context):
+    files = {
+        "/": """<body><script>
+        let color = '#cb2943';
+        if (localStorage.greeting === 'привіт') {
+            color = sessionStorage.key(0) === 'tab' && sessionStorage.tab === 'one' ? '#25b63f' : '#de8b23';
+        } else if (localStorage.length === 0 && sessionStorage.length === 0) {
+            localStorage.setItem('greeting', 'привіт');
+            sessionStorage.tab = 'one';
+            localStorage.setItem('to-remove', '2');
+            delete localStorage['to-remove'];
+            try { localStorage.setItem('limit', 'x'.repeat(70000)); }
+            catch (e) {
+                if (e.name === 'QuotaExceededError' && Object.keys(localStorage).join() === 'greeting')
+                    color = '#286cdc';
+            }
+        }
+        document.body.style.background = color;
+        </script>"""
+    }
+    with website(files) as (site, _), website(files) as (other, _), context.vm(
+            "web-storage", initrd=context.initrd, memory=768, cmdline="console=ttyS0", pointer="usb-tablet") as vm:
+        login(vm)
+        open_url(vm, site + "/")
+        color(vm, (40, 108, 220))
+        vm.key("f5")
+        color(vm, (37, 182, 63))
+        vm.key("ctrl", "t")
+        time.sleep(.6)
+        address(vm, site + "/")
+        color(vm, (222, 139, 35))
+        address(vm, other + "/")
+        color(vm, (40, 108, 220))
+        vm.key("ctrl", "w")
+        color(vm, (37, 182, 63))
+        vm.key("alt", "f4")
+        wait_app(vm, "browser", False)
+        time.sleep(.45)
+        open_url(vm, site + "/")
+        color(vm, (222, 139, 35))
+        power_off(vm)

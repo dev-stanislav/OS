@@ -983,6 +983,48 @@
         return animation;
     };
 
+    // Buckets are bound to the original document URL in native code.
+    // Neither changing location nor choosing a key can select another site.
+    const storageKinds = new WeakMap(), storageToken = Symbol();
+    const store = (object, operation, key = '', value = '') =>
+        native(storageKinds.get(object), 0, operation, String(key), String(value));
+    class Storage {
+        constructor(kind, token) {
+            if (token !== storageToken) throw new TypeError('Illegal constructor');
+            storageKinds.set(this, kind);
+            const proxy = new Proxy(this, {
+                get: (o, k, receiver) => k in o || typeof k !== 'string' ? Reflect.get(o, k, receiver) :
+                    o.getItem(k) ?? undefined,
+                set(o, k, value) {
+                    if (typeof k !== 'string') return Reflect.set(o, k, value);
+                    o.setItem(k, value);
+                    return true;
+                },
+                deleteProperty(o, k) { o.removeItem(k); return true; },
+                has: (o, k) => k in o || o.getItem(k) !== null,
+                ownKeys: o => Array.from({ length: o.length }, (_, i) => o.key(i)),
+                getOwnPropertyDescriptor: (o, k) => o.getItem(k) === null ? undefined :
+                    { enumerable: true, configurable: true, writable: true, value: o.getItem(k) }
+            });
+            storageKinds.set(proxy, kind);
+            return proxy;
+        }
+        get length() { return store(this, 'length'); }
+        key(index) { return store(this, 'key', index >>> 0); }
+        getItem(key) { return store(this, 'get', String(key)); }
+        setItem(key, value) {
+            if (!store(this, 'set', String(key), String(value))) {
+                const error = new Error('Web Storage quota exceeded');
+                error.name = 'QuotaExceededError';
+                throw error;
+            }
+        }
+        removeItem(key) { store(this, 'remove', key); }
+        clear() { store(this, 'clear'); }
+    }
+    Object.assign(win, { Storage, localStorage: new Storage('local', storageToken),
+                         sessionStorage: new Storage('session', storageToken) });
+
     const console = {};
     for (const level of ['log', 'debug', 'info', 'warn', 'error', 'dir', 'table'])
         console[level] = (...values) => log(values, level === 'error');

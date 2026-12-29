@@ -12,6 +12,7 @@ namespace
 constexpr float tabHeight = 36, foot = 25;
 struct Tab {
     std::shared_ptr<Page> page, pending;
+    std::shared_ptr<WebStorage> session = std::make_shared<WebStorage>();
     struct Visit {
         string url;
         float offset = -1;
@@ -94,6 +95,8 @@ class Browser final : public View
     };
     std::shared_ptr<Transfer> transfer;
     int timer = 0, notifications = 0, notifyFd = -1;
+    std::shared_ptr<WebStorage> local = std::make_shared<WebStorage>(true);
+    uint64_t nextSave = 0;
     int scriptTimer = 0;
     bool javascript = true;
     uint64_t lastAlert = 0;
@@ -116,6 +119,20 @@ class Browser final : public View
                       if (i == 1) clipboard::setText(full);
                   });
     }
+    void clearSiteData()
+    {
+        if (!page() || tab().pending || page()->storageKey.empty()) return;
+        auto doc = tab().page;
+        showAlert(host, {.title = "Видалити дані сайту?",
+                         .message = doc->storageKey + "\nБуде очищено localStorage та дані цієї вкладки.",
+                         .buttons = {"Скасувати", "Видалити"}},
+                  [this, doc](int i, bool) {
+                      if (i != 1 || tabs.empty() || doc != tab().page || tab().pending) return;
+                      doc->local->access(doc->storageKey, "clear", {}, {});
+                      doc->session->access(doc->storageKey, "clear", {}, {});
+                      if (!doc->local->flush()) showError(host, "Ripple", "Не вдалося оновити сховище.");
+                  });
+    }
     void toggleJS()
     {
         javascript = !javascript;
@@ -133,6 +150,10 @@ class Browser final : public View
     }
     void service()
     {
+        if (local->pending() && base::nowMs() >= nextSave) {
+            nextSave = base::nowMs() + 1000;
+            if (!local->flush() && !tabs.empty() && page()) page()->message("Не вдалося зберегти localStorage", true);
+        }
         if (tabs.empty() || tab().pending || !page()) return;
         auto doc = tab().page;
         if (!doc->script) return;
@@ -487,6 +508,8 @@ class Browser final : public View
         t->destination = url;
         t->pending = std::make_shared<Page>();
         auto pending = t->pending;
+        pending->local = local;
+        pending->session = t->session;
         pending->allowJS = javascript;
         pending->dark = theme().dark;
         pending->reducedMotion = theme().reduceMotion;
@@ -600,6 +623,8 @@ class Browser final : public View
         items.items.back().checked = javascript;
         items.items.emplace_back("Консоль JavaScript", [this] { scriptConsole(); }, "Ctrl+Shift+J");
         items.items.back().enabled = page() && !tab().pending;
+        if (page() && !tab().pending && !page()->storageKey.empty())
+            items.items.emplace_back("Видалити дані сайту…", [this] { clearSiteData(); });
         if (!favorites.empty()) items.items.push_back(MenuItem::line());
         for (auto& s : favorites)
             items.items.emplace_back(s, [this, s] { visit(s); });
@@ -871,6 +896,7 @@ public:
         alive.reset();
         if (notifications) unwatchFd(notifications);
         if (scriptTimer) stopTimer(scriptTimer);
+        local->flush();
         if (timer) stopTimer(timer);
         if (transfer) transfer->cancelled = true;
         for (auto& t : tabs) {

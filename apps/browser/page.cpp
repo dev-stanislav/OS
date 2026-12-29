@@ -150,6 +150,11 @@ void Page::load(const string& request)
 void Page::decode(string body, const string& type)
 {
     documentUrl = web::urlWithoutFragment(url);
+    http::Url site;
+    if (!localRoot.empty())
+        storageKey = baseUrl;
+    else if (http::Url::parse(documentUrl, &site))
+        storageKey = site.scheme + "://" + site.host + ":" + std::to_string(site.effectivePort());
     web::Encoding enc;
     size_t bom = web::sniffBom(body, &enc);
     if (!bom && !web::encodingFromContentType(type, &enc) && !web::prescanMeta(body, &enc))

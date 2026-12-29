@@ -5,6 +5,7 @@
 #include "../../lib/web/src/layout.h"
 #include "../../lib/web/src/url.h"
 #include <atomic>
+#include "storage.h"
 
 namespace web
 {
@@ -46,7 +47,8 @@ struct Sheet {
 };
 struct Page : web::LayoutHost {
     string url, baseUrl, title, error, source;
-    string localRoot, documentUrl;
+    string localRoot, documentUrl, storageKey;
+    std::shared_ptr<WebStorage> local, session;
     bool secure = false, reader = false, scripted = false;
     int status = 0;
     web::Document doc;

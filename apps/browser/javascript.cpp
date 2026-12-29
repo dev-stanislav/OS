@@ -210,6 +210,15 @@ struct Script {
         if (op == "top") return num(int(page.viewTop));
         if (op == "extent") return num(int(page.extent));
         if (op == "resolve") return toJS(ctx, web::resolveUrl(str(b), str(a)));
+        if (op == "local" || op == "session") {
+            auto storage = op == "local" ? page.local : page.session;
+            if (!storage || page.storageKey.empty()) return JS_ThrowTypeError(ctx, "Storage unavailable");
+            auto result = storage->access(page.storageKey, str(a), str(b), str(c));
+            if (result.isString()) return toJS(ctx, result.asString());
+            if (result.type() == base::Json::Bool) return JS_NewBool(ctx, result.asBool());
+            if (result.type() == base::Json::Number) return num(int(result.asInt()));
+            return JS_NULL;
+        }
         if (op == "fetch") return JS_NewBool(ctx, page.queueRequest(str(a), number(ctx, b)));
         if (op == "log") {
             page.message(str(a), number(ctx, b) == 1);
