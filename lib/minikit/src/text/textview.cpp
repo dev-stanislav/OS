@@ -93,6 +93,7 @@ struct TextView::Impl {
     bool quiet = false;                     // the edit is ours: we report it when the caret is set
     int blinkTimer = 0, scrollTimer = 0;
     std::string highlight;
+    bool matchCase = false;
     // Mouse.
     enum Drag { None, Select, MaybeMove, Moving } drag = None;
     int clicks = 1;
@@ -789,7 +790,8 @@ struct TextView::Impl {
         size_t lineStart = doc().lineStart(number);
         size_t a = v->selectionStart(), b = v->selectionEnd(), end = lineStart + l.text.size();
         if (!highlight.empty() && !l.isLong()) {
-            std::string folded = utf::folded(l.text), needle = utf::folded(highlight);
+            std::string folded = matchCase ? l.text : utf::folded(l.text);
+            std::string needle = matchCase ? highlight : utf::folded(highlight);
             // Offsets stay valid only while folding keeps the lengths.
             if (folded.size() == l.text.size())
                 for (size_t k = folded.find(needle); k != std::string::npos; k = folded.find(needle, k + needle.size())) {
@@ -966,7 +968,8 @@ bool TextView::findNext(const std::string& needle, TextDocument::FindOptions opt
     impl_->moveTo(at, end, false);
     return true;
 }
-int TextView::replaceAll(const std::string& needle, const std::string& replacement, TextDocument::FindOptions options)
+int TextView::replaceAll(const std::string& needle, const std::string& replacement, TextDocument::FindOptions options,
+                         size_t maxBytes)
 {
     options.backwards = options.wrap = false;
     int count = 0, characters = utf::length(needle);
@@ -979,15 +982,20 @@ int TextView::replaceAll(const std::string& needle, const std::string& replaceme
         std::string found = document_->text(at, at + needle.size() * 4);
         for (int n = characters; n > 0 && end < found.size(); n--) utf::decode(found, &end);
         if (count++ == 0) first = at;
-        else out += document_->text(copied, at);
+        size_t gap = count == 1 ? 0 : at - copied;
+        if (first > maxBytes || gap > maxBytes - first - out.size() ||
+            replacement.size() > maxBytes - first - out.size() - gap) return -1;
+        if (gap) out += document_->text(copied, at);
         out += replacement;
         copied = from = at + end;
     }
+    if (count && document_->length() - copied > maxBytes - first - out.size()) return -1;
     if (count) impl_->edit(first, copied, out, false, first + out.size());
     return count;
 }
-void TextView::setHighlight(const std::string& needle)
+void TextView::setHighlight(const std::string& needle, bool matchCase)
 {
+    impl_->matchCase = matchCase;
     impl_->highlight = needle;
     invalidate();
 }

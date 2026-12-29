@@ -170,8 +170,10 @@ public:
     void redo();
     void selectAll();
     bool findNext(const std::string& needle, TextDocument::FindOptions options);
-    int replaceAll(const std::string& needle, const std::string& replacement, TextDocument::FindOptions options);
-    void setHighlight(const std::string& needle);       // marks all matches, "" = none
+    // Returns -1 without editing if the resulting document would exceed maxBytes.
+    int replaceAll(const std::string& needle, const std::string& replacement, TextDocument::FindOptions options,
+                   size_t maxBytes = static_cast<size_t>(-1));
+    void setHighlight(const std::string& needle, bool matchCase = false);  // "" = none
     void scrollToLine(int line);
 
     Size measure(Size available) override;

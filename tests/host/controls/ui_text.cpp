@@ -288,7 +288,10 @@ TEST(editor_search)
     CHECK(v->findNext("one", {.backwards = true}));
     EQUAL(v->selectionStart(), 8u);
     CHECK(!v->findNext("three", {}));
-    EQUAL(v->replaceAll("one", "1", {}), 3);
+    EQUAL(v->replaceAll("one", "one one", {}, 22), -1);
+    EQUAL(v->replaceAll("one", "1", {}, 12), -1);
+    EQUAL(v->text(), "one two One\ntwo one");
+    EQUAL(v->replaceAll("one", "1", {}, 13), 3);
     EQUAL(v->text(), "1 two 1\ntwo 1");
     v->undo();
     EQUAL(v->text(), "one two One\ntwo one");

@@ -333,3 +333,36 @@ def test_paint(context):
         wait_pixel(vm, 584, 359, blue)
         wait_pixel(vm, 354, 359, paper)
         power_off(vm)
+
+
+def test_editor(context):
+    with context.vm("editor", initrd=context.initrd, memory=768,
+                    cmdline="console=ttyS0", pointer="usb-tablet", net=None) as vm:
+        login(vm)
+        name = "/Users/user/Desktop/readme.txt"
+        before = b"\xef\xbb\xbfRed red\r\nblue red\r\n"
+        encoded = base64.b64encode(before).decode()
+        vm.run("echo " + encoded + " | base64 -d > " + name + " && chown user " + name, check=True)
+        wait_pixel(vm, 1204, 365, lambda r, g, b: min(r, g, b) > 232)
+        time.sleep(.35)
+        vm.double_click(1216, 378)
+        wait_app(vm, "editor")
+        wait_pixel(vm, 365, 305, lambda r, g, b: min(r, g, b) > 246)
+        vm.key("ctrl", "h")
+        wait_pixel(vm, 899, 214, lambda r, g, b: r < 35 and 90 < g < 145 and b > 220)
+        time.sleep(.25)
+        vm.type_text("red")
+        vm.key("tab")
+        vm.type_text("ocean")
+        vm.key("ctrl", "ret")
+        time.sleep(.4)
+        vm.key("esc")
+        vm.key("ctrl", "s")
+        time.sleep(.6)
+        saved = base64.b64decode(vm.run("base64 " + name, check=True))
+        assert saved == b"\xef\xbb\xbfocean ocean\r\nblue ocean\r\n", saved
+        vm.key("ctrl", "z")
+        vm.key("ctrl", "s")
+        time.sleep(.55)
+        assert base64.b64decode(vm.run("base64 " + name, check=True)) == before
+        power_off(vm)
