@@ -31,7 +31,7 @@ class MnfsTest(VolumeTest):
             self.tool("mnfs.py", "put", image, self.path("in"), "/a/b/file")
             self.tool("mnfs.py", "get", image, "/a/b/file", self.path("out"))
             self.assertEqual(self.read("out"), data)
-            self.assertEqual(self.tool("mnfs.py", "fsck", image), b"clean\n")
+            self.assertEqual(self.tool("mnfs.py", "fsck", image), b"clean" + os.linesep.encode())
 
     def test_devices_are_refused(self):
         if os.path.exists("/dev/null"):
@@ -63,7 +63,7 @@ class MnfsTest(VolumeTest):
                 first = mnfs.fsck(handle, 0, len(bad), True, lambda text: None)
             changed += first == 1
             self.assertIn(first, (0, 1))
-            self.assertEqual(self.tool("mnfs.py", "fsck", image), b"clean\n")
+            self.assertEqual(self.tool("mnfs.py", "fsck", image), b"clean" + os.linesep.encode())
         self.assertGreater(changed, 10)
 
     def test_fsck_inode_marked_free(self):
@@ -80,7 +80,7 @@ class MnfsTest(VolumeTest):
         volume.image.close()
         self.assertIn(b"marked free", self.tool("mnfs.py", "fsck", image, status=4))
         self.tool("mnfs.py", "fsck", "-y", image, status=1)
-        self.assertEqual(self.tool("mnfs.py", "fsck", image), b"clean\n")
+        self.assertEqual(self.tool("mnfs.py", "fsck", image), b"clean" + os.linesep.encode())
         self.assertEqual(self.tool("mnfs.py", "cat", image, "/precious"), b"precious" * 1000)
 
 
@@ -105,7 +105,7 @@ class SyncTest(ToolTest):
         lines.append("link\t/bin\t0777\t0\t0\t/System/Programs")
         self.write("manifest", ("\n".join(lines) + "\n").encode())
         text = self.tool("mnfs.py", "sync", self.image, "--manifest", self.path("manifest")).decode()
-        self.assertEqual(self.tool("mnfs.py", "fsck", self.image), b"clean\n")
+        self.assertEqual(self.tool("mnfs.py", "fsck", self.image), b"clean" + os.linesep.encode())
         return text
 
     def put(self, path, data):

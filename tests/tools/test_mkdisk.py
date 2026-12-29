@@ -97,7 +97,7 @@ class DiskTest(ToolTest):
         self.assertEqual(self.tool("fat.py", "cat", self.image, "/minios/kernel.old"), b"kernel 1")
         self.assertEqual(self.tool("mnfs.py", "cat", self.image, "/System/hello.txt"), b"hello again")
         self.assertEqual(self.tool("mnfs.py", "cat", self.image, "/Users/note"), b"mine")
-        self.assertEqual(self.tool("mnfs.py", "fsck", self.image), b"clean\n")
+        self.assertEqual(self.tool("mnfs.py", "fsck", self.image), b"clean" + os.linesep.encode())
         if shutil.which("fsck.fat"):
             with open(self.image, "rb") as image:
                 image.seek(first.start)
