@@ -5,6 +5,7 @@ set "CHECK="
 if /i "%~1"=="--check" set "CHECK=1"
 if /i "%~2"=="--check" set "CHECK=1"
 title MiniOS - Luma
+set "RIPPLEVIEW_SILENT=1"
 set "PATH=C:\msys64\ucrt64\bin;C:\msys64\mingw64\bin;%ProgramFiles%\qemu;%PATH%"
 set "EMU="
 set "ACCEL=whpx:tcg"
@@ -62,7 +63,6 @@ if /i "%~1"=="--3d" (
 
 :standard
 if not defined CHECK echo Starting MiniOS. Shut down from the top left menu to save your work.
-if not exist "build\rippleview\release\rippleview.exe" goto :native
 if not exist "tools\ripplegl.py" goto :native
 where.exe /q python.exe || goto :native
 if defined CHECK goto :checkvideo

@@ -1,0 +1,14 @@
+{
+  "id": "pcapps",
+  "name": "PC Apps",
+  "names": {"uk": "Програми на ПК"},
+  "version": "1.0.0",
+  "developer": "MiniOS",
+  "category": "utilities",
+  "description": "Open an installed app in Windows next to MiniOS",
+  "descriptions": {"uk": "Відкрити встановлену програму у Windows поруч із MiniOS"},
+  "icon": "apps/pcapps",
+  "executable": "pcapps",
+  "keywords": ["pc", "desktop", "host", "windows", "клієнти", "комп’ютер"],
+  "singleInstance": false
+}

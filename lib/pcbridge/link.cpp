@@ -1,5 +1,6 @@
-#include "hostlink.h"
-#include <minikit/minikit.h>
+#include <pcbridge/link.h>
+#include <base/strings.h>
+#include <base/system.h>
 #include <arpa/inet.h>
 #include <cerrno>
 #include <cstdlib>
@@ -10,12 +11,14 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-namespace ripple
+namespace pcbridge
 {
 // No HTML, script or remote URL can select a socket address or the key.
 Endpoint::Endpoint(Helper service)
 {
-    const std::string key = service == Helper::Video ? "rippleview=" : "ripplegl=";
+    const std::string key = service == Helper::Apps ? "pcapps=" :
+                            service == Helper::Video ? "rippleview=" : "ripplegl=";
+    const char* magic = service == Helper::Apps ? "PCA1" : service == Helper::Video ? "RPV1" : "RGL2";
     char args[2048] = {};
     auto size = minios_sysinfo(SYSINFO_CMDLINE, args, sizeof(args), 0);
     if (size <= 0 || size > ssize_t(sizeof(args) - 1)) return;
@@ -30,7 +33,7 @@ Endpoint::Endpoint(Helper service)
         int value = atoi(parts[0].c_str());
         if (value > 1023 && value <= 65535) {
             port = value;
-            hello = (service == Helper::Video ? "RPV1" : "RGL2") + parts[1];
+            hello = magic + parts[1];
         }
         return;
     }

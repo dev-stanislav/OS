@@ -1,4 +1,4 @@
-"""Launcher for Ripple's optional Windows WebGL and YouTube helpers.
+"""Launcher for optional WebGL, YouTube and local desktop integration.
 
 One authenticated loopback connection per canvas. Frames use little-endian
 lengths, a JSON list of GLES commands and an optional bounded byte upload.
@@ -595,6 +595,7 @@ class VideoDriver:
 def launch(executable, options, graphics=True):
     directory = Path(executable).resolve(strict=True).parent
     helpers = []
+    apps = None
     line = "root=auto console=ttyS0" if "-snapshot" in options else "root=auto"
     try:
         if graphics:
@@ -607,9 +608,24 @@ def launch(executable, options, graphics=True):
                 helpers.append(VideoDriver())
             except (OSError, RuntimeError) as exc:
                 print("RippleView unavailable. YouTube will be disabled.", exc, flush=True)
+        if os.name == "nt" and os.environ.get("MINIOS_HOST_APPS", "1") != "0":
+            try:
+                # Isolated Python (-I) does not put the script directory on sys.path.
+                if __package__:
+                    from .pcapps import AppDriver
+                else:
+                    sys.path.insert(0, str(Path(__file__).resolve().parent))
+                    from pcapps import AppDriver
+                apps = AppDriver(read_only="-snapshot" in options or "none" in options)
+                helpers.append(apps)
+            except (ImportError, OSError, RuntimeError) as exc:
+                print("PC apps unavailable.", exc, flush=True)
         for helper in helpers:
             line += " " + helper.option
-        return subprocess.call([executable, *options, "-append", line])
+        with subprocess.Popen([executable, *options, "-append", line]) as vm:
+            if apps:
+                apps.desktop.pid = vm.pid
+            return vm.wait()
     finally:
         for helper in reversed(helpers):
             helper.stop()

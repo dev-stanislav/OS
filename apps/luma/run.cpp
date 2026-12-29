@@ -1,4 +1,5 @@
 #include "desktop.h"
+#include <pcbridge/apps.h>
 #include <wincompat/programs.h>
 #include <unistd.h>
 
@@ -64,6 +65,14 @@ void runInput(string input)
             else open(exe);
             return;
         }
+    }
+    if (int client = pcbridge::find(key); client >= 0) {
+        launch("pcapps", {"--open=" + string(pcbridge::clients[client].id)});
+        return;
+    }
+    if (key == "pc" || key == "pc apps") {
+        launch("pcapps");
+        return;
     }
     for (const char* folder : {"Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos"})
         if (key == base::lower(folder)) {

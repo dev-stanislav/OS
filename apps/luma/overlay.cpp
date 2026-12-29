@@ -1,4 +1,5 @@
 #include "desktop.h"
+#include <pcbridge/apps.h>
 
 #include <ctime>
 
@@ -92,6 +93,15 @@ class Overlay final : public View
         if (quick)
             for (auto& id : pins)
                 if (auto* a = installedApp(id)) matches.push_back({a->name, id, "", Icon(a->icon)});
+        if (!s.empty() && installedApp("pcapps")) {
+            int exact = pcbridge::find(s);
+            for (unsigned i = 0; i < pcbridge::count; ++i) {
+                const auto& client = pcbridge::clients[i];
+                if (exact != int(i) && !base::matches(client.title, s) && !base::matches(client.id, s)) continue;
+                matches.push_back({string(client.title) + " · ПК", "pcapps",
+                                   "--open=" + string(client.id), Icon("apps/pcapps")});
+            }
+        }
         for (auto& a : ui.installed) {
             if (quick && std::find(pins.begin(), pins.end(), a.id) != pins.end()) continue;
             if (s.empty() || base::matches(a.name, s) || base::matches(a.id, s) ||
