@@ -8,7 +8,66 @@ bool Process::crtCall(const string& name, Word& result)
     auto value = [&](Word v) { result = v; return true; };
     Word a = arg(0);
     Word data = environment.base;
-    if (name == "exit" || name == "_exit" || name == "quick_exit") { quit(uint32_t(a)); return true; }
+    if (name == "_exit" || name == "quick_exit") { quit(uint32_t(a)); return true; }
+    if (name == "exit" || name == "_cexit") {
+        pending.entries = std::move(atExit);
+        pending.finish = name == "exit";
+        pending.exitStatus = uint32_t(a);
+        nextInChain();
+        return value(0);
+    }
+    if (name == "_crt_atexit" || name == "atexit") {
+        if (!a || atExit.size() >= 512) return value(1);
+        atExit.push_back(a);
+        return value(0);
+    }
+    if (name == "_initterm" || name == "_initterm_e") {
+        Word end = arg(1);
+        if (end < a || end - a > 4096 * ptr() || (end - a) % ptr()) return fail("Invalid initializer list");
+        pending.stopOnError = name == "_initterm_e";
+        for (Word current = end; current > a; current -= ptr()) {
+            Word proc = pointer(current - ptr());
+            if (proc) pending.entries.push_back(proc);
+        }
+        nextInChain();
+        return value(0);
+    }
+    if (name == "_set_app_type") { appType = unsigned(a); return value(0); }
+    if (name == "_query_app_type") return value(appType);
+    if (name == "_set_new_mode") {
+        unsigned old = newMode;
+        if (a > 1) return value(-1);
+        newMode = unsigned(a);
+        return value(old);
+    }
+    if (name == "_query_new_mode") return value(newMode);
+    if (name == "_set_invalid_parameter_handler" || name == "__setusermatherr") {
+        Word& slot = name == "__setusermatherr" ? mathHandler : invalidHandler;
+        Word previous = slot;
+        slot = a;
+        return value(previous);
+    }
+    if (name == "_fpreset") {
+        cpu.fpControl = 0x37f;
+        cpu.fpTop = cpu.fpFlags = 0;
+        return value(0);
+    }
+    if (name == "_configthreadlocale") {
+        unsigned previous = localeMode;
+        if (a > 2) return value(-1);
+        if (a) localeMode = unsigned(a);
+        return value(previous);
+    }
+    if (name == "_configure_narrow_argv" || name == "_configure_wide_argv")
+        return value(a <= 1 ? 0 : 22); // argv is prepared without wildcard expansion.
+    if (name == "_initialize_narrow_environment" || name == "_initialize_wide_environment")
+        return value((name == "_initialize_narrow_environment" ? envA : envW) ? 0 : 12);
+    if (name == "_get_initial_narrow_environment") return value(envA);
+    if (name == "_get_initial_wide_environment") return value(envW);
+    if (name == "setvbuf") {
+        // Standard streams are unbuffered. No output is deferred in MiniOS.
+        return value(a >= data + 8448 && a <= data + 8448 + 128 && arg(2) == 4 ? 0 : -1);
+    }
     if (name == "abort") return fail("Application called abort()");
     if (name == "__getmainargs" || name == "__wgetmainargs") {
         bool wide = name == "__wgetmainargs";

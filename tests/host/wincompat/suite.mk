@@ -6,3 +6,16 @@ wincompat_IMAGES := $(patsubst ../../examples/windows/%.c,$(OUT)/wincompat/examp
 $(OUT)/wincompat/test: | $(wincompat_IMAGES)
 $(OUT)/wincompat/examples/%.exe: ../../examples/windows/%.c ../../examples/windows/win.h ../../tools/winexamples.py
 	@python3 ../../tools/winexamples.py $@
+
+# Optionally exercise unmodified MinGW startup code (e.g. WINCOMPAT_CC=gcc
+# on MSYS2 UCRT64 or WINCOMPAT_CC=x86_64-w64-mingw32-gcc on Linux).
+ifneq ($(WINCOMPAT_CC),)
+wincompat_ARGS += --mingw
+$(OUT)/wincompat/test: | $(OUT)/wincompat/examples/standard.exe $(OUT)/wincompat/examples/standard-gui.exe
+$(OUT)/wincompat/examples/standard.exe: wincompat/standard.c
+	@mkdir -p $(@D)
+	@$(WINCOMPAT_CC) -O2 -s $< -o $@
+$(OUT)/wincompat/examples/standard-gui.exe: wincompat/standard.c
+	@mkdir -p $(@D)
+	@$(WINCOMPAT_CC) -O2 -s -mwindows -DGUI $< -o $@
+endif

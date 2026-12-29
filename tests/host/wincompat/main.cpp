@@ -122,6 +122,23 @@ static void examples()
     }
 }
 
+static void standard()
+{
+    Runtime r;
+    auto console = example("standard.exe");
+    if (check(r.load(console, {"standard.exe", "15", "27"}), "MinGW console")) {
+        advance(r, State::Exited);
+        check(r.output() == "Sum of 2 values: 42\natexit\n", "MinGW startup, arguments and shutdown");
+        check(r.exitCode() == 0, "MinGW exit code");
+    }
+    if (start(r, "standard-gui.exe", State::Dialog)) {
+        check(r.dialog().message == "Hello from MinGW!", "WinMain");
+        r.answer(1);
+        advance(r, State::Exited);
+        check(r.exitCode() == 0, "WinMain exit");
+    }
+}
+
 static void validation()
 {
     Runtime r;
@@ -172,6 +189,7 @@ int main(int argc, char** argv)
     folder = argv[1];
     examples();
     validation();
+    if (argc > 2 && string(argv[2]) == "--mingw") standard();
     printf("Wincompat checks: %d failures\n", failed);
     return failed ? 1 : 0;
 }

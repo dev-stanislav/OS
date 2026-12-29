@@ -144,10 +144,23 @@ void Process::callback(Word address, Message m, bool result)
     useResult = result;
 }
 
+void Process::nextInChain()
+{
+    if (pending.entries.empty()) {
+        if (pending.finish) quit(pending.exitStatus);
+        pending = {};
+        return;
+    }
+    Word addr = pending.entries.back();
+    pending.entries.pop_back();
+    callback(addr, {}, false);
+}
+
 void Process::enterCallback()
 {
     callbackPending = false;
-    callbacks.push_back({cpu, useResult});
+    callbacks.push_back({cpu, useResult, std::move(pending)});
+    pending = {};
     cpu.r[SP] &= ~Word(15);
     if (info.x64) {
         cpu.r[SP] -= 32;
@@ -171,8 +184,12 @@ void Process::leaveCallback()
     Word result = cpu.r[AX];
     auto& callback = callbacks.back();
     cpu = callback.saved;
-    if (callback.keepResult) cpu.r[AX] = result;
+    bool stop = callback.chain.stopOnError && uint32_t(result);
+    if (callback.keepResult || stop) cpu.r[AX] = result;
+    if (!stop) pending = std::move(callback.chain);
     callbacks.pop_back();
+    nextInChain();
+    if (callbackPending && state == State::Running) enterCallback();
 }
 
 Word Process::arg(unsigned n)

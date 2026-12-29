@@ -91,9 +91,16 @@ struct Allocation {
     bool free = false;
 };
 
+struct CallChain {
+    vector<Word> entries;
+    bool stopOnError = false, finish = false;
+    uint32_t exitStatus = 0;
+};
+
 struct Callback {
     Cpu saved;
     bool keepResult = false;
+    CallChain chain;
 };
 
 struct FontObject {
@@ -114,6 +121,10 @@ struct Process {
     vector<Allocation> blocks;
     unsigned usedHeap = 0;
     vector<Callback> callbacks;
+    CallChain pending;
+    vector<Word> atExit;
+    Word exceptionFilter = 0, invalidHandler = 0, mathHandler = 0;
+    unsigned newMode = 0, appType = 0, localeMode = 2;
     Word commandA = 0, commandW = 0, argsA = 0, argsW = 0, argc = 0;
     Word envA = 0, envW = 0;
     Word mainHandle = 0;
@@ -187,6 +198,7 @@ struct Process {
     string format(Word fmt, bool wide, unsigned from, Word list = 0);
     void callback(Word address, Message message, bool useResult = true);
     void enterCallback();
+    void nextInChain();
     void leaveCallback();
     void post(Message message);
     void tickTimers();

@@ -23,6 +23,11 @@ bool Process::systemCall(const string& name, Word& result, unsigned& count)
     };
     auto a = arg(0);
     if (name == "ExitProcess" || name == "ExitThread") { quit(uint32_t(a)); return true; }
+    if (name == "SetUnhandledExceptionFilter") {
+        Word old = exceptionFilter;
+        exceptionFilter = a;
+        return call(1, old);
+    }
     if (name == "GetLastError") return call(0, lastError);
     if (name == "SetLastError") { lastError = uint32_t(a); return call(1, 0); }
     if (name == "GetCurrentProcessId" || name == "GetCurrentThreadId") return call(0, 1);
@@ -66,6 +71,9 @@ bool Process::systemCall(const string& name, Word& result, unsigned& count)
     }
     if (name == "GetConsoleCP" || name == "GetConsoleOutputCP" || name == "GetACP" || name == "GetOEMCP")
         return call(0, codePage);
+    // UTF-8 is not a double-byte code page.
+    if (name == "IsDBCSLeadByte" && codePage == 65001) return call(1, 0);
+    if (name == "IsDBCSLeadByteEx" && (a == 65001 || !a)) return call(2, 0);
     if (name == "SetConsoleCP" || name == "SetConsoleOutputCP") return a == codePage ? call(1, 1) : errorCode(1, 87);
     if (name == "SetConsoleTitleA" || name == "SetConsoleTitleW") {
         consoleTitle = text(a, wide, 512);
