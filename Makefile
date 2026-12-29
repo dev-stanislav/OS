@@ -252,7 +252,7 @@ user: $(PROGRAMS)
 # ---------------------------------------------------------------------------
 # The manifest lists every file with owner and mode, so that images are the
 # same no matter what the build machine's filesystem supports.
-ROOTFS_STATIC := $(call rwildcard,rootfs assets/dist,*) $(wildcard apps/*/app.json) $(call rwildcard,$(wildcard apps/*/resources),*)
+ROOTFS_STATIC := $(call rwildcard,rootfs assets/dist,*) $(wildcard apps/*/app.json apps/*/*.lang) $(call rwildcard,$(wildcard apps/*/resources),*)
 rootfs: $(B)/rootfs.manifest
 $(B)/rootfs.manifest: $(PROGRAMS) $(ROOTFS_STATIC) tools/rootfs.py
 	$(call say,ROOTFS,$@)

@@ -1,0 +1,14 @@
+{
+  "id": "calculator",
+  "name": "Calculator",
+  "names": {"uk": "Калькулятор"},
+  "version": "1.0.0",
+  "developer": "MiniOS",
+  "category": "utilities",
+  "description": "Basic arithmetic",
+  "descriptions": {"uk": "Основні арифметичні дії"},
+  "icon": "apps/calculator",
+  "executable": "calculator",
+  "keywords": ["calculator", "arithmetic"],
+  "singleInstance": true
+}
