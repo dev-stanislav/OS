@@ -597,6 +597,9 @@ def launch(executable, options, graphics=True):
     helpers = []
     apps = None
     line = "root=auto console=ttyS0" if "-snapshot" in options else "root=auto"
+    if not __package__:
+        # Isolated Python (-I) does not put the script directory on sys.path.
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
     try:
         if graphics:
             try:
@@ -610,16 +613,26 @@ def launch(executable, options, graphics=True):
                 print("RippleView unavailable. YouTube will be disabled.", exc, flush=True)
         if os.name == "nt" and os.environ.get("MINIOS_HOST_APPS", "1") != "0":
             try:
-                # Isolated Python (-I) does not put the script directory on sys.path.
                 if __package__:
                     from .pcapps import AppDriver
                 else:
-                    sys.path.insert(0, str(Path(__file__).resolve().parent))
                     from pcapps import AppDriver
                 apps = AppDriver(read_only="-snapshot" in options or "none" in options)
                 helpers.append(apps)
             except (ImportError, OSError, RuntimeError) as exc:
                 print("PC apps unavailable.", exc, flush=True)
+        if os.name == "nt" and os.environ.get("MINIOS_CODEX", "1") != "0":
+            try:
+                if __package__:
+                    from . import codexconsole
+                else:
+                    import codexconsole
+                emulator = directory / "qemu-system-x86_64.exe"
+                if emulator.is_file() and codexconsole.available(codexconsole.KIT):
+                    helpers.append(codexconsole.ConsoleDriver(emulator, accelerated="whpx" in options,
+                                                               disposable="-snapshot" in options))
+            except (ImportError, OSError, RuntimeError, ValueError) as exc:
+                print("Codex console unavailable.", exc, flush=True)
         for helper in helpers:
             line += " " + helper.option
         with subprocess.Popen([executable, *options, "-append", line]) as vm:

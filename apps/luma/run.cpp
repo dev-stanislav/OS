@@ -1,5 +1,6 @@
 #include "desktop.h"
 #include <pcbridge/apps.h>
+#include <pcbridge/link.h>
 #include <wincompat/programs.h>
 #include <unistd.h>
 
@@ -72,6 +73,11 @@ void runInput(string input)
     }
     if (key == "steamweb" || key == "steam store") {
         launch("browser", {"https://store.steampowered.com/"});
+        return;
+    }
+    if ((key == "codex" || key == "codex-cli" || key == "кодекс") &&
+        pcbridge::Endpoint(pcbridge::Helper::Codex).port) {
+        launch("terminal", {"--command=codex"});
         return;
     }
     if (int client = pcbridge::find(key); client >= 0) {

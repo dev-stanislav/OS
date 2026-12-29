@@ -36,6 +36,8 @@ class Terminal final : public View
     float width = 9, height = 20;
     Font font{15, Weight::Regular, true};
     bool command = false, ended = false;
+    bool waitingForLayout = false;
+    vector<string> arguments;
     string pending;
     void sendInput(std::string_view input)
     {
@@ -251,19 +253,34 @@ public:
     }
     void launch(char** commandLine)
     {
+        // The content view has no usable grid until MiniKit's first layout.
+        // Programs that read their dimensions once must see the real PTY size.
+        if (commandLine)
+            for (auto** p = commandLine; *p; ++p) arguments.emplace_back(*p);
+        waitingForLayout = true;
+        arrange();
+    }
+    void arrange() override
+    {
         resizeGrid();
+        if (!waitingForLayout || bounds().w <= 2 * margin || bounds().h <= 2 * margin) return;
+        waitingForLayout = false;
+        vector<char*> args;
+        for (auto& arg : arguments) args.push_back(arg.data());
+        args.push_back(nullptr);
         winsize ws{uint16_t(term.rows), uint16_t(term.cols)};
-        command = commandLine != nullptr;
+        command = !arguments.empty();
         child = forkpty(&fd, nullptr, nullptr, &ws);
         if (!child) {
             setenv("TERM", "xterm-256color", 1);
-            if (commandLine)
-                execv(commandLine[0], commandLine);
+            if (command)
+                execv(args[0], args.data());
             else
                 execl("/System/Commands/sh", "sh", "-i", nullptr);
             perror("terminal");
             _exit(127);
         }
+        arguments.clear();
         if (child < 0 || fcntl(fd, F_SETFL, O_NONBLOCK) < 0) {
             showError(host, "Не вдалося відкрити термінал", base::errorText(errno));
             return;
@@ -273,7 +290,6 @@ public:
         timer = startTimer(200, true, [this] { tick(); });
         host->setFocus(this);
     }
-    void arrange() override { resizeGrid(); }
     void paint(Painter& p) override
     {
         p.fill(bounds(), bg);

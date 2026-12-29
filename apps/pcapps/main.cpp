@@ -113,6 +113,9 @@ public:
                 base::launchApp("browser", {"https://store.steampowered.com/"});
             });
         }
+        base::AppInfo terminal;
+        if (Endpoint(Helper::Codex).port && base::findApp("terminal", &terminal))
+            codex = add<Button>("Codex CLI", [] { base::launchApp("terminal", {"--command=codex"}); });
         host->addShortcut("Ctrl+R", [this] { reload(); });
         set(initial, selected);
     }
@@ -125,10 +128,12 @@ public:
         refresh->setFrame({r.w - 147, 32, 123, 32});
         exe->setFrame({r.w - 178, r.h - 42, 163, 32});
         float width = (r.w - 58) / 2;
-        float height = (r.h - (telegram ? 232 : 180)) / 3;
+        float height = (r.h - (telegram || codex ? 232 : 180)) / 3;
+        if (codex) codex->setFrame({r.w - 130, r.h - 96, 108, 32});
         if (telegram) {
-            telegram->setFrame({r.w - 345, r.h - 96, 153, 32});
-            steam->setFrame({r.w - 182, r.h - 96, 160, 32});
+            float right = r.w - (codex ? 140 : 22);
+            telegram->setFrame({right - 282, r.h - 96, 136, 32});
+            steam->setFrame({right - 136, r.h - 96, 136, 32});
         }
         for (unsigned i = 0; i < count; ++i)
             tiles[i]->setFrame({22 + (i % 2) * (width + 14), 100 + (i / 2) * (height + 12), width, height});
@@ -144,9 +149,10 @@ public:
         p.text(tr("Open in Windows"), {99, 16, r.w - 260, 32}, {22, Weight::Bold}, t.text);
         p.textBox(tr("Installed apps open in a separate window on this computer."),
                   {100, 49, r.w - 260, 43}, {13}, t.textSecondary);
-        if (telegram) {
-            p.icon("apps/browser", {24, r.h - 98, 36, 36});
-            p.text(tr("Open in MiniOS"), {68, r.h - 95, r.w - 425, 30}, {14, Weight::SemiBold}, t.text);
+        if (telegram || codex) {
+            p.icon(telegram ? "apps/browser" : "apps/terminal", {24, r.h - 98, 36, 36});
+            p.text(tr("Open in MiniOS"), {68, r.h - 95, r.w - (telegram && codex ? 498 : 385), 30},
+                   {14, Weight::SemiBold}, t.text);
         }
         p.hline(23, r.h - 51, r.w - 46, t.separator);
         p.circle({30, r.h - 25}, 4, light);
@@ -158,7 +164,7 @@ public:
 private:
     Tile* tiles[count]{};
     Button *refresh, *exe;
-    Button *telegram = nullptr, *steam = nullptr;
+    Button *telegram = nullptr, *steam = nullptr, *codex = nullptr;
     string note;
     Color light = 0;
     void set(const Reply& state, int selected)
@@ -186,10 +192,11 @@ int main(int argc, char** argv)
     Application app("pcapps", argc, argv);
     app.onLaunch = [&] {
         auto area = app.workArea();
+        bool extra = Endpoint(Helper::Video).port || Endpoint(Helper::Codex).port;
         auto* host = Window::create({.title = tr("PC Apps"),
                                     .size = {std::min(722.f, area.w - 24),
-                                             std::min(Endpoint(Helper::Video).port ? 560.f : 508.f, area.h - 16)},
-                                    .minSize = {610, 470}});
+                                             std::min(extra ? 560.f : 508.f, area.h - 16)},
+                                    .minSize = {extra ? 656.f : 610.f, 470}});
         host->setContent<Library>(host, result, target);
         host->show();
         host->activate();

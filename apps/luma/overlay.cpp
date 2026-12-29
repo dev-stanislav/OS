@@ -1,5 +1,6 @@
 #include "desktop.h"
 #include <pcbridge/apps.h>
+#include <pcbridge/link.h>
 
 #include <ctime>
 
@@ -94,12 +95,21 @@ class Overlay final : public View
             for (auto& id : pins)
                 if (auto* a = installedApp(id)) matches.push_back({a->name, id, "", Icon(a->icon)});
         if (!s.empty() && installedApp("pcapps")) {
+            if (base::matches("Codex CLI Linux кодекс", s) && installedApp("terminal") &&
+                pcbridge::Endpoint(pcbridge::Helper::Codex).port)
+                matches.push_back({"Codex CLI · Linux", "terminal", "--command=codex", Icon("apps/terminal")});
             int exact = pcbridge::find(s);
             for (unsigned i = 0; i < pcbridge::count; ++i) {
                 const auto& client = pcbridge::clients[i];
                 if (exact != int(i) && !base::matches(client.title, s) && !base::matches(client.id, s)) continue;
                 matches.push_back({string(client.title) + " · ПК", "pcapps",
                                    "--open=" + string(client.id), Icon("apps/pcapps")});
+            }
+            if (installedApp("browser") && pcbridge::Endpoint(pcbridge::Helper::Video).port) {
+                if (base::matches("Telegram Web tgweb", s))
+                    matches.push_back({"Telegram Web", "browser", "https://web.telegram.org/k/", Icon("apps/browser")});
+                if (base::matches("Steam Store steamweb", s))
+                    matches.push_back({"Steam Store", "browser", "https://store.steampowered.com/", Icon("apps/browser")});
             }
         }
         for (auto& a : ui.installed) {

@@ -1,0 +1,96 @@
+#!/bin/sh
+# PID 1 of the optional, isolated console VM. No shared folders, host shell,
+# audio, or imported accounts. Only /workspace can survive a shutdown.
+export PATH=/bin:/usr/bin:/sbin:/usr/sbin
+export LC_ALL=C.UTF-8 TERM=xterm-256color
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mkdir -p /dev/pts /dev/shm /run /workspace /opt/codex
+mount -t devpts devpts /dev/pts -o mode=0620,ptmxmode=666
+mount -t tmpfs tmpfs /dev/shm
+ln -sf /proc/self/fd /dev/fd
+exec </dev/hvc0 >/dev/hvc0 2>&1
+
+shutdown() {
+    cd /
+    sync
+    umount /workspace 2>/dev/null
+    poweroff -f
+    while :; do sleep 1; done
+}
+
+fail() {
+    echo "Codex VM: $1"
+    printf '\036EXIT:%03d\037' 1
+    shutdown
+}
+
+mode=interactive
+rows=28
+cols=96
+for option in $(cat /proc/cmdline); do
+    case "$option" in
+        minios=version) mode=version ;;
+        minios=help) mode=help ;;
+        console_id=*) console_id="${option#console_id=}" ;;
+        rows=*) rows=$(echo "$option" | cut -c6-) ;;
+        cols=*) cols=$(echo "$option" | cut -c6-) ;;
+    esac
+done
+
+printf '\036CXT1:%s\037' "$console_id"
+hostname codex
+echo '127.0.0.1 localhost codex' > /etc/hosts
+echo 'nameserver 10.0.2.3' > /etc/resolv.conf
+ip link set lo up
+insmod /modules/virtio_blk.ko || fail "no virtual disk driver"
+insmod /modules/e1000.ko || fail "no network driver"
+ip link set eth0 up
+ip addr add 10.0.2.15/24 dev eth0
+ip route add default via 10.0.2.2
+
+# PID 1 starts from this fresh initramfs for every session. Keep signature
+# checks enabled and avoid fetching an index or saving an APK cache.
+apk add --repositories-file /dev/null --no-network --force-non-repository --quiet /packages/*.apk >/dev/null ||
+    fail "Git packages failed to install"
+echo 'developer:x:1000:1000:MiniOS developer:/home/developer:/bin/sh' >> /etc/passwd
+echo 'developer:x:1000:' >> /etc/group
+mkdir -p /home/developer
+chown 1000:1000 /home/developer /workspace
+chmod 700 /home/developer
+for mod in nls_cp437 nls_iso8859-1 nls_utf8 fat vfat; do
+    insmod "/modules/$mod.ko" || fail "filesystem driver missing"
+done
+if [ -b /dev/vdb ]; then
+    mount -t vfat -o nodev,nosuid,iocharset=iso8859-1,utf8,uid=1000,gid=1000,umask=0077,flush,sync /dev/vdb /workspace ||
+        fail "could not mount the workspace"
+fi
+
+[ -b /dev/vda ] || fail "missing command-line tools"
+mount -t vfat -o ro,nodev,nosuid,exec,iocharset=iso8859-1,utf8,umask=0022 /dev/vda /opt/codex ||
+    fail "could not read the command-line tools"
+stty rows "$rows" cols "$cols" sane
+if [ "$mode" = interactive ] && [ -c /dev/vport0p1 ]; then
+    (
+        while read -r height width; do
+            case "$height$width" in *[!0-9]*) continue ;; esac
+            [ "$height" -ge 8 ] && [ "$height" -le 120 ] &&
+                [ "$width" -ge 20 ] && [ "$width" -le 300 ] &&
+                stty rows "$height" cols "$width" </dev/hvc0
+        done
+    ) </dev/vport0p1 >/dev/null 2>&1 &
+fi
+export PATH=/opt/codex/bin:/opt/codex/codex-path:/opt/codex/codex-resources:/bin:/usr/bin:/sbin:/usr/sbin
+export HOME=/home/developer
+cd /workspace || fail "no workspace"
+case "$mode" in
+    version) setsid -c su developer -c 'exec /opt/codex/bin/codex --version' ;;
+    help) setsid -c su developer -c 'NO_COLOR=1 exec /opt/codex/bin/codex --help' ;;
+    *) setsid -c su developer -c 'exec /opt/codex/bin/codex --no-daemon --no-alt-screen' ;;
+esac
+result=$?
+exec </dev/hvc0 >/dev/hvc0 2>&1
+printf '\036EXIT:%03d\037' "$result"
+sleep 0.1
+shutdown

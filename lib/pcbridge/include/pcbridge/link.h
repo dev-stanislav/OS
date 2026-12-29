@@ -5,7 +5,7 @@
 
 namespace pcbridge
 {
-enum class Helper { Graphics, Video, Apps };
+enum class Helper { Graphics, Video, Apps, Codex };
 
 struct Endpoint {
     int port = 0;
@@ -23,6 +23,7 @@ public:
     HostLink(const HostLink&) = delete;
     HostLink& operator=(const HostLink&) = delete;
     ~HostLink();
+    int descriptor() const { return fd; }
     bool open(const Endpoint& host);
     bool transfer(void* buffer, size_t size, bool sending, uint64_t until);
 };

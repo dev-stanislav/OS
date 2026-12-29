@@ -26,6 +26,17 @@ webview2-com-sys. The [Microsoft WebView2 Runtime](https://developer.microsoft.c
 is supplied by Windows or installed separately. Neither the loader nor the
 runtime is part of the guest OS. YouTube is loaded live over HTTPS.
 
+The optional local Codex kit is assembled by `tools/codexkit.py`. It downloads
+[OpenAI Codex CLI 0.162.1](https://github.com/openai/codex) (Apache-2.0),
+the [Alpine Linux 3.25.1](https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/)
+x86_64 minirootfs and Linux virtual kernel (GPL-2.0), plus
+[Git 2.56.1](https://git-scm.com/) (GPL-2.0) and the supporting Alpine packages.
+The distribution contains components with separate licenses, including BusyBox,
+musl, curl, OpenSSL, PCRE2 and zstd. The [Alpine package index](https://pkgs.alpinelinux.org/)
+links to their source and licensing information. The binaries are downloaded
+on demand and are not vendored here. Windows desktop clients are installed
+separately by the user.
+
 Bootable images additionally contain GRUB 2 (GPL 3 or later), built and shipped
 by the machine which runs `make iso` or `make disk`; its source is available from
 <https://www.gnu.org/software/grub/>. GRUB only loads the kernel and is not linked
