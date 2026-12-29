@@ -147,3 +147,80 @@ def test_session(context):
         wait_app(vm, "files", False)
         wait_app(vm, "loginwindow")
         power_off(vm)
+
+
+def wait_file(vm, path, present=True):
+    end = time.monotonic() + 10
+    while True:
+        vm.run("test -f " + path)
+        if (vm.status == 0) == present:
+            return
+        if time.monotonic() >= end:
+            raise AssertionError("expected " + path + (" to exist" if present else " to be removed"))
+        time.sleep(.2)
+
+
+def login(vm):
+    shell(vm)
+    wait_app(vm, "loginwindow")
+    wait_pixel(vm, 586, 523, lambda r, g, b: min(r, g, b) > 227)
+    vm.type_text("user\n")
+    wait_app(vm, "luma")
+    wait_desktop(vm)
+    time.sleep(.4)
+
+
+def test_desktop_files(context):
+    with context.vm("desktop-files", initrd=context.initrd, memory=768,
+                    cmdline="console=ttyS0", pointer="usb-tablet", net=None) as vm:
+        login(vm)
+        desktop = "/Users/user/Desktop/memo.txt"
+        documents = "/Users/user/Documents/memo.txt"
+        vm.click(167, 246)
+        vm.key("ctrl", "n")
+        time.sleep(.6)
+        vm.key("ctrl", "a")
+        vm.type_text("memo.txt\n")
+        wait_app(vm, "editor")
+        time.sleep(.9)
+        vm.type_text("desktop note")
+        vm.key("ctrl", "s")
+        time.sleep(.5)
+        vm.key("alt", "f4")
+        wait_app(vm, "editor", False)
+        assert vm.run("cat " + desktop, check=True) == "desktop note"
+
+        # File cuts must cross process boundaries. Undo must restore the data.
+        wait_pixel(vm, 1204, 365, lambda r, g, b: min(r, g, b) > 232)
+        time.sleep(.32)
+        vm.click(1216, 378)
+        time.sleep(.18)
+        vm.key("ctrl", "x")
+        time.sleep(.25)
+        vm.double_click(1216, 173)
+        wait_app(vm, "files")
+        wait_pixel(vm, 680, 365, lambda r, g, b: min(r, g, b) > 245)
+        time.sleep(.4)
+        vm.key("ctrl", "v")
+        wait_file(vm, documents)
+        wait_file(vm, desktop, False)
+        assert vm.run("cat " + documents, check=True) == "desktop note"
+        time.sleep(.4)
+        vm.key("ctrl", "z")
+        wait_file(vm, desktop)
+        wait_file(vm, documents, False)
+        time.sleep(.45)
+        vm.key("alt", "f4")
+        wait_app(vm, "files", False)
+
+        wait_pixel(vm, 1204, 365, lambda r, g, b: min(r, g, b) > 232)
+        time.sleep(.32)
+        vm.click(1216, 378)
+        time.sleep(.18)
+        vm.key("delete")
+        wait_file(vm, desktop, False)
+        time.sleep(.45)
+        vm.key("ctrl", "z")
+        wait_file(vm, desktop)
+        assert vm.run("cat " + desktop, check=True) == "desktop note"
+        power_off(vm)

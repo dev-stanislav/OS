@@ -16,6 +16,7 @@ struct Session {
     vector<base::AppInfo> installed;
     bool magnify = true, showIcons = true;
     string wallpaper;
+    std::function<void(const string&, const string&)> makeShortcut;
     std::function<void()> reloadWallpaper, reloadFiles, updateIcons, reloadDock, loadPins;
 };
 extern Session ui;

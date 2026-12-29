@@ -125,7 +125,10 @@ public:
         }
 
         if (moving) {
-            if (install(source, target, replace)) return done(source);
+            if (install(source, target, replace)) {
+                if (op_.onCommitted) op_.onCommitted(source, target);
+                return done(source);
+            }
             if (errno != EXDEV) return fail(what, source, errno);
             // Another file system: copy, then delete.  Find out now, not after
             // gigabytes, that the original cannot be deleted.
@@ -148,6 +151,7 @@ public:
         if (moving && !removeTree(source, st, false))
             return fail(tr("“%s” was copied, but the original could not be deleted. %s."),
                         failedAt_.empty() ? source : failedAt_, errno);
+        if (op_.onCommitted) op_.onCommitted(source, target);
         return report(true);
     }
 

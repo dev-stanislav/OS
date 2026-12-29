@@ -1,4 +1,6 @@
 #include <minikit/minikit.h>
+#include <minikit/fileactions.h>
+#include <atomic>
 #include <cerrno>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -45,10 +47,6 @@ string label(const string& path)
         if (n == "Music") return "Музика";
     }
     return pathName(path);
-}
-bool valid(const string& name)
-{
-    return !name.empty() && name != "." && name != ".." && name.size() <= 255 && name.find('/') == string::npos;
 }
 struct Preview final : View {
     Image image;
@@ -113,6 +111,24 @@ Image thumbnail(const string& file)
 class Files final : public View
 {
     Window* host;
+    FileActions actions;
+    TextField* address;
+    Button *favorite, *previewBtn, *cancelBtn;
+    struct Crumb {
+        string path;
+        Rect rect;
+    };
+    vector<Crumb> crumbs;
+    bool inspector = false;
+    static constexpr float trail = 42;
+    float previewWidth() const
+    {
+        return inspector ? std::clamp((bounds().w - side) * .44f, 0.f, 215.f) : 0;
+    }
+    vector<Item> results;
+    bool deep = false, pendingSearch = false, limited = false;
+    std::shared_ptr<std::atomic_bool> searchTask;
+    int prefWatch = 0;
     ListView* places;
     GridView* grid;
     TableView* table;
@@ -121,9 +137,9 @@ class Files final : public View
     vector<Place> pins;
     vector<Item> all, shown;
     Paths stack, cut;
-    string directory, query, notice;
+    string directory, query;
     int index = -1;
-    bool asGrid = true, hidden = false, sync = false, busy = false;
+    bool asGrid = true, hidden = false, sync = false;
     std::unique_ptr<FileWatch> watcher;
     struct Thumb {
         int64_t modified, size;
@@ -151,6 +167,7 @@ class Files final : public View
                          current->second.size == size) {
                          current->second.image = *result;
                          grid->invalidate();
+                         if (previewWidth()) invalidate();
                      }
                      decoding = false;
                      decodeNext();
@@ -194,7 +211,7 @@ class Files final : public View
         Paths old = keep ? selected() : Paths{};
         list()->clearSelection();
         shown.clear();
-        for (auto& item : all)
+        for (auto& item : deep ? results : all)
             if (query.empty() || base::matches(item.title, query) || base::matches(pathName(item.path), query))
                 shown.push_back(item);
         bool asc = table->sortAscending();
@@ -224,6 +241,8 @@ class Files final : public View
             return false;
         }
         if (!keep) {
+            address->setVisible(false);
+            stopSearch();
             query.clear();
             filter->setText("");
         }
@@ -267,11 +286,15 @@ class Files final : public View
     }
     void refresh()
     {
-        if (!busy && !list()->editing()) read(directory, true);
+        if (actions.busy() || list()->editing()) return;
+        if (deep)
+            findBelow();
+        else
+            read(directory, true);
     }
     void go(string path, int position = -1)
     {
-        if (busy) return;
+        if (actions.busy()) return;
         path = base::pathNormalize(path);
         if (!read(path, false)) return;
         if (position != -1)
@@ -287,6 +310,8 @@ class Files final : public View
         upBtn->setEnabled(directory != "/");
         folderBtn->setEnabled(!trash());
         newBtn->setEnabled(!trash());
+        favorite->setEnabled(!trash());
+        updateStar();
         sync = true;
         places->clearSelection();
         for (int i = 0; i < int(pins.size()); i++)
@@ -319,170 +344,42 @@ class Files final : public View
         host->setFocus(list());
         invalidate();
     }
-    void create(bool folder)
-    {
-        if (trash() || busy) return;
-        string here = directory;
-        string suggestion = base::uniqueName(here, folder ? "Нова папка" : "Текст.txt");
-        askText(host, folder ? "Нова папка" : "Новий документ", "Назва", suggestion,
-                [this, here, folder](bool ok, const string& name) {
-                    if (!ok) return;
-                    if (!valid(name)) {
-                        error("Виберіть іншу назву.");
-                        return;
-                    }
-                    string path = pathJoin(here, name);
-                    if (folder) {
-                        if (mkdir(path.c_str(), 0755) < 0) {
-                            error(base::errorText(errno));
-                            return;
-                        }
-                    } else {
-                        int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
-                        if (fd < 0) {
-                            error(base::errorText(errno));
-                            return;
-                        }
-                        close(fd);
-                    }
-                    if (here == directory) {
-                        query.clear();
-                        filter->setText("");
-                        refresh();
-                        select(path);
-                    }
-                    if (!folder) {
-                        auto result = base::launchApp("editor", {path});
-                        if (!result.ok) error(result.error);
-                    }
-                });
-    }
+    void create(bool folder) { actions.create(directory, folder); }
     void renameSelected()
     {
         auto paths = selected();
-        if (paths.size() != 1 || busy || trash()) return;
-        auto source = paths.front();
-        askText(host, "Перейменувати", "Нова назва", pathName(source),
-                [this, source](bool ok, const string& value) {
-                    if (!ok || pathName(source) == value) return;
-                    if (!valid(value)) {
-                        error("Виберіть іншу назву.");
-                        return;
-                    }
-                    string next = pathJoin(pathParent(source), value);
-                    struct stat st;
-                    if (lstat(next.c_str(), &st) == 0 || errno != ENOENT) {
-                        error("Така назва вже зайнята.");
-                        return;
-                    }
-                    if (rename(source.c_str(), next.c_str())) {
-                        error(base::errorText(errno));
-                        return;
-                    }
-                    refresh();
-                    select(next);
-                });
+        if (!trash() && paths.size() == 1) actions.renameItem(paths.front());
     }
-    void operation(string label, std::function<string()> task)
+    void transfer(const Paths& sources, const string& destination, bool move)
     {
-        if (busy) return;
-        busy = true;
-        notice = std::move(label);
-        invalidate();
-        auto result = std::make_shared<string>();
-        std::weak_ptr<int> guard = alive;
-        runAsync([result, task] { *result = task(); },
-                 [this, result, guard] {
-                     if (guard.expired()) return;
-                     busy = false;
-                     notice.clear();
-                     refresh();
-                     if (!result->empty()) error(*result);
-                 });
-    }
-    void transfer(Paths sources, string destination, bool move)
-    {
-        if (sources.empty() || busy) return;
-        if (destination == base::trashDir()) {
-            toTrash(sources);
-            return;
-        }
-        for (auto& p : sources) {
-            if (p == destination || base::startsWith(destination, p + "/")) {
-                error("Папку не можна перенести всередину себе.");
-                return;
-            }
-        }
         if (move) cut.clear();
-        operation(move ? "Переміщення…" : "Копіювання…", [sources, destination, move] {
-            base::FileOperation op;
-            op.onConflict = [](const string&) { return base::Conflict::KeepBoth; };
-            bool ok = move ? op.move(sources, destination) : op.copy(sources, destination);
-            return ok ? string() : op.error;
-        });
+        actions.transfer(sources, destination, move);
     }
     void copy(bool move)
     {
         auto paths = selected();
         if (paths.empty() || (move && trash())) return;
         cut = move ? paths : Paths{};
-        clipboard::set(DataBundle::files(paths));
-        invalidate();
+        actions.copy(paths, move);
+        grid->invalidate();
     }
-    void paste()
+    void paste() { actions.paste(directory); }
+    void toTrash(const Paths& paths) { if (!trash()) actions.recycle(paths); }
+    void restore() { if (trash()) actions.restore(selected()); }
+    void empty() { if (trash()) actions.empty(); }
+    void another(const string& path)
     {
-        if (busy || trash()) return;
-        string here = directory;
-        std::weak_ptr<int> guard = alive;
-        clipboard::get("text/uri-list", [this, here, guard](string data) {
-            if (guard.expired()) return;
-            DataBundle b;
-            b.set("text/uri-list", std::move(data));
-            auto paths = b.filePaths();
-            transfer(paths, here, paths == cut);
-        });
+        auto r = base::launchApp("files", {path});
+        if (!r.ok) error(r.error);
     }
-    void toTrash(const Paths& paths)
+    void console(const string& here)
     {
-        if (paths.empty() || busy || trash()) return;
-        operation("Переміщення в кошик…", [paths] {
-            string why;
-            base::moveToTrash(paths, &why);
-            return why;
-        });
-    }
-    void restore()
-    {
-        if (!trash()) return;
-        auto paths = selected();
-        operation("Відновлення…", [paths] {
-            string why;
-            for (auto& p : paths)
-                if (!base::restoreFromTrash(pathName(p), &why)) break;
-            return why;
-        });
-    }
-    void empty()
-    {
-        if (!trash() || busy) return;
-        showAlert(host,
-                  {.title = "Спорожнити кошик?",
-                   .message = "Усі файли в кошику буде видалено назавжди.",
-                   .buttons = {"Скасувати", "Видалити"},
-                   .cancel = 0,
-                   .destructive = true},
-                  [this](int n, bool) {
-                      if (n == 1)
-                          operation("Очищення кошика…", [] {
-                              string reason;
-                              base::emptyTrash(&reason);
-                              return reason;
-                          });
-                  });
+        auto r = base::launchApp("terminal", {"--cwd=" + here});
+        if (!r.ok) error(r.error);
     }
     void open(int i)
     {
-        if (!inside(i) || busy) return;
+        if (!inside(i) || actions.busy()) return;
         auto item = shown[i];
         if (trash() && item.kind != "image") {
             showAlert(host,
@@ -495,12 +392,14 @@ class Files final : public View
                       });
             return;
         }
-        if (item.dir && !item.app) {
+        item.path = resolveShortcut(item.path);
+        if (item.dir && !item.app && !base::endsWith(item.path, ".miniapp")) {
             go(item.path);
             return;
         }
         if (item.kind == "image") {
             picture(host, item.path);
+            base::addRecent(item.path);
             return;
         }
         auto r = base::openPath(item.path);
@@ -509,17 +408,39 @@ class Files final : public View
     void info(int i)
     {
         if (!inside(i)) return;
-        auto& item = shown[i];
-        string detail = item.path + "\n" + base::formatDateShort(item.modified);
-        if (!item.dir) detail += "   •   " + base::humanSize(item.size);
-        showAlert(host, {.title = item.title, .message = detail, .buttons = {"Гаразд"}}, [](int, bool) {});
+        actions.properties(shown[i].path);
     }
     Menu menu(int i)
     {
         Menu m;
         if (inside(i)) {
             m.items.emplace_back("Відкрити", [this, i] { open(i); });
-            m.items.emplace_back("Властивості", [this, i] { info(i); });
+            auto entry = shown[i];
+            auto path = entry.path;
+            if (entry.dir && !entry.app && !trash()) {
+                m.items.emplace_back("Відкрити в новому вікні", [this, path] { another(path); });
+                m.items.emplace_back("Відкрити в терміналі", [this, path] { console(path); });
+            }
+            if (deep)
+                m.items.emplace_back("Показати в папці", [this, path] {
+                    go(pathParent(path));
+                    select(path);
+                });
+            if (!entry.dir && !trash()) {
+                vector<MenuItem> apps;
+                for (auto& a : base::appsForFile(path))
+                    apps.emplace_back(a.name, [this, path, id = a.id] {
+                        auto r = base::launchApp(id, {resolveShortcut(path)});
+                        if (!r.ok) error(r.error);
+                    }, Shortcut(), Icon(a.icon));
+                if (!apps.empty()) m.items.emplace_back("Відкрити за допомогою", apps);
+            }
+            m.items.emplace_back("Властивості", [this, path] { actions.properties(path); }, "Alt+Enter");
+            m.items.emplace_back("Скопіювати шлях", [path] { clipboard::setText(path); });
+            if (!trash())
+                m.items.emplace_back("Ярлик на робочому столі", [this, entry] {
+                    actions.shortcut(entry.path, entry.title);
+                });
             if (shown[i].kind == "image" && !trash()) {
                 string file = shown[i].path;
                 m.items.emplace_back("Зробити тлом робочого столу", [this, file] {
@@ -553,6 +474,8 @@ class Files final : public View
             m.items.emplace_back("Нова папка…", [this] { create(true); }, "Ctrl+Shift+N");
             m.items.emplace_back("Новий документ…", [this] { create(false); }, "Ctrl+N");
             m.items.emplace_back("Вставити", [this] { paste(); }, "Ctrl+V");
+            if (actions.canUndo()) m.items.emplace_back("Скасувати дію", [this] { actions.undo(); }, "Ctrl+Z");
+            m.items.emplace_back("Термінал у цій папці", [this] { console(directory); }, "Ctrl+Shift+T");
             m.items.push_back(MenuItem::line());
             m.items.emplace_back(
                 hidden ? "Сховати приховані" : "Показати приховані",
@@ -571,9 +494,20 @@ class Files final : public View
         c->searchText = [this](int i) { return shown[i].title; };
         c->onActivate = [this](int i) { open(i); };
         c->itemMenu = [this](int i) { return menu(i); };
-        c->onSelect = [this] { invalidate({0, bounds().h - bottom, bounds().w, bottom}); };
+        c->onSelect = [this] {
+            invalidate({0, bounds().h - bottom, bounds().w, bottom});
+            if (previewWidth()) invalidate({bounds().w - previewWidth(), 0, previewWidth(), bounds().h});
+        };
         c->onKey = [this](const KeyEvent& e) {
-            if (e.is(KEY_BACKSPACE)) {
+            if (e.is(KEY_ESC) && actions.cancellable())
+                actions.cancel();
+            else if (e.is(KEY_ESC) && !query.empty())
+                clearQuery();
+            else if (e.is(KEY_Z, {.ctrl = true}))
+                actions.undo();
+            else if (e.is(KEY_ENTER, {.alt = true}))
+                info(list()->current());
+            else if (e.is(KEY_BACKSPACE)) {
                 if (directory != "/") go(pathParent(directory));
             } else if (e.is(KEY_DELETE))
                 toTrash(selected());
@@ -596,23 +530,43 @@ class Files final : public View
             return true;
         };
         c->dragData = [this](const std::set<int>&) { return DataBundle::files(selected()); };
-        c->dragActions = DropCopy;
+        c->dragActions = DropCopy | DropMove;
         c->canDrop = [this](int i, const DragEvent& e) {
-            if (busy || trash() || !e.data || !e.data->has("text/uri-list") || (inside(i) && !shown[i].dir))
+            if (actions.busy() || trash() || !e.data || !e.data->has("text/uri-list") ||
+                (inside(i) && (!shown[i].dir || shown[i].app)))
                 return DropNone;
-            return DropCopy;
+            return e.mods.shift && (e.offered & DropMove) ? DropMove : DropCopy;
         };
         c->onDrop = [this](int i, const DragEvent& e) {
-            if (e.data) transfer(e.data->filePaths(), inside(i) ? shown[i].path : directory, false);
-            return DropCopy;
+            bool move = e.mods.shift && (e.offered & DropMove);
+            if (e.data) transfer(e.data->filePaths(), inside(i) ? shown[i].path : directory, move);
+            return move ? DropMove : DropCopy;
         };
     }
-    void sidebar()
+    void updateStar()
     {
-        places = add<ListView>();
-        places->sidebar = true;
-        places->rowHeight = 34;
-        places->iconSize = 19;
+        auto paths = base::Prefs("files").getList("favorites");
+        favorite->toggled = std::find(paths.begin(), paths.end(), directory) != paths.end();
+        favorite->tooltip = favorite->toggled ? "Прибрати з обраного" : "Додати до обраного";
+        favorite->invalidate();
+    }
+    void toggleFavorite(const string& path)
+    {
+        if (path == base::trashDir()) return;
+        bool changed = base::Prefs("files").update("favorites", [path](string* value) {
+            auto paths = base::Prefs::parseList(*value);
+            auto it = std::find(paths.begin(), paths.end(), path);
+            if (it == paths.end()) paths.push_back(path);
+            else paths.erase(it);
+            *value = base::Prefs::formatList(paths);
+            return true;
+        });
+        if (!changed) error("Не вдалося зберегти обране.");
+        loadPlaces();
+    }
+    void loadPlaces()
+    {
+        sync = true;
         pins = {{"", "Обране", ""},
                 {base::homeDir(), "Домівка", "home"},
                 {base::userDir("Desktop"), "Робочий стіл", "desktop"},
@@ -626,6 +580,12 @@ class Files final : public View
                 {"/Users/Shared", "Спільні", "folder-shared"},
                 {"/System/Library/Wallpapers", "Шпалери", "wallpaper"},
                 {base::trashDir(), "Кошик", "trash"}};
+        auto saved = base::Prefs("files").getList("favorites");
+        if (!saved.empty()) {
+            pins.push_back({"", "Закріплені папки", ""});
+            for (auto& path : saved)
+                if (!path.empty() && path[0] == '/') pins.push_back({path, label(path), "star"});
+        }
         vector<ListItem> items;
         for (auto& pin : pins) {
             ListItem row;
@@ -635,6 +595,34 @@ class Files final : public View
             items.push_back(row);
         }
         places->setItems(std::move(items));
+        places->clearSelection();
+        for (int i = 0; i < int(pins.size()); i++)
+            if (!directory.empty() && pins[i].path == directory) places->select(i);
+        sync = false;
+        updateStar();
+    }
+    void sidebar()
+    {
+        places = add<ListView>();
+        places->sidebar = true;
+        places->rowHeight = 34;
+        places->iconSize = 19;
+        loadPlaces();
+        auto prefs = std::make_shared<base::Prefs>("files");
+        if (int fd = prefs->watchFd(); fd >= 0)
+            prefWatch = watchFd(fd, true, false, [this, prefs] {
+                if (prefs->reload()) loadPlaces();
+            });
+        places->itemMenu = [this](int i) {
+            Menu m;
+            if (i < 0 || i >= int(pins.size()) || pins[i].path.empty()) return m;
+            string path = pins[i].path;
+            m.items.emplace_back("Відкрити в новому вікні", [this, path] { another(path); });
+            if (pins[i].icon == "star")
+                m.items.emplace_back("Відкріпити", [this, path] { toggleFavorite(path); });
+            m.items.emplace_back("Властивості", [this, path] { actions.properties(path); });
+            return m;
+        };
         places->onSelect = [this] {
             int i = places->current();
             if (!sync && i >= 0 && !pins[i].path.empty()) go(pins[i].path);
@@ -652,18 +640,185 @@ class Files final : public View
     }
     void switchTo()
     {
-        askText(host, "Перейти до папки", "Шлях", directory, [this](bool ok, const string& input) {
-            if (!ok || input.empty()) return;
-            string path = input;
-            if (path == "~") path = base::homeDir();
-            if (base::startsWith(path, "~/")) path = pathJoin(base::homeDir(), path.substr(2));
-            if (path[0] != '/') path = pathJoin(directory, path);
-            revealPath(base::pathNormalize(path));
+        address->setText(directory);
+        address->setVisible(true);
+        address->focus();
+        address->selectAll();
+        invalidate();
+    }
+    void leaveAddress()
+    {
+        address->setVisible(false);
+        host->setFocus(list());
+        invalidate();
+    }
+    void openAddress(string path)
+    {
+        if (path.empty()) return leaveAddress();
+        if (path == "~") path = base::homeDir();
+        if (base::startsWith(path, "~/")) path = pathJoin(base::homeDir(), path.substr(2));
+        if (path[0] != '/') path = pathJoin(directory, path);
+        path = base::pathNormalize(path);
+        if (!base::exists(path)) return error("Об’єкт не знайдено.\n" + path);
+        leaveAddress();
+        revealPath(path);
+    }
+    void stopSearch()
+    {
+        if (searchTask) searchTask->store(true);
+        searchTask.reset();
+        results.clear();
+        pendingSearch = limited = deep = false;
+        cancelBtn->setVisible(actions.cancellable());
+    }
+    void clearQuery()
+    {
+        stopSearch();
+        query.clear();
+        filter->setText("");
+        read(directory, true);
+        list()->focus();
+    }
+    void findBelow()
+    {
+        if (query.empty() || trash()) {
+            if (!shown.empty()) {
+                list()->focus();
+                list()->select(0);
+            }
+            return;
+        }
+        stopSearch();
+        deep = pendingSearch = true;
+        cancelBtn->setVisible(true);
+        show();
+        auto stop = searchTask = std::make_shared<std::atomic_bool>(false);
+        auto matches = std::make_shared<vector<Item>>();
+        auto truncated = std::make_shared<bool>(false);
+        std::weak_ptr<int> guard = alive;
+        // Never walk through shortcuts or into device nodes. The next
+        // keystroke cancels the worker, including a stale completion.
+        runAsync([matches, stop, truncated, dir = directory, key = query, hidden = hidden] {
+            Paths dirs{dir};
+            int count = 0;
+            for (size_t k = 0; k < dirs.size() && !stop->load(); k++) {
+                string here = dirs[k];
+                vector<base::DirEntry> entries;
+                if (!base::listDir(here, &entries, hidden)) continue;
+                for (auto& e : entries) {
+                    if (stop->load()) return;
+                    if (++count > 16000 || matches->size() >= 500) {
+                        *truncated = true;
+                        return;
+                    }
+                    string path = e.path(here);
+                    bool app = e.directory && base::endsWith(path, ".miniapp");
+                    if (e.directory && !app && !e.link && path != "/dev" && path != base::trashDir())
+                        dirs.push_back(path);
+                    if (!base::matches(e.name, key) && !(e.directory && base::matches(label(path), key))) continue;
+                    Item item;
+                    item.title = e.directory ? label(path) : e.name;
+                    item.path = path;
+                    item.dir = e.directory;
+                    item.modified = e.st.st_mtime;
+                    item.size = e.st.st_size;
+                    item.app = app;
+                    item.kind = e.directory ? "folder" : base::fileType(path, false).kind;
+                    matches->push_back(std::move(item));
+                }
+            }
+        }, [this, matches, guard, stop, truncated] {
+            if (guard.expired() || stop->load()) return;
+            pendingSearch = false;
+            limited = *truncated;
+            results = std::move(*matches);
+            for (auto& item : results) item.icon = Icon::forFile(item.path, item.dir);
+            show();
+            if (!shown.empty()) list()->select(0);
+            list()->focus();
         });
+    }
+    void togglePreview()
+    {
+        inspector = !inspector;
+        previewBtn->toggled = inspector;
+        previewBtn->invalidate();
+        base::Prefs("files").set("preview", inspector);
+        relayout();
+        invalidate();
+    }
+    void breadcrumbs(Painter& p)
+    {
+        crumbs.clear();
+        auto& t = theme();
+        float right = bounds().w - 92;
+        Rect area{side + 10, 6, right - side - 10, trail - 12};
+        p.fill(area, 10, t.field);
+        p.stroke(area, 10, 1, t.separator);
+        if (address->visible()) return;
+        auto font = t.bodyStrong;
+        vector<string> paths;
+        for (string path = directory; !path.empty() && paths.size() < 64; path = pathParent(path)) {
+            paths.push_back(path);
+            if (path == "/") break;
+        }
+        float space = area.w - 14;
+        for (auto& path : paths) {
+            float width = std::min(172.f, font.width(label(path)) + 21);
+            if (!crumbs.empty() && space < width) break;
+            width = std::min(width, space);
+            crumbs.push_back({path, {0, area.y + 1, width, area.h - 2}});
+            space -= width + 13;
+        }
+        float x = area.x + 5;
+        for (int i = int(crumbs.size()) - 1; i >= 0; i--) {
+            auto& c = crumbs[i];
+            c.rect.x = x;
+            p.text(label(c.path), c.rect.inset({3, 0}), font, i ? t.textSecondary : t.text, TextAlign::Center);
+            if (i) p.icon("symbols/chevron-right", {c.rect.right(), 15, 12, 12}, t.textTertiary);
+            x = c.rect.right() + 13;
+        }
+    }
+    void details(Painter& p)
+    {
+        float width = previewWidth();
+        if (!width) return;
+        auto b = bounds();
+        auto& t = theme();
+        Rect area{b.w - width, trail, width, b.h - trail - bottom};
+        p.vline(area.x, area.y, area.h, t.separator);
+        int i = list()->current();
+        if (!inside(i) || !list()->selected().count(i)) {
+            p.text("Виберіть об’єкт", area, t.body, t.textSecondary, TextAlign::Center);
+            return;
+        }
+        auto& item = shown[i];
+        Rect box{area.x + 16, area.y + 12, area.w - 32, std::min(142.f, area.h * .35f)};
+        if (auto image = preview(item))
+            p.imageFit(image, box, 9);
+        else
+            p.icon(item.icon, box.centered({std::min(92.f, box.h), std::min(92.f, box.h)}));
+        Rect line{box.x, box.bottom() + 9, box.w, 24};
+        p.text(item.title, line, t.bodyStrong, t.text, TextAlign::Center, true);
+        string detail = item.dir ? (item.app ? "Програма" : "Папка") : base::humanSize(item.size);
+        p.text(detail, line.offset(0, 25), t.body, t.textSecondary, TextAlign::Center);
+        p.text(base::formatDateShort(item.modified), line.offset(0, 48), t.body, t.textSecondary, TextAlign::Center);
+        p.text(base::pathDisplay(pathParent(item.path)), line.offset(0, 71), t.caption,
+               t.textSecondary, TextAlign::Center, true);
+        if (item.kind == "text" || item.kind == "code") {
+            string text;
+            struct stat st{};
+            Rect excerpt{box.x, line.y + 110, box.w, area.bottom() - line.y - 119};
+            if (excerpt.h >= 32 && lstat(item.path.c_str(), &st) == 0 && S_ISREG(st.st_mode) &&
+                item.size <= 65536 && base::readFile(item.path, &text, 65536) && base::utf8Valid(text)) {
+                p.clip(excerpt);
+                p.textBox(text, excerpt, t.body, t.textSecondary, TextAlign::Left, 8);
+            }
+        }
     }
 
 public:
-    explicit Files(Window* w) : host(w)
+    explicit Files(Window* w) : host(w), actions(w)
     {
         base::makeDirs(base::trashDir(), 0700);
         w->setSidebarWidth(side);
@@ -683,19 +838,42 @@ public:
         filter->clearButton = true;
         filter->icon = "symbols/search";
         filter->onChange = [this](const string& s) {
+            stopSearch();
             query = s;
             show();
         };
-        filter->onCancel = [this] {
-            query.clear();
-            filter->setText("");
-            show();
-            list()->focus();
+        filter->onCancel = [this] { clearQuery(); };
+        filter->onSubmit = [this](const string&) { findBelow(); };
+        filter->tooltip = "Enter шукає також у підпапках";
+        address = add<TextField>();
+        address->setVisible(false);
+        address->onSubmit = [this](const string& s) { openAddress(s); };
+        address->onCancel = [this] { leaveAddress(); };
+        favorite = add<Button>(Icon("symbols/star"), "Додати до обраного", [this] { toggleFavorite(directory); });
+        inspector = base::Prefs("files").getBool("preview", false);
+        previewBtn = add<Button>(Icon("symbols/sidebar-right"), "Перегляд  Alt+P", [this] { togglePreview(); });
+        previewBtn->toggled = inspector;
+        cancelBtn = add<Button>(Icon("symbols/close-circle"), "Скасувати", [this] {
+            if (actions.cancellable()) actions.cancel();
+            else if (deep) clearQuery();
+        });
+        cancelBtn->setVisible(false);
+        actions.onChange = [this](const string& path) {
+            if (!path.empty() && pathParent(path) == directory && !query.empty()) clearQuery();
+            else refresh();
+            if (!path.empty()) {
+                select(path);
+                host->setFocus(list());
+            }
         };
-        filter->onSubmit = [this](const string&) {
-            if (!shown.empty()) {
-                list()->focus();
-                list()->select(0);
+        actions.onProgress = [this] {
+            cancelBtn->setVisible(deep || actions.cancellable());
+            invalidate({0, bounds().h - bottom, bounds().w, bottom});
+        };
+        clipboard::onChange = [this] {
+            if (!clipboard::has("application/x-minios-cut-files")) {
+                cut.clear();
+                grid->invalidate();
             }
         };
         sidebar();
@@ -716,6 +894,9 @@ public:
         };
         table->icon = [this](int i, int column) { return column == 0 ? shown[i].icon : Icon{}; };
         table->onSort = [this](int, bool) { show(true); };
+        grid->info = [this](int i) {
+            return deep ? base::pathName(pathParent(shown[i].path)) : string();
+        };
         grid->iconSize = 70;
         grid->cell = {116, 115};
         grid->item = [this](int i) {
@@ -728,6 +909,11 @@ public:
         w->addShortcut("Alt+Right", [this] { history(1); });
         w->addShortcut("Alt+Up", [this] { go(pathParent(directory)); });
         w->addShortcut("Ctrl+L", [this] { switchTo(); });
+        w->addShortcut("Alt+D", [this] { switchTo(); });
+        w->addShortcut("Ctrl+D", [this] { toggleFavorite(directory); });
+        w->addShortcut("Alt+P", [this] { togglePreview(); });
+        w->addShortcut("Ctrl+Shift+E", [this] { another(directory); });
+        w->addShortcut("Ctrl+Shift+T", [this] { console(directory); });
         w->addShortcut("Ctrl+F", [this] {
             filter->focus();
             filter->selectAll();
@@ -745,10 +931,11 @@ public:
         });
         w->addShortcut("Ctrl+Shift+N", [this] { create(true); });
         w->addShortcut("Ctrl+N", [this] { create(false); });
-        w->onClose = [this] { return !busy; };
+        w->onClose = [this] { return !actions.busy(); };
         Application::get().setMenus(
             {{"Файл",
               vector<MenuItem>{
+                  {"Нове вікно", [this] { another(directory); }, "Ctrl+Shift+E"},
                   {"Нова папка…", [this] { create(true); }, "Ctrl+Shift+N"},
                   {"Новий документ…", [this] { create(false); }, "Ctrl+N"},
                   MenuItem::line(),
@@ -758,14 +945,25 @@ public:
                   {"До кошика", [this] { toTrash(selected()); }, "Delete"},
                   MenuItem("Відновити", [this] { restore(); }).enableIf([this] { return trash(); }),
                   MenuItem("Спорожнити кошик…", [this] { empty(); }).enableIf([this] { return trash(); })}},
-             {"Редагування", vector<MenuItem>{{"Скопіювати", [this] { copy(false); }, "Ctrl+C"},
+             {"Редагування", vector<MenuItem>{MenuItem("Скасувати дію", [this] { actions.undo(); })
+                                                  .enableIf([this] { return actions.canUndo(); }),
+                                              {"Скопіювати", [this] { copy(false); }, "Ctrl+C"},
                                               {"Вирізати", [this] { copy(true); }, "Ctrl+X"},
                                               {"Вставити", [this] { paste(); }, "Ctrl+V"}}},
              {"Перехід", vector<MenuItem>{{"Перейти до папки…", [this] { switchTo(); }, "Ctrl+L"},
+                                          {"Термінал у цій папці", [this] { console(directory); }, "Ctrl+Shift+T"},
+                                          {"Додати до обраного", [this] { toggleFavorite(directory); }, "Ctrl+D"},
+                                          {"Панель перегляду", [this] { togglePreview(); }, "Alt+P"},
                                           {"Домівка", [this] { go(base::homeDir()); }},
                                           {"Кошик", [this] { go(base::trashDir()); }}}}});
     }
-    ~Files() override { alive.reset(); }
+    ~Files() override
+    {
+        alive.reset();
+        if (searchTask) searchTask->store(true);
+        if (prefWatch) unwatchFd(prefWatch);
+        clipboard::onChange = {};
+    }
     void revealPath(const string& path)
     {
         if (base::isDirectory(path))
@@ -781,7 +979,11 @@ public:
     {
         auto b = bounds();
         places->setFrame({8, 9, side - 16, b.h - 18});
-        Rect content{side, 0, b.w - side, b.h - bottom};
+        Rect content{side, trail, b.w - side - previewWidth(), b.h - bottom - trail};
+        address->setFrame({side + 10, 6, b.w - side - 102, 30});
+        favorite->setFrame({b.w - 86, 5, 36, 32});
+        previewBtn->setFrame({b.w - 46, 5, 36, 32});
+        cancelBtn->setFrame({b.w - 39, b.h - bottom + 1, 31, bottom - 2});
         grid->setFrame(content);
         table->setFrame(content);
     }
@@ -789,15 +991,46 @@ public:
     {
         auto b = bounds();
         p.fill({side, 0, b.w - side, b.h}, theme().content);
+        breadcrumbs(p);
+        p.save();
+        details(p);
+        p.restore();
+        p.hline(side, trail - 1, b.w - side, theme().separator);
         p.hline(side, b.h - bottom, b.w - side, theme().separator);
         string n = std::to_string(shown.size());
-        string summary = notice.empty() ? ("Об’єктів  " + n) : notice;
-        if (!list()->selected().empty() && !busy)
+        string summary = "Об’єктів  " + n;
+        if (!list()->selected().empty())
             summary = "Вибрано  " + std::to_string(list()->selected().size()) + " / " + n;
-        p.text(base::pathDisplay(directory), {side + 16, b.h - bottom, b.w - side - 197, bottom}, theme().body,
+        if (deep) summary = pendingSearch ? "Пошук…" : "Збігів  " + n + (limited ? " +" : "");
+        if (actions.busy()) summary = actions.status();
+        float end = b.w - (cancelBtn->visible() ? 44 : 15);
+        float width = std::min((b.w - side) * .65f, theme().body.width(summary) + 8);
+        string path = base::pathDisplay(directory);
+        if (deep) path = "Усі підпапки  ·  " + path;
+        p.text(path, {side + 16, b.h - bottom, end - width - side - 24, bottom}, theme().body,
                theme().textSecondary, TextAlign::Left, true);
-        p.text(summary, {b.w - 175, b.h - bottom, 157, bottom}, theme().body, theme().textSecondary,
+        p.text(summary, {end - width, b.h - bottom, width, bottom}, theme().body, theme().textSecondary,
                TextAlign::Right);
+    }
+    bool mouseDown(const MouseEvent& e) override
+    {
+        if (e.button == 4 || e.button == 5) {
+            history(e.button == 4 ? -1 : 1);
+            return true;
+        }
+        if (e.pos.x < side || e.pos.y >= trail || e.button != 1) return false;
+        for (auto& step : crumbs)
+            if (step.rect.contains(e.pos) && step.path != directory) {
+                go(step.path);
+                return true;
+            }
+        switchTo();
+        return true;
+    }
+    Cursor cursorAt(Point p) override
+    {
+        if (p.y < trail && p.x > side) return Cursor::Hand;
+        return Cursor::Arrow;
     }
     void paintOver(Painter& p) override
     {
@@ -805,7 +1038,8 @@ public:
         auto area = grid->frame();
         p.icon(query.empty() ? "symbols/folder" : "symbols/search", area.centered({46, 46}).offset(0, -30),
                theme().textTertiary);
-        p.text(query.empty() ? (trash() ? "Кошик порожній" : "Папка порожня") : "Нічого не знайдено",
+        p.text(pendingSearch ? "Пошук у підпапках…" :
+               query.empty() ? (trash() ? "Кошик порожній" : "Папка порожня") : "Нічого не знайдено",
                area.offset(0, 15), theme().headline, theme().textSecondary, TextAlign::Center);
     }
 };
@@ -815,7 +1049,7 @@ void install(Application& app)
     auto area = app.workArea();
     auto* w = Window::create({.title = "Файли",
                               .size = {std::min(960.f, area.w - 60), std::min(600.f, area.h - 42)},
-                              .minSize = {644, 370},
+                              .minSize = {612, 365},
                               .style = WindowStyle::Unified,
                               .autosave = "files"});
     auto* view = w->setContent<Files>(w);

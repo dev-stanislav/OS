@@ -1,4 +1,6 @@
 #include "desktop.h"
+#include <minikit/fileactions.h>
+#include <cmath>
 #include <sys/stat.h>
 
 namespace luma
@@ -9,70 +11,135 @@ const string folder = "Desktop";
 struct Item {
     string name, path;
     Icon icon;
-    Point pos;
+    Point pos{};
+    bool pinned = false, link = false, directory = false;
     Rect hit() const { return {pos.x, pos.y, 106, 92}; }
 };
 class Background final : public View
 {
     Image wallpaper;
     vector<Item> items;
-    int selected = -1;
-    Point grab{};
-    bool dragging = false, moved = false;
-    std::unique_ptr<FileWatch> watch;
-    string path = base::pathJoin(base::homeDir(), folder);
-    int at(Point p) const
+    std::set<string> selected, anchor;
+    int current = -1, target = -1;
+    Point grab{}, origin{};
+    Rect band{};
+    bool dragging = false, moved = false, choosing = false;
+    std::unique_ptr<FileWatch> watch, trashWatch;
+    string path = base::userDir("Desktop");
+    FileActions actions;
+    using Paths = FileActions::Paths;
+    int at(Point p, int except = -1) const
     {
         for (int i = int(items.size()) - 1; i >= 0; i--)
-            if (items[i].hit().contains(p)) return i;
+            if (i != except && items[i].hit().contains(p)) return i;
         return -1;
     }
-    void newFolder()
+    Paths files() const
     {
-        auto name = base::uniqueName(path, "Нова папка");
-        askText(nullptr, "Нова папка", "Назва папки", name, [this](bool ok, const string& name) {
-            if (!ok || name.empty()) return;
-            if (name == "." || name == ".." || name.find('/') != string::npos ||
-                mkdir(base::pathJoin(path, name).c_str(), 0755))
-                message("Не вдалося створити папку", "Перевірте назву папки.");
-            else
-                reload();
-        });
+        Paths out;
+        for (auto& it : items)
+            if (!it.pinned && selected.count(it.path)) out.push_back(it.path);
+        return out;
     }
-    void reload()
+    void select(int i)
     {
+        selected.clear();
+        current = i;
+        if (i >= 0) selected.insert(items[i].path);
+        invalidate();
+    }
+    void activate(const string& file)
+    {
+        string actual = resolveShortcut(file);
+        for (auto& app : ui.installed)
+            if (app.bundle == actual) {
+                launch(app.id);
+                return;
+            }
+        open(actual);
+    }
+    void reload(const string& focus = "", bool arrange = false)
+    {
+        string before = current >= 0 ? items[current].path : "";
+        dragging = moved = choosing = false;
+        current = target = -1;
+        items.clear();
         if (!ui.showIcons) {
-            items.clear();
-            selected = -1;
+            selected.clear();
             invalidate();
             return;
         }
-        vector<Item> next;
         if (installedApp("files")) {
-            next.push_back({"MiniOS", "/", "files/disk", {}});
-            next.push_back(
-                {"Документи", base::pathJoin(base::homeDir(), "Documents"), "files/folder-documents", {}});
+            items.push_back({"MiniOS", "/", "files/disk", {}, true, false, true});
+            items.push_back({"Документи", base::userDir("Documents"), "files/folder-documents", {}, true, false, true});
+            auto icon = base::trashItems().empty() ? "apps/trash" : "apps/trash-full";
+            items.push_back({"Кошик", base::trashDir(), icon, {}, true, false, true});
         }
-        vector<base::DirEntry> files;
-        if (base::listDir(path, &files))
-            for (const auto& file : files) {
+        vector<base::DirEntry> content;
+        int rows = std::max(1, int((ui.screen.h - 138) / 98));
+        int capacity = rows * std::max(1, int(ui.screen.w / 110));
+        if (base::listDir(path, &content))
+            for (const auto& file : content) {
+                if (int(items.size()) >= capacity) break;
                 string p = file.path(path);
-                next.push_back({file.name, p, Icon::forFile(p, file.directory), {}});
+                Icon icon = Icon::forFile(p, file.directory);
+                if (file.link) {
+                    string real = resolveShortcut(p);
+                    icon = Icon::forFile(real, file.directory);
+                    for (auto& a : ui.installed)
+                        if (a.bundle == real) icon = Icon(a.icon);
+                }
+                items.push_back({file.name, p, icon, {}, false, file.link, file.directory});
             }
-        int n = std::max(1, int((ui.screen.h - 138) / 98));
-        base::Prefs pos("desktop-icons");
-        for (size_t j = 0; j < next.size(); j++) {
-            auto& it = next[j];
-            string key = base::hex(it.path.data(), it.path.size());
-            it.pos.x =
-                std::clamp(float(pos.getInt(("x" + key).c_str(), int(ui.screen.w) - 116 - 110 * int(j / n))), 0.f,
-                           ui.screen.w - 106);
-            it.pos.y = std::clamp(float(pos.getInt(("y" + key).c_str(), 48 + 98 * int(j % n))), panelHeight,
+        base::Prefs positions("desktop-icons");
+        std::set<string> keep;
+        std::map<string, string> reset;
+        for (int i = 0; i < int(items.size()); i++) {
+            auto& it = items[i];
+            auto key = base::hex(it.path.data(), it.path.size());
+            auto slot = [&](int cell) {
+                return Point{ui.screen.w - 116 - 110 * (cell / rows), 48.f + 98 * (cell % rows)};
+            };
+            auto cell = slot(i);
+            it.pos.x = std::clamp(float(positions.getInt(("x" + key).c_str(), int(cell.x))), 0.f, ui.screen.w - 106);
+            it.pos.y = std::clamp(float(positions.getInt(("y" + key).c_str(), int(cell.y))), panelHeight,
                                   ui.screen.h - 182);
+            if (arrange) {
+                it.pos = cell;
+                reset["x" + key] = std::to_string(int(cell.x));
+                reset["y" + key] = std::to_string(int(cell.y));
+            }
+            // A newly created document must not cover a manually placed one.
+            auto overlap = [&] {
+                for (int j = 0; j < i; j++)
+                    if (items[j].hit().inset(5).intersects(it.hit().inset(5))) return true;
+                return false;
+            };
+            for (int j = 0; j < capacity && overlap(); j++) it.pos = slot(j);
+            if (focus.empty() ? selected.count(it.path) != 0 : it.path == focus) {
+                keep.insert(it.path);
+                if (before == it.path || it.path == focus) current = i;
+            }
         }
-        items = std::move(next);
-        selected = -1;
+        if (!reset.empty()) positions.apply(reset);
+        selected = std::move(keep);
         invalidate();
+    }
+    void rename()
+    {
+        auto paths = files();
+        if (paths.size() == 1) actions.renameItem(paths.front());
+    }
+    void dragTarget(Point p)
+    {
+        int i = at(p, current);
+        if (i >= 0 && (!items[i].directory || items[i].link || items[i].path == "/" ||
+                       selected.count(items[i].path))) i = -1;
+        if (target != i) {
+            if (target >= 0) invalidate(items[target].hit());
+            target = i;
+            if (target >= 0) invalidate(items[target].hit());
+        }
     }
 
 public:
@@ -80,10 +147,14 @@ public:
     {
         focusable = true;
         base::makeDirs(path);
+        base::makeDirs(base::trashDir(), 0700);
         watch = std::make_unique<FileWatch>(path, [this] { reload(); });
+        trashWatch = std::make_unique<FileWatch>(base::trashDir(), [this] { reload(); });
+        actions.onChange = [this](const string& file) { reload(file); };
+        actions.onProgress = [this] { invalidate(); };
+        ui.makeShortcut = [this](const string& source, const string& name) { actions.shortcut(source, name); };
         ui.reloadFiles = [this] { reload(); };
         ui.reloadWallpaper = [this] {
-            // Custom pictures come from the user. Check dimensions before decoding.
             string bytes;
             int w = 0, h = 0;
             const char* type = nullptr;
@@ -111,76 +182,211 @@ public:
             auto& item = items[i];
             Rect hit = item.hit();
             if (!p.visible(hit)) continue;
-            if (selected == i) {
+            bool active = selected.count(item.path) || i == target;
+            if (active) {
                 p.fill(hit, 13, 0x48ffffff);
                 p.stroke(hit, 13, 1, 0xa8ffffff);
             }
             Rect image = hit.centered({62, 62}).offset(0, -10);
             p.icon(item.icon, image);
+            if (item.link) {
+                Rect marker{image.x + 4, image.bottom() - 19, 18, 18};
+                p.fill(marker, 5, 0xffffffff);
+                p.icon("symbols/arrow-up-right", marker.inset(2), 0xff096be6);
+            }
             Rect label = {hit.x + 2, hit.bottom() - 25, hit.w - 4, 22};
-            if (selected == i) p.fill(label, 6, theme().accent);
+            if (active) p.fill(label, 6, theme().accent);
             Font f{13, Weight::SemiBold};
             p.text(item.name, label.offset(0, 1), f, 0x99041a45, TextAlign::Center);
             p.text(item.name, label, f, 0xffffffff, TextAlign::Center);
         }
+        if (choosing && !band.empty()) {
+            p.fill(band, 4, 0x412578ff);
+            p.stroke(band, 4, 1, 0xcfffffff);
+        }
+        if (actions.busy()) {
+            auto r = Rect{bounds().center().x - 160, bounds().h - 153, 320, 36};
+            p.fill(r, 18, 0xce162139);
+            p.text(actions.status(), r.inset({9, 0}), theme().bodyStrong, 0xffffffff, TextAlign::Center);
+        }
     }
     bool mouseDown(const MouseEvent& e) override
     {
-        selected = at(e.pos);
-        dragging = moved = false;
-        invalidate();
-        if (selected >= 0 && e.button == 1) {
-            auto& item = items[selected];
+        int i = at(e.pos);
+        dragging = moved = choosing = false;
+        current = i;
+        if (e.button != 1) return false;
+        focus();
+        if (i < 0) {
+            if (!e.mods.ctrl) selected.clear();
+            choosing = true;
+            anchor = selected;
+            grab = e.pos;
+            band = {};
+        } else {
+            auto& item = items[i];
+            if (e.mods.ctrl || e.mods.shift) {
+                if (!selected.erase(item.path)) selected.insert(item.path);
+            } else if (!selected.count(item.path) || e.clicks == 2)
+                select(i);
             if (e.clicks == 2)
-                open(item.path);
-            else {
-                grab = {e.pos.x - item.pos.x, e.pos.y - item.pos.y};
+                activate(item.path);
+            else if (selected.count(item.path)) {
+                grab = e.pos;
+                origin = item.pos;
                 dragging = true;
             }
         }
+        invalidate();
         return true;
     }
     void mouseDrag(const MouseEvent& e) override
     {
-        if (!dragging || selected < 0) return;
-        auto& it = items[selected];
+        if (choosing) {
+            invalidate(band);
+            band = {std::min(e.pos.x, grab.x), std::min(e.pos.y, grab.y),
+                    std::abs(e.pos.x - grab.x), std::abs(e.pos.y - grab.y)};
+            for (auto& it : items) {
+                bool on = it.hit().intersects(band) || anchor.count(it.path);
+                if (on != bool(selected.count(it.path))) {
+                    if (on) selected.insert(it.path);
+                    else selected.erase(it.path);
+                    invalidate(it.hit());
+                }
+            }
+            invalidate(band);
+            return;
+        }
+        if (!dragging || current < 0) return;
+        auto& it = items[current];
         moved = true;
         invalidate(it.hit());
-        it.pos = {std::clamp(e.pos.x - grab.x, 0.f, bounds().w - 106),
-                  std::clamp(e.pos.y - grab.y, panelHeight, bounds().h - 182)};
+        it.pos = {std::clamp(origin.x + e.pos.x - grab.x, 0.f, bounds().w - 106),
+                  std::clamp(origin.y + e.pos.y - grab.y, panelHeight, bounds().h - 182)};
         invalidate(it.hit());
+        if (!it.pinned) dragTarget(e.pos);
     }
     void mouseUp(const MouseEvent&) override
     {
-        if (dragging && moved && selected >= 0) {
-            auto& it = items[selected];
-            auto key = base::hex(it.path.data(), it.path.size());
-            base::Prefs("desktop-icons")
-                .apply({{"x" + key, std::to_string(int(it.pos.x))}, {"y" + key, std::to_string(int(it.pos.y))}});
+        if (choosing) {
+            choosing = false;
+            invalidate();
+        }
+        if (dragging && moved && current >= 0) {
+            auto& it = items[current];
+            if (target >= 0 && !it.pinned) {
+                string to = items[target].path;
+                target = -1;
+                it.pos = origin;
+                actions.transfer(files(), to, true);
+            } else {
+                auto key = base::hex(it.path.data(), it.path.size());
+                base::Prefs("desktop-icons")
+                    .apply({{"x" + key, std::to_string(int(it.pos.x))}, {"y" + key, std::to_string(int(it.pos.y))}});
+            }
+            invalidate();
         }
         dragging = false;
     }
+    int dragOver(const DragEvent& e) override
+    {
+        if (!e.data || !e.data->has("text/uri-list") || actions.busy()) return DropNone;
+        current = -1;
+        dragTarget(e.pos);
+        return e.mods.shift && (e.offered & DropMove) ? DropMove : DropCopy;
+    }
+    void dragLeave() override { target = -1; invalidate(); }
+    int dropped(const DragEvent& e) override
+    {
+        int action = dragOver(e);
+        if (!action) return DropNone;
+        actions.transfer(e.data->filePaths(), target < 0 ? path : items[target].path, action == DropMove);
+        dragLeave();
+        return action;
+    }
     bool keyDown(const KeyEvent& e) override
     {
-        if (e.code == KEY_ENTER && selected >= 0) {
-            open(items[selected].path);
-            return true;
-        }
-        if (e.is(KEY_N, {.shift = true, .ctrl = true})) {
-            newFolder();
-            return true;
-        }
-        return false;
+        if (e.is(KEY_ENTER, {.alt = true}) && current >= 0)
+            actions.properties(items[current].path);
+        else if (e.is(KEY_ENTER) && current >= 0)
+            activate(items[current].path);
+        else if (e.is(KEY_N, {.shift = true, .ctrl = true}))
+            actions.create(path, true);
+        else if (e.is(KEY_N, {.ctrl = true}))
+            actions.create(path, false);
+        else if (e.is(KEY_F2))
+            rename();
+        else if (e.is(KEY_F5))
+            reload();
+        else if (e.is(KEY_C, {.ctrl = true}))
+            actions.copy(files(), false);
+        else if (e.is(KEY_X, {.ctrl = true}))
+            actions.copy(files(), true);
+        else if (e.is(KEY_V, {.ctrl = true}))
+            actions.paste(path);
+        else if (e.is(KEY_Z, {.ctrl = true}))
+            actions.undo();
+        else if (e.is(KEY_DELETE))
+            actions.recycle(files());
+        else if (e.is(KEY_A, {.ctrl = true})) {
+            selected.clear();
+            for (auto& it : items)
+                if (!it.pinned) selected.insert(it.path);
+            invalidate();
+        } else if (e.is(KEY_ESC)) {
+            actions.cancel();
+            select(-1);
+        } else if (!items.empty() && (e.is(KEY_UP) || e.is(KEY_DOWN) || e.is(KEY_RIGHT) || e.is(KEY_LEFT))) {
+            int n = std::max(1, int((ui.screen.h - 138) / 98));
+            int delta = e.code == KEY_UP ? -1 : e.code == KEY_DOWN ? 1 : e.code == KEY_LEFT ? n : -n;
+            select(std::clamp(current < 0 ? 0 : current + delta, 0, int(items.size()) - 1));
+        } else
+            return false;
+        return true;
     }
     bool contextMenuAt(Point point) override
     {
-        selected = at(point);
-        Menu m = desktopMenu();
-        if (selected >= 0) {
-            string file = items[selected].path;
-            m.items.insert(m.items.begin(), MenuItem("Відкрити", [file] { open(file); }));
-        } else
-            m.items.insert(m.items.begin(), MenuItem("Нова папка", [this] { newFolder(); }, "Ctrl+Shift+N"));
+        current = at(point);
+        if (current < 0 || !selected.count(items[current].path)) select(current);
+        Menu m;
+        if (current >= 0) {
+            auto item = items[current];
+            auto paths = files();
+            m.items.emplace_back("Відкрити", [this, item] { activate(item.path); });
+            if (item.link)
+                m.items.emplace_back("Розташування оригіналу", [item] {
+                    open(base::pathParent(resolveShortcut(item.path)));
+                });
+            if (item.path == base::trashDir())
+                m.items.emplace_back("Спорожнити кошик…", [this] { actions.empty(); });
+            else if (!item.pinned) {
+                m.items.push_back(MenuItem::line());
+                m.items.emplace_back("Вирізати", [this, paths] { actions.copy(paths, true); }, "Ctrl+X");
+                m.items.emplace_back("Скопіювати", [this, paths] { actions.copy(paths, false); }, "Ctrl+C");
+                if (paths.size() == 1)
+                    m.items.emplace_back("Перейменувати…", [this, item] { actions.renameItem(item.path); }, "F2");
+                m.items.emplace_back("До кошика", [this, paths] { actions.recycle(paths); }, "Delete");
+                if (item.directory && !item.link && clipboard::has("text/uri-list"))
+                    m.items.emplace_back("Вставити в папку", [this, item] { actions.paste(item.path); });
+            }
+            m.items.push_back(MenuItem::line());
+            if (item.path == "/")
+                m.items.emplace_back("Властивості системи", [] { launch("settings", {"settings://system"}); });
+            else
+                m.items.emplace_back("Властивості", [this, item] { actions.properties(item.path); }, "Alt+Enter");
+        } else {
+            m.items.emplace_back("Нова папка…", [this] { actions.create(path, true); }, "Ctrl+Shift+N");
+            m.items.emplace_back("Новий документ…", [this] { actions.create(path, false); }, "Ctrl+N");
+            if (clipboard::has("text/uri-list"))
+                m.items.emplace_back("Вставити", [this] { actions.paste(path); }, "Ctrl+V");
+            if (actions.canUndo()) m.items.emplace_back("Скасувати дію", [this] { actions.undo(); }, "Ctrl+Z");
+            m.items.emplace_back("Оновити", [this] { reload(); }, "F5");
+            if (ui.showIcons) m.items.emplace_back("Вирівняти за сіткою", [this] { reload("", true); });
+            m.items.push_back(MenuItem::line());
+            auto rest = desktopMenu();
+            for (auto& action : rest.items)
+                m.items.push_back(action);
+        }
         m.popup(this, point);
         invalidate();
         return true;
@@ -196,7 +402,7 @@ void makeDesktop()
 }
 Menu desktopMenu()
 {
-    return Menu({{"Відкрити робочий стіл", [] { open(base::pathJoin(base::homeDir(), folder)); }, "Super+E"},
+    return Menu({{"Відкрити робочий стіл", [] { open(base::pathJoin(base::homeDir(), folder)); }},
                  {"Застосунки", toggleLauncher, "Ctrl+Space"},
                  {"Огляд вікон", [] { shell::showOverview(LUMA_OVERVIEW_ALL); }, "F3"},
                  MenuItem::line(),

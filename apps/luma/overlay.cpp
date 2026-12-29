@@ -442,6 +442,10 @@ public:
                 {pinned ? "Відкріпити від Dock" : "Закріпити в Dock", [pinned, entry] {
                      pinApp(entry.app, !pinned);
                      dismissOverlay();
+                 }},
+                {"Ярлик на робочому столі", [entry] {
+                     dismissOverlay();
+                     if (auto* a = installedApp(entry.app)) ui.makeShortcut(a->bundle, a->name);
                  }}});
         m.popup(this, point);
         return true;

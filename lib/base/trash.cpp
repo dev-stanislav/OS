@@ -84,7 +84,8 @@ bool withLock(std::string* error, const std::function<bool()>& work)
 
 std::string trashDir() { return homeDir() + "/.Trash"; }
 
-bool moveToTrash(const std::vector<std::string>& paths, std::string* error)
+bool moveToTrash(const std::vector<std::string>& paths, std::string* error,
+                 std::vector<std::string>* moved)
 {
     std::string trash = trashDir(), first;
     if (!prepareTrash(error)) return false;
@@ -132,7 +133,10 @@ bool moveToTrash(const std::vector<std::string>& paths, std::string* error)
             problem = format(tr("The Trash could not be opened. %s."), errorText(errno).c_str());
             return false;
         });
-        if (reserved && detail::moveItem(path, trash, chosen, &problem)) continue;
+        if (reserved && detail::moveItem(path, trash, chosen, &problem)) {
+            if (moved) moved->push_back(chosen);
+            continue;
+        }
         fail(problem);
         if (reserved)
             withLock(nullptr, [&] {

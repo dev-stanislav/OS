@@ -62,7 +62,10 @@ struct FileOperation {
     std::function<bool(const Progress&)> onProgress;            // false = cancel
     std::function<Conflict(const std::string& existing)> onConflict;    // default KeepBoth
     std::string error;                                          // first failure, readable
-    bool cancelled = false;     // then the result is false and `error` may be empty
+    bool cancelled = false;     // cancellation can leave error empty
+    // Called only for committed top-level transfers, with the actual destination
+    // name (including any suffix chosen by KeepBoth). No callback for skips.
+    std::function<void(const std::string&, const std::string&)> onCommitted;
     // Mode, times and (for root) owner are kept, symbolic links stay links.  Items
     // appear under their name when they are complete; an item that fails leaves
     // nothing behind and does not stop the others, unless the disk is full.
@@ -75,7 +78,9 @@ uint64_t treeSize(const std::string& path, const std::function<bool()>& cancelle
 std::string uniqueName(const std::string& directory, const std::string& name);
 
 // --- Trash: ~/.Trash with ~/.Trash/.index.json remembering origins ----------------
-bool moveToTrash(const std::vector<std::string>& paths, std::string* error);
+// On success each moved item's chosen name inside the trash is appended to moved.
+bool moveToTrash(const std::vector<std::string>& paths, std::string* error,
+                 std::vector<std::string>* moved = nullptr);
 struct TrashItem {
     std::string name;           // inside ~/.Trash
     std::string original;       // full original path, "" when unknown
