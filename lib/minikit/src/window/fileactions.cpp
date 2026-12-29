@@ -1,4 +1,5 @@
 #include <minikit/fileactions.h>
+#include <archive/archive.h>
 #include <atomic>
 #include <cerrno>
 #include <cstdlib>
@@ -51,6 +52,10 @@ struct FileActions::Job {
     bool canCancel = false, clearHistory = false;
     string error, focus;
     base::FileOperation operation;
+    bool archiveProgress(const archive::Progress& p)
+    {
+        return operation.onProgress({p.bytesDone, p.bytesTotal, p.filesDone, p.filesTotal, p.current});
+    }
     void track(Entry::Action kind, const string& path, const string& original = {})
     {
         struct stat stamp{};
@@ -104,7 +109,9 @@ void FileActions::perform(string label, bool cancellable, std::function<void(Job
             if (job->stop.load()) return false;
             if (base::nowMs() - last >= 125) {
                 last = base::nowMs();
-                string progress = label + "  " + std::to_string(p.filesDone) + " / " + std::to_string(p.filesTotal);
+                string progress = label + "  " + std::to_string(p.filesDone);
+                if (p.filesTotal) progress += " / " + std::to_string(p.filesTotal);
+                else if (p.bytesDone) progress += "  " + base::humanSize(p.bytesDone);
                 if (p.bytesTotal) progress += base::format("  %.0f%%", 100.*p.bytesDone / p.bytesTotal);
                 post([this, guard, job, progress] {
                     if (guard.expired() || job != job_ || job->stop.load()) return;
@@ -304,6 +311,68 @@ void FileActions::undo()
                 job.focus = entry.original;
             }
         }
+    });
+}
+
+bool FileActions::isArchive(const string& path)
+{
+    string ext = base::pathExtension(path);
+    return ext == "zip" || ext == "tar" || ext == "gz" || ext == "tgz";
+}
+void FileActions::compress(Paths items, const string& directory)
+{
+    if (busy() || items.empty() || directory == base::trashDir()) return;
+    perform("Створення ZIP", true, [items, directory](Job& job) {
+        string name = items.size() == 1 ? base::pathStem(items.front()) : "Архів";
+        if (!valid(name) || name.size() > 210) name = "Архів";
+        auto path = pathJoin(directory, base::uniqueName(directory, name + ".zip"));
+        auto zip = archive::Writer::create(path, archive::Format::Zip, &job.error);
+        if (!zip) return;
+        zip->onProgress = [&](const archive::Progress& p) { return job.archiveProgress(p); };
+        std::set<string> seen;
+        for (auto& source : items) {
+            if (job.stop.load()) return;
+            string leaf = pathName(source);
+            // A recursive search can return equal names from different places.
+            for (int n = 2; seen.count(leaf); n++) leaf = std::to_string(n) + "-" + pathName(source);
+            seen.insert(leaf);
+            if (!zip->addTree(source, leaf)) {
+                if (!job.stop.load()) job.error = zip->error();
+                return;
+            }
+        }
+        if (job.stop.load()) return;
+        job.error = vacant(path);
+        if (!job.error.empty() || !zip->finish(&job.error)) return;
+        job.track(Entry::Trash, path);
+        job.focus = path;
+    });
+}
+void FileActions::unpack(const string& file, const string& directory, Paths only)
+{
+    if (busy() || directory == base::trashDir()) return;
+    perform("Розпакування", true, [file, directory, only](Job& job) {
+        auto reader = archive::Reader::open(file, &job.error);
+        if (!reader || job.stop.load()) return;
+        string name = base::pathStem(file);
+        if (base::pathExtension(name) == "tar") name = base::pathStem(name);
+        if (!valid(name) || name.size() > 230) name = "Архів";
+        auto path = pathJoin(directory, base::uniqueName(directory, name));
+        // Always extract into a new directory. Never merge with an existing tree.
+        if (mkdir(path.c_str(), 0755)) {
+            job.error = base::errorText(errno);
+            return;
+        }
+        archive::ExtractOptions options;
+        options.only = only;
+        options.onProgress = [&](const archive::Progress& p) { return job.archiveProgress(p); };
+        if (!archive::extract(*reader, path, options, &job.error)) {
+            rmdir(path.c_str());  // the archive library rolls back the children
+            if (job.stop.load()) job.error.clear();
+            return;
+        }
+        job.track(Entry::Trash, path);
+        job.focus = path;
     });
 }
 

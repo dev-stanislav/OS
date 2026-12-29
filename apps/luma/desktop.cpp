@@ -318,6 +318,12 @@ public:
             rename();
         else if (e.is(KEY_F5))
             reload();
+        else if (e.is(KEY_Z, {.ctrl = true, .alt = true}))
+            actions.compress(files(), path);
+        else if (e.is(KEY_X, {.ctrl = true, .alt = true})) {
+            auto source = files();
+            if (source.size() == 1 && FileActions::isArchive(source[0])) actions.unpack(source[0], path);
+        }
         else if (e.is(KEY_C, {.ctrl = true}))
             actions.copy(files(), false);
         else if (e.is(KEY_X, {.ctrl = true}))
@@ -365,6 +371,9 @@ public:
                 m.items.emplace_back("Скопіювати", [this, paths] { actions.copy(paths, false); }, "Ctrl+C");
                 if (paths.size() == 1)
                     m.items.emplace_back("Перейменувати…", [this, item] { actions.renameItem(item.path); }, "F2");
+                m.items.emplace_back("Стиснути в ZIP", [this, paths] { actions.compress(paths, path); }, "Ctrl+Alt+Z");
+                if (paths.size() == 1 && !item.directory && FileActions::isArchive(item.path))
+                    m.items.emplace_back("Розпакувати сюди", [this, item] { actions.unpack(item.path, path); });
                 m.items.emplace_back("До кошика", [this, paths] { actions.recycle(paths); }, "Delete");
                 if (item.directory && !item.link && clipboard::has("text/uri-list"))
                     m.items.emplace_back("Вставити в папку", [this, item] { actions.paste(item.path); });

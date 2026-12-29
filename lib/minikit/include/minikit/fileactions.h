@@ -34,6 +34,9 @@ public:
     void empty();
     void shortcut(const std::string& source, const std::string& title);
     void properties(const std::string& path);
+    static bool isArchive(const std::string& path);
+    void compress(Paths items, const std::string& directory);
+    void unpack(const std::string& file, const std::string& directory, Paths only = {});
 
 private:
     struct Entry {

@@ -1,6 +1,7 @@
 {
   "id":"files","name":"Files","names":{"uk":"Файли"},"version":"1.0.0",
   "developer":"MiniOS","description":"Browse the desktop, your documents, applications and volumes",
-  "category":"system","icon":"apps/files","documents":["inode/directory","image/png","image/jpeg","image/bmp","image/qoi"],
+  "category":"system","icon":"apps/files","documents":["inode/directory","image/png","image/jpeg","image/bmp","image/qoi",
+      "application/zip","application/x-tar","application/gzip","ext:tgz"],
   "keywords":["finder","провідник","папки","файли","files"],"singleInstance":false
 }

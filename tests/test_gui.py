@@ -180,11 +180,13 @@ def test_desktop_files(context):
         documents = "/Users/user/Documents/memo.txt"
         vm.click(167, 246)
         vm.key("ctrl", "n")
-        time.sleep(.6)
+        wait_pixel(vm, 599, 355, lambda r, g, b: min(r, g, b) > 230)
+        time.sleep(.45)
         vm.key("ctrl", "a")
         vm.type_text("memo.txt\n")
         wait_app(vm, "editor")
-        time.sleep(.9)
+        wait_pixel(vm, 360, 303, lambda r, g, b: min(r, g, b) > 246)
+        time.sleep(.45)
         vm.type_text("desktop note")
         vm.key("ctrl", "s")
         time.sleep(.5)
@@ -207,24 +209,48 @@ def test_desktop_files(context):
         wait_file(vm, documents)
         wait_file(vm, desktop, False)
         assert vm.run("cat " + documents, check=True) == "desktop note"
-        time.sleep(.4)
+        # Wait for the desktop watcher to consume the move. Otherwise the
+        # old icon can look like the restored one on slow virtual CPUs.
+        wait_pixel(vm, 1204, 365, lambda r, g, b: r < 190 and g < 170)
         vm.key("ctrl", "z")
         wait_file(vm, desktop)
         wait_file(vm, documents, False)
-        time.sleep(.45)
+        wait_pixel(vm, 1204, 365, lambda r, g, b: min(r, g, b) > 232)
+        time.sleep(.35)
         vm.key("alt", "f4")
         wait_app(vm, "files", False)
-
-        wait_pixel(vm, 1204, 365, lambda r, g, b: min(r, g, b) > 232)
-        time.sleep(.32)
+        wait_pixel(vm, 680, 365, lambda r, g, b: min(r, g, b) < 205)
         vm.click(1216, 378)
-        time.sleep(.18)
+        wait_pixel(vm, 1178, 420, lambda r, g, b: r < 38 and b > 210)
         vm.key("delete")
         wait_file(vm, desktop, False)
         time.sleep(.45)
         vm.key("ctrl", "z")
         wait_file(vm, desktop)
         assert vm.run("cat " + desktop, check=True) == "desktop note"
+
+        # Round trip through the archive writer, file association and inspector.
+        wait_pixel(vm, 1204, 365, lambda r, g, b: min(r, g, b) > 232)
+        time.sleep(.3)
+        vm.click(1216, 378)
+        vm.key("ctrl", "alt", "z")
+        archive = "/Users/user/Desktop/memo.zip"
+        wait_file(vm, archive)
+        wait_pixel(vm, 1216, 468, lambda r, g, b: min(r, g, b) > 190)
+        time.sleep(.35)
+        vm.double_click(1216, 473)
+        wait_app(vm, "files")
+        wait_pixel(vm, 780, 535, lambda r, g, b: r < 45 and 90 < g < 140 and b > 218)
+        time.sleep(.35)
+        vm.click(812, 535)
+        extracted = "/Users/user/Desktop/memo/memo.txt"
+        wait_file(vm, extracted)
+        assert vm.run("cat " + extracted, check=True) == "desktop note"
+        time.sleep(.45)
+        vm.key("ctrl", "z")
+        wait_file(vm, extracted, False)
+        wait_file(vm, archive)
+        wait_file(vm, desktop)
         power_off(vm)
 
 

@@ -1,3 +1,4 @@
+#include "archiveview.h"
 #include <minikit/minikit.h>
 #include <minikit/fileactions.h>
 #include <atomic>
@@ -377,6 +378,19 @@ class Files final : public View
         auto r = base::launchApp("terminal", {"--cwd=" + here});
         if (!r.ok) error(r.error);
     }
+    bool canUnpack() const
+    {
+        auto paths = selected();
+        return !trash() && paths.size() == 1 && !base::isDirectory(paths.front()) && FileActions::isArchive(paths.front());
+    }
+    void compress()
+    {
+        if (!trash()) actions.compress(selected(), directory);
+    }
+    void unpack()
+    {
+        if (canUnpack()) actions.unpack(selected().front(), directory);
+    }
     void open(int i)
     {
         if (!inside(i) || actions.busy()) return;
@@ -395,6 +409,10 @@ class Files final : public View
         item.path = resolveShortcut(item.path);
         if (item.dir && !item.app && !base::endsWith(item.path, ".miniapp")) {
             go(item.path);
+            return;
+        }
+        if (FileActions::isArchive(item.path)) {
+            inspectArchive(host, item.path, actions);
             return;
         }
         if (item.kind == "image") {
@@ -441,6 +459,10 @@ class Files final : public View
                 m.items.emplace_back("Ярлик на робочому столі", [this, entry] {
                     actions.shortcut(entry.path, entry.title);
                 });
+            if (!trash()) {
+                m.items.emplace_back("Стиснути в ZIP", [this] { compress(); }, "Ctrl+Alt+Z");
+                if (canUnpack()) m.items.emplace_back("Розпакувати сюди", [this] { unpack(); }, "Ctrl+Alt+X");
+            }
             if (shown[i].kind == "image" && !trash()) {
                 string file = shown[i].path;
                 m.items.emplace_back("Редагувати в Paint", [this, file] {
@@ -944,6 +966,10 @@ public:
                   {"Новий документ…", [this] { create(false); }, "Ctrl+N"},
                   MenuItem::line(),
                   {"Відкрити", [this] { open(list()->current()); }},
+                  MenuItem("Стиснути в ZIP", [this] { compress(); }, "Ctrl+Alt+Z")
+                      .enableIf([this] { return !trash() && !list()->selected().empty(); }),
+                  MenuItem("Розпакувати сюди", [this] { unpack(); }, "Ctrl+Alt+X")
+                      .enableIf([this] { return canUnpack(); }),
                   {"Перейменувати…", [this] { renameSelected(); }, "F2"},
                   {"Властивості", [this] { info(list()->current()); }},
                   {"До кошика", [this] { toTrash(selected()); }, "Delete"},
@@ -976,6 +1002,7 @@ public:
             go(pathParent(path));
             select(path);
             if (base::fileType(path, false).kind == "image") picture(host, path);
+            else if (FileActions::isArchive(path)) inspectArchive(host, path, actions);
         }
         if (directory.empty()) go(base::homeDir());
     }
@@ -1058,9 +1085,10 @@ void install(Application& app)
                               .autosave = "files"});
     auto* view = w->setContent<Files>(w);
     auto open = [w, view](const Paths& paths) {
-        view->revealPath(paths.empty() ? base::homeDir() : paths.front());
+        // A modal archive inspector must have a registered parent on launch.
         w->show();
         w->activate();
+        view->revealPath(paths.empty() ? base::homeDir() : paths.front());
     };
     app.onLaunch = [open] { open({}); };
     app.onOpen = open;
