@@ -202,6 +202,15 @@ bool Process::crtCall(const string& name, Word& result)
         print(s);
         return value(s.size());
     }
+    if (name == "__stdio_common_vsprintf" || name == "__stdio_common_vswprintf") {
+        bool wide = name == "__stdio_common_vswprintf";
+        unsigned i = info.x64 ? 1 : 2;
+        Word dest = arg(i), size = arg(i + 1);
+        string s = format(arg(i + 2), wide, 0, arg(i + 4));
+        if (dest && size) putText(dest, s, wide, unsigned(std::min(size, Word(MaxOutput) + 1)));
+        return value(wide ? encodeWide(s).size() / 2 : s.size());
+    }
+    if (name.find("scanf") != string::npos) return scan(name, result);
     if (name == "fflush") return value(0); // Output is always unbuffered.
     if (name == "getchar" || name == "_getch" || name == "fgetc" || name == "fgets") {
         if (input.empty() && !eof && state == State::Running) { state = State::Input; return true; }

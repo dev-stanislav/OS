@@ -195,6 +195,7 @@ struct Process {
     bool userCall(const string& name, Word& value, unsigned& count);
     bool windowCall(const string& name, Word& value, unsigned& count);
     bool drawCall(const string& name, Word& value, unsigned& count);
+    bool scan(const string& name, Word& value);
     string format(Word fmt, bool wide, unsigned from, Word list = 0);
     void callback(Word address, Message message, bool useResult = true);
     void enterCallback();

@@ -17,6 +17,8 @@ def test_winrun(context):
         assert '"quoted text" 15' in hello, hello
         echo = vm.run("echo MiniOS | winrun /Library/Windows/Echo64.exe", check=True)
         assert "Hello, MiniOS!" in echo, echo
+        numbers = vm.run("echo 35 7 | Hello32.exe --sum", check=True)
+        assert "Sum = 42" in numbers, numbers
         direct = vm.run('Hello32.exe "direct call"', check=True)
         assert '"direct call"' in direct and "Sum 1..10 = 55" in direct, direct
         vm.run('cp /Library/Windows/Hello32.exe "/tmp/My App.EXE"', check=True)

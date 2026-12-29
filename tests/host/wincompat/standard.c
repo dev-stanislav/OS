@@ -13,6 +13,16 @@ static void done(void) { puts("atexit"); }
 
 int main(int argc, char** argv)
 {
+    if (argc == 2) {
+        int n, m, count;
+        char word[16], buffer[64];
+        count = scanf("%d %d %15s", &n, &m, word);
+        if (count != 3) return 3;
+        int result = n * m;
+        snprintf(buffer, sizeof(buffer), "%s=%d", word, result);
+        puts(buffer);
+        return result == 42 ? 0 : 4;
+    }
     if (atexit(done)) return 2;
     int sum = 0;
     for (int i = 1; i < argc; ++i) sum += atoi(argv[i]);

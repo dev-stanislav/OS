@@ -42,8 +42,11 @@ const Window& Runtime::window() const { return p->window; }
 void Runtime::submit(const string& line)
 {
     if (p->state != State::Input || p->eof) return;
-    if (line.size() > MaxString) { p->fail("Input line too long"); return; }
-    p->input = line + "\r\n";
+    if (line.size() > MaxString || p->input.size() + line.size() + 2 > MaxString) {
+        p->fail("Input line too long");
+        return;
+    }
+    p->input += line + "\r\n";
     p->print(line + "\n");
     if (p->state != State::Error) p->state = State::Running;
 }

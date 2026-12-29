@@ -56,6 +56,14 @@ static void examples()
         check(r.output().find("Sum 1..10 = 55") != string::npos, "integer calculation and formatting");
         check(r.output().find("\"Mini OS\" two") != string::npos, "quoted command line");
     }
+    if (check(r.load(example("Hello32.exe"), {"Hello32.exe", "--sum"}), "x86 scanf")) {
+        advance(r, State::Input);
+        r.submit("2147483647");
+        advance(r, State::Input);
+        r.submit("1");
+        advance(r, State::Exited);
+        check(r.output().find("Sum = 2147483648") != string::npos, "x86 scanf, 64-bit result");
+    }
     if (start(r, "Echo64.exe", State::Input)) {
         check(r.program().x64 && !r.program().graphical, "x64 console image");
         r.submit("Вась");
@@ -130,6 +138,14 @@ static void standard()
         advance(r, State::Exited);
         check(r.output() == "Sum of 2 values: 42\natexit\n", "MinGW startup, arguments and shutdown");
         check(r.exitCode() == 0, "MinGW exit code");
+    }
+    if (check(r.load(console, {"standard.exe", "read"}), "MinGW formatted input")) {
+        advance(r, State::Input);
+        r.submit("6");
+        advance(r, State::Input);
+        r.submit("7 result");
+        advance(r, State::Exited);
+        check(!r.exitCode() && r.output().find("result=42") != string::npos, "scanf across lines and snprintf");
     }
     if (start(r, "standard-gui.exe", State::Dialog)) {
         check(r.dialog().message == "Hello from MinGW!", "WinMain");
