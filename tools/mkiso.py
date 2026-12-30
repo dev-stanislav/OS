@@ -46,12 +46,37 @@ def modules_for_all_platforms(tool):
             if all(os.path.exists(os.path.join(p, m + ".mod")) for p in platforms)]
 
 
+def add_desktop(config, directory, stage):
+    """The second entry boots its own kernel directly via GRUB."""
+    if not directory:
+        return config.replace("# @DESKTOP@\n", "")
+    live = os.path.join(stage, "live")
+    os.mkdir(live)
+    for name in ("vmlinuz", "initrd", "system.squashfs"):
+        src = os.path.join(directory, name)
+        dest = os.path.join(live, name)
+        if not os.path.isfile(src) or not os.path.getsize(src):
+            raise ValueError("Missing desktop file: " + src)
+        try:
+            os.link(src, dest)
+        except OSError:
+            shutil.copyfile(src, dest)
+    with open(os.path.join(live, "minios-live-v1"), "wb") as marker:
+        marker.write(b"MiniOS Luma live desktop\n")
+    with open(os.path.join(ROOT, "boot/grub/desktop.cfg"), encoding="utf-8") as template:
+        entries = template.read().rstrip()
+    config = config.replace("set timeout=3", "set timeout=8")
+    config = config.replace("MiniOS  -  try it or install it", "MiniOS  -  native kernel and Codex CLI")
+    return config.replace("# @DESKTOP@", entries)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--kernel", required=True)
     parser.add_argument("--initrd", required=True)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--desktop", help="directory with vmlinuz, initrd and system.squashfs")
     parser.add_argument("--cmdline", default="", help="extra kernel options for every entry")
     args = parser.parse_args()
     tool = find_tool()
@@ -63,6 +88,7 @@ def main():
         os.makedirs(os.path.join(stage, "minios"))
         with open(os.path.join(ROOT, "boot/grub/live.cfg"), encoding="utf-8") as template:
             config = template.read().replace("@CMDLINE@", args.cmdline)
+        config = add_desktop(config, args.desktop, stage)
         with open(os.path.join(stage, "boot/grub/grub.cfg"), "w", encoding="utf-8",
                   newline="\n") as out:
             out.write(config)
@@ -75,8 +101,11 @@ def main():
         temporary = args.output + ".tmp"
         # GRUB warns about missing optional parts even with --fonts etc.; show
         # its output only when it fails.
+        modules = modules_for_all_platforms(tool)
+        if args.desktop:
+            modules.append('linux')
         command = [tool, "-o", temporary, "--locales=", "--themes=", "--fonts=ascii",
-                   "--install-modules=" + " ".join(modules_for_all_platforms(tool)), stage,
+                   "--install-modules=" + " ".join(modules), stage,
                    "--", "-volid", "MINIOS"]
         result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if result.returncode or not os.path.exists(temporary):

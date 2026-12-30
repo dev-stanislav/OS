@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+if wmctrl -xa org.telegram.desktop 2>/dev/null || wmctrl -xa TelegramDesktop 2>/dev/null; then
+    exit 0
+fi
+export QT_QPA_PLATFORM=xcb
+exec /opt/Telegram/Telegram

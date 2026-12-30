@@ -1,0 +1,105 @@
+#!/usr/bin/python3
+"""Show Valve's first console update until Steam has its own graphical updater."""
+import fcntl
+import os
+from pathlib import Path
+import re
+import subprocess
+import time
+
+
+def activate(name, by_class=False):
+    return subprocess.call(["wmctrl", "-xa" if by_class else "-a", name],
+                           stderr=subprocess.DEVNULL) == 0
+
+
+def tail(path, start):
+    try:
+        with path.open("rb") as src:
+            size = src.seek(0, os.SEEK_END)
+            if size < start:
+                start = 0
+            src.seek(max(size - 65536, start))
+            return size, src.read(65536).decode("utf-8", "replace")
+    except OSError:
+        return start, ""
+
+
+def follow(client):
+    logs = Path.home() / ".steam/steam/logs"
+    console = logs / "updateui_child.txt"
+    bootstrap = logs / "bootstrap_log.txt"
+    title = "MiniOS · Steam"
+    pos, logpos = 0, 0
+    dialog = None
+    error = False
+    shown = False
+    try:
+        while True:
+            pos, lines = tail(console, pos)
+            logpos, output = tail(bootstrap, logpos)
+            for line in output.splitlines():
+                if "Error: Steam needs to be online" in line:
+                    error = True
+                if "Update complete" in line or (shown and "Startup - Steam Client" in line):
+                    return
+            for line in lines.splitlines():
+                if "Using update UI:" in line and "UI: console" not in line:
+                    return
+                if "UI: console" in line and not shown:
+                    shown = True
+                    dialog = subprocess.Popen(
+                        ["zenity", "--progress", "--title=" + title, "--text=Steam · Перевірка оновлень",
+                         "--percentage=0", "--width=440", "--no-cancel"],
+                        stdin=subprocess.PIPE, text=True)
+                if dialog is None or dialog.poll() is not None:
+                    continue
+                # en_US renders the same counters with grouping commas.
+                match = re.search(r"Downloading update \((\d+) of (\d+) KB\)", line.replace(",", ""))
+                if match:
+                    done, total = map(int, match.groups())
+                    if 0 <= done <= total and total:
+                        message = f"Steam · {done / 1024:.1f} / {total / 1024:.1f} MiB"
+                        print(f"# {message}\n{done * 100 // total}", file=dialog.stdin, flush=True)
+                elif "Extracting package" in line:
+                    print("# Steam · Розпакування файлів", file=dialog.stdin, flush=True)
+                elif "Installing update" in line:
+                    print("# Steam · Встановлення оновлення", file=dialog.stdin, flush=True)
+            if client.poll() is not None:
+                break
+            time.sleep(.45)
+    except (OSError, ValueError):
+        # Closing a progress window must not interrupt Valve's updater.
+        return
+    finally:
+        if dialog is not None and dialog.poll() is None:
+            dialog.terminate()
+            try:
+                dialog.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                dialog.kill()
+                dialog.wait()
+    if error:
+        subprocess.run(["zenity", "--warning", "--title=" + title,
+                        "--text=Steam потребує мережі для оновлення.\nНатисніть Win+N і перевірте з’єднання."],
+                       check=False)
+
+
+def main():
+    if activate("steamwebhelper.steam", True) or activate("steam.Steam", True):
+        return 0
+    with (Path(os.environ["XDG_RUNTIME_DIR"]) / "minios-steam.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            activate("MiniOS · Steam") or activate("Steam")
+            return 0
+        first = not (Path.home() / ".steam/steam/ubuntu12_64/steamwebhelper").exists()
+        client = subprocess.Popen(["/usr/bin/steam"])
+        if first:
+            follow(client)
+    return client.wait()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

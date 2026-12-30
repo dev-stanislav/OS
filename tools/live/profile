@@ -1,0 +1,11 @@
+# A disposable unprivileged live desktop on the first console.
+if [ "$(tty)" = /dev/tty1 ] && [ -z "$DISPLAY" ]; then
+    export LANG=C.UTF-8 LC_ALL=C.UTF-8
+    export PATH=/usr/local/bin:/usr/bin:/bin:/usr/games:/System/Commands
+    export XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=Openbox
+    export XDG_DATA_DIRS=/usr/local/share:/usr/share
+    if [ -z "$DBUS_SESSION_BUS_ADDRESS" ]; then
+        exec dbus-run-session -- startx /usr/local/libexec/minios-session -- :0 vt1 -keeptty -nolisten tcp
+    fi
+    exec startx /usr/local/libexec/minios-session -- :0 vt1 -keeptty -nolisten tcp
+fi

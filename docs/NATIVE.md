@@ -67,3 +67,76 @@ sandbox interface. The musl spawn path uses a copy-on-write child and its
 exec-status pipe. Writable shared regular-file mappings require coherent
 backing pages, currently provided by tmpfs. The kernel reports errors for
 unsupported calls. No sandbox or approval setting is relaxed by the launcher.
+
+## Dual-boot desktop ISO
+
+Build the full local image with the following command.
+
+```sh
+make -j3 ARCH=x86_64 MODE=release desktop-iso DESKTOP_FLAGS=--with-steam-client
+```
+
+The output is `build/x86_64-release/minios-desktop.iso`. Select an entry
+from the GRUB menu within eight seconds. The first entry remains the
+default. To build a smaller image with only the Steam launcher, omit
+`DESKTOP_FLAGS`.
+
+| Entry | Kernel | Programs |
+| --- | --- | --- |
+| MiniOS | MiniOS x86-64 | MiniOS apps and the static Codex CLI |
+| Luma Desktop | Linux x86-64, Ubuntu 24.04 userspace | Luma, Codex CLI, Telegram Desktop, Steam |
+| Luma Desktop, basic graphics | Same Linux with `nomodeset` | Fallback for a black screen, limited acceleration |
+
+Both modes run from the boot medium. Neither needs a Windows host,
+a running hypervisor or a second computer. Telegram and Steam use the
+Linux entry. The MiniOS kernel currently lacks their complete dynamic
+linker, Qt, graphics stack and 32-bit runtime.
+
+### Using the Linux desktop
+
+The live user `user` signs in automatically on the first console. Unlock
+with `user`. There is no private account on this image. Use a trusted PC.
+The medium stays attached. Changes, downloads and account state live in
+RAM and disappear on shutdown.
+
+* Select the Codex, Telegram or Steam icon in the Dock. You can also click
+  the desktop and use **Win+R** with `codex`, `tg` or `steam`.
+* **Win+N** opens NetworkManager's text interface for Wi-Fi and Ethernet.
+  **Win+Enter** opens an X terminal. **Alt+Tab** switches X windows.
+* Steam uses the Valve launcher and both amd64 and i386 libraries. The
+  full build includes the client files. The small build needs an internet
+  connection to fetch them and several GiB of free space in the RAM layer
+  for the install. Both builds need internet for updates and online play.
+  Game compatibility depends on Linux support and hardware drivers.
+* The CLI and Telegram require their own sign-in. No PC-side accounts or
+  credentials are copied. End the session before leaving the computer.
+
+### Packaging
+
+The build requires network access, the MiniOS toolchain, Python 3,
+`qemu-system-x86_64`, `qemu-img` and room for temporary build files.
+The disposable Linux build environment runs without display or audio.
+It uses a clean `images/steamvm/base.qcow2` as a read-only package
+source if available, or prepares a clean system from the Ubuntu recipe.
+Build overlays and the compiler stay on the build machine. The ISO
+contains kernels, a MiniOS initramfs, a Linux initramfs and a read-only
+SquashFS. A tmpfs overlay holds Linux writes. No VM image is loaded at
+boot.
+
+Use `DESKTOP_FLAGS="--tcg"` on a build machine without hardware
+virtualization. `DESKTOP_FLAGS="--ram 1024"` sets the build VM memory
+in MiB. The hardware running the finished image is independent of this
+value. The optional build downloads signed distribution packages and
+the pinned Telegram tarball. See [third-party components](../THIRD_PARTY.md).
+
+With `--with-steam-client`, an extra temporary Linux boot runs the normal
+Valve updater in a new user account with no login details. On reaching the
+sign-in window the installer shuts the client down. Packaging attaches the
+installer overlay read-only. Only files in the Steam software manifests,
+the manifests themselves, the original launcher archive and selected
+runtime helpers are copied. The installer user profile, Steam configuration,
+games, cookies, logs and account files are excluded. The installed client
+build depends on what Valve serves during the build. Use this image locally.
+Allow at least 24 GiB of free disk space for the build and network access
+to Ubuntu, Telegram and Valve. The guest that runs Valve's updater uses at
+least 1536 MiB of memory.

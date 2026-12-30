@@ -1,0 +1,13 @@
+#!/bin/sh
+set -e
+case "${1:-}" in
+    prereqs) echo ""; exit 0 ;;
+esac
+. /usr/share/initramfs-tools/hook-functions
+copy_exec /usr/sbin/blkid /sbin
+copy_exec /usr/sbin/losetup /sbin
+for mod in isofs cdrom sr_mod loop squashfs overlay sd_mod ahci ata_piix \
+           ehci_pci xhci_pci uhci_hcd ohci_pci usb_storage uas usbcore \
+           virtio_blk virtio_pci virtio_scsi; do
+    manual_add_modules "$mod"
+done

@@ -1,0 +1,87 @@
+#!/bin/bash
+# Copy only files from Valve's software manifests. The installer root and
+# everything else in its transient session stay outside the distribution.
+set -euo pipefail
+cd /opt/build
+test "$(cat /sys/block/vdd/ro)" = 1
+test "$(cat /sys/block/vdd/size)" = 50331648
+mkdir -p client-root
+mount -t ext4 -o ro,noload,nosuid,nodev,noexec /dev/vdd client-root
+trap 'umount client-root' EXIT
+home=$PWD/client-root/Users/user
+if test -f client-root/usr/local/libexec/minios-install-client; then
+    test -f "$home/.minios-client-ready"
+fi
+src="$home/.local/share/Steam"
+dest=/Users/user/.local/share/Steam
+test ! -e "$dest"
+test ! -e /Users/user/.steam
+test -s "$src/steam.sh"
+test -s "$src/steamrt64/steamwebhelper"
+test -s "$src/steamrt64/steam"
+grep -Fq 'Verification complete' "$src/logs/bootstrap_log.txt"
+install -o user -g user -d -m 0700 /Users/user/.steam /Users/user/.local /Users/user/.local/share "$dest"
+python3 - "$src" >client.files <<'PY'
+import os
+from pathlib import Path, PurePosixPath
+import sys
+
+root = Path(sys.argv[1]).resolve()
+allowed = set("""
+    bin clientui controller_base friends graphics legacycompat linux32 linux64 public
+    resource steam steamrt32 steamrt64 steamui tenfoot ubuntu12_32 ubuntu12_64
+    GameOverlayRenderer64.dll ThirdPartyLegalNotices-Chromium.html ThirdPartyLegalNotices.css
+    ThirdPartyLegalNotices.doc ThirdPartyLegalNotices.html fossilize_engine_filters.json
+    steam.sh steam_msg.sh steam_subscriber_agreement.txt steamclient.dll steamclient64.dll
+""".split())
+paths = {"bootstrap.tar.xz"}
+for platform in ("ubuntu12", "steamrt64"):
+    prefix = f"package/steam_client_{platform}"
+    paths.update([prefix + ".installed", prefix + ".manifest"])
+    for line in (root / (prefix + ".installed")).read_text(encoding="utf-8").splitlines():
+        if line.startswith(("OSVER=", "VERSION=", "SHA1=")):
+            continue
+        name, metadata = line.rsplit(",", 1)
+        path = PurePosixPath(name)
+        if not path.parts or path.parts[0] not in allowed or ".." in path.parts:
+            raise ValueError("Unexpected Steam package path: " + name)
+        paths.add(str(path))
+
+# The launcher extracts these helpers from its own runtime archive.
+runtime = "ubuntu12_32/steam-runtime"
+for folder, helpers in {
+    "": ("run.sh", "setup.sh"),
+    "usr/libexec/steam-runtime-tools-0": ("srt-logger", "logger-0.bash"),
+    "amd64/usr/bin": ("srt-logger-0.bash", "steam-runtime-launch-client", "steam-runtime-steam-remote",
+                      "steam-runtime-check-requirements", "srt-logger", "steam-runtime-launcher-service",
+                      "steam-runtime-supervisor", "steam-runtime-system-info", "steam-runtime-launch-options"),
+}.items():
+    for helper in helpers:
+        path = PurePosixPath(runtime, folder, helper)
+        if (root / path).is_file():
+            paths.add(str(path))
+
+for name in sorted(paths):
+    item = root / name
+    if not item.resolve().is_relative_to(root) or item.parent.resolve() != item.parent:
+        raise ValueError("Unexpected Steam package link: " + name)
+    if item.is_symlink():
+        if os.path.isabs(os.readlink(item)):
+            raise ValueError("Absolute Steam package link: " + name)
+    elif not item.is_file() and not item.is_dir():
+        raise ValueError("Incomplete Steam package: " + name)
+    sys.stdout.buffer.write(os.fsencode(name) + b"\0")
+PY
+rsync -aH --no-recursive --dirs --safe-links --from0 --files-from=client.files \
+    --chown=user:user "$src/" "$dest/"
+ln -s ../.local/share/Steam /Users/user/.steam/steam
+chown -h user:user /Users/user/.steam/steam
+test -x "$dest/steam.sh"
+test -x "$dest/steamrt64/steamwebhelper"
+test -x "$dest/steamrt64/steam"
+test -s "$dest/package/steam_client_steamrt64.installed"
+for data in config logs userdata appcache steamapps; do
+    test ! -e "$dest/$data"
+done
+du -sh "$dest"
+echo 'Valve client files installed'

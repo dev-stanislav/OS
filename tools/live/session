@@ -1,0 +1,102 @@
+#!/usr/bin/python3
+"""One local, unprivileged Luma session on the Xorg live desktop."""
+import os
+from pathlib import Path
+import select
+import subprocess
+import sys
+import tempfile
+import time
+
+SHELL = "/Applications/luma.miniapp/luma"
+SERVER = "/System/Services/windowserver"
+
+
+def stop(child):
+    if child is None or child.poll() is not None:
+        return
+    child.terminate()
+    try:
+        child.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        child.kill()
+        child.wait()
+
+
+def session(folder):
+    if not os.getuid():
+        raise RuntimeError("The desktop requires a regular user")
+    os.umask(0o077)
+    os.environ.update(XDG_CURRENT_DESKTOP="Openbox", XDG_SESSION_TYPE="x11",
+                      LUMA_DISPLAY=str(folder / "display.sock"), SDL_AUDIODRIVER="dummy",
+                      PULSE_SERVER="unix:/run/minios/no-audio", LP_NUM_THREADS="2")
+    for subdir in ("Documents", "Downloads", "Desktop", "Pictures", "Projects",
+                   "Library/Preferences", "Library/Logs"):
+        (Path.home() / subdir).mkdir(parents=True, exist_ok=True)
+
+    subprocess.run(["xset", "b", "off"], check=False)
+    subprocess.run(["xset", "s", "off"], check=False)
+    subprocess.run(["setxkbmap", "-layout", "us,ua", "-option", "grp:alt_shift_toggle"], check=False)
+    subprocess.run(["xsetroot", "-solid", "#143152"], check=False)
+
+    # The systemd user manager predates Xorg. Make the active display
+    # available to D-Bus-activated desktop services such as the file portal.
+    subprocess.run(["dbus-update-activation-environment", "--systemd", "DISPLAY",
+                    "XAUTHORITY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE"], check=False)
+
+    # Launch external clients through X11. Luma itself is drawn by the same
+    # compositor used by the hardware-independent MiniOS desktop.
+    wm = server = shell = locker = None
+    read_fd, write_fd = os.pipe()
+    try:
+        wm = subprocess.Popen(["openbox", "--config-file", "/etc/minios/openbox.xml"])
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline and wm.poll() is None:
+            if not subprocess.call(["wmctrl", "-m"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL):
+                break
+            time.sleep(.05)
+        else:
+            raise RuntimeError("Openbox did not initialise")
+        ticket = folder / "desktop.rights"
+        server = subprocess.Popen([SERVER, "--socket", os.environ["LUMA_DISPLAY"], "--tokens", str(ticket)])
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline and server.poll() is None:
+            if ticket.is_file() and ticket.stat().st_size:
+                rights = ticket.read_text(encoding="ascii").splitlines()
+                if len(rights) == 3:
+                    break
+            time.sleep(.05)
+        else:
+            raise RuntimeError("Luma display did not initialise")
+        ticket.unlink()
+        # Follow include/luma/session.h. Only the shell inherits its two
+        # capabilities. lib/base removes them before launching applications.
+        env = dict(os.environ, LUMA_SESSION_FD=str(write_fd), LUMA_TOKEN=rights[1].split()[1],
+                   LUMA_CAPTURE_TOKEN=rights[2].split()[1])
+        shell = subprocess.Popen([SHELL], pass_fds=(write_fd,), env=env)
+        os.close(write_fd)
+        write_fd = -1
+        while server.poll() is None and wm.poll() is None and shell.poll() is None:
+            if not select.select([read_fd], [], [], 1)[0]:
+                continue
+            message = os.read(read_fd, 1)
+            if not message:
+                break
+            if message == b"R":
+                print("MiniOS live desktop ready", flush=True)
+            if message == b"L" and (locker is None or locker.poll() is not None):
+                locker = subprocess.Popen(["i3lock", "-n", "-c", "183659"])
+            if message in (b"S", b"B"):
+                subprocess.run(["systemctl", "poweroff" if message == b"S" else "reboot"], check=False)
+        return shell.poll() or 0
+    finally:
+        if write_fd >= 0:
+            os.close(write_fd)
+        os.close(read_fd)
+        for process in (locker, shell, server, wm):
+            stop(process)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(prefix="luma-", dir=os.environ.get("XDG_RUNTIME_DIR")) as private:
+        sys.exit(session(Path(private)))

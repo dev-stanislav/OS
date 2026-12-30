@@ -282,14 +282,16 @@ reset-disk: $(B)/kernel $(B)/rootfs.manifest
 	  --manifest $(B)/rootfs.manifest --kernel $(B)/kernel
 
 # Opt-in only. The normal system and developer builds stay offline.
-.PHONY: native-initrd native-iso
+.PHONY: native-initrd native-iso desktop-iso
 ifeq ($(ARCH),x86_64)
 native-initrd: $(B)/initrd.tar
 	$(Q)$(PYTHON) tools/nativekit.py --initrd $< --output $(B)/native.tar $(NATIVE_FLAGS)
 native-iso: native-initrd $(B)/kernel
 	$(Q)$(PYTHON) tools/mkiso.py --kernel $(B)/kernel --initrd $(B)/native.tar --output $(B)/minios-native.iso
+desktop-iso: native-initrd $(B)/kernel
+	$(Q)$(PYTHON) tools/livekit.py --build $(B) --output $(B)/minios-desktop.iso $(DESKTOP_FLAGS)
 else
-native-initrd native-iso:
+native-initrd native-iso desktop-iso:
 	@echo 'The native client requires ARCH=x86_64.' >&2
 	@exit 1
 endif

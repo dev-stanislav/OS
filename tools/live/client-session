@@ -1,0 +1,45 @@
+#!/usr/bin/python3
+"""Install the Valve client on a throwaway overlay without an account."""
+import os
+from pathlib import Path
+import subprocess
+import time
+
+
+def install():
+    if os.getuid() != 1000 or Path.home() != Path("/Users/user"):
+        raise RuntimeError("Unexpected installer user")
+    os.environ.update(SDL_AUDIODRIVER="dummy", LP_NUM_THREADS="2",
+                      PULSE_SERVER="unix:/run/minios/no-audio")
+    subprocess.run(["xset", "b", "off"], check=False)
+    subprocess.run(["dbus-update-activation-environment", "--systemd", "DISPLAY", "XAUTHORITY",
+                    "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE"], check=False)
+    for subdir in ("Desktop", "Downloads", "Documents"):
+        (Path.home() / subdir).mkdir(exist_ok=True)
+    subprocess.Popen(["openbox", "--config-file", "/etc/minios/openbox.xml"])
+    subprocess.run(["nm-online", "-q", "-t", "75"], check=True)
+    client = subprocess.Popen(["/usr/bin/steam"])
+    deadline = time.monotonic() + 3000
+    while time.monotonic() < deadline and client.poll() is None:
+        listing = subprocess.run(["wmctrl", "-lx"], text=True, errors="replace",
+                                 stdout=subprocess.PIPE, check=False).stdout
+        if any("steamwebhelper.steam" in row.lower() and "sign in to steam" in row.lower()
+               for row in listing.splitlines()):
+            subprocess.run(["/usr/bin/steam", "-shutdown"], timeout=30, check=False)
+            client.wait(timeout=60)
+            return
+        time.sleep(2)
+    raise RuntimeError("Steam did not reach its sign-in window")
+
+
+def main():
+    try:
+        install()
+        (Path.home() / ".minios-client-ready").touch(exist_ok=False)
+    finally:
+        (Path(os.environ["XDG_RUNTIME_DIR"]) / "minios-installer-done").touch()
+        time.sleep(45)
+
+
+if __name__ == "__main__":
+    main()

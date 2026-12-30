@@ -1,0 +1,27 @@
+#!/bin/bash
+# Executed only in an extra disposable child of the clean build root.
+set -euo pipefail
+cd /opt/build
+test "$(id -u user)" = 1000
+test ! -e /Users/user/.steam
+test -f media/vmlinuz
+test -f media/initrd
+install -m 0755 client-session /usr/local/libexec/minios-install-client
+sed -i 's|minios-session|minios-install-client|g' /Users/user/.profile
+grep -q minios-install-client /Users/user/.profile
+# End this build boot when the unprivileged installer reports completion.
+cd /etc/systemd/system
+cat >minios-installer.path <<'EOF'
+[Path]
+PathExists=/run/user/1000/minios-installer-done
+[Install]
+WantedBy=paths.target
+EOF
+cat >minios-installer.service <<'EOF'
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl --no-block poweroff
+EOF
+systemctl enable minios-installer.path
+tar -cf /dev/vdc -C /opt/build/media vmlinuz initrd
+sync

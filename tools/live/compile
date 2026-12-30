@@ -1,0 +1,14 @@
+#!/bin/bash
+set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8
+cd /opt/build/source
+read -ra programs </opt/build/programs.list
+# The package builder exposes a second CPU only with enough memory.
+make -j"$(nproc)" -C tests/native SAN=0 LIVE=1 windowserver "${programs[@]}"
+cd build/native-live/root
+find Applications System/Services -type f -executable -exec strip --strip-unneeded '{}' +
+test -x Applications/luma.miniapp/luma
+test -x System/Services/windowserver
+tar -cf /dev/vdc Applications System/Services
+sync
+echo LUMA_BUILD_COMPLETE

@@ -1,0 +1,54 @@
+# Sourced by Ubuntu initramfs-tools for boot=minios.
+# Retain the optical/USB medium, read-only system and RAM layer below /run.
+# initramfs-tools moves /run into the new root before run-init.
+mount_top() { local_top; }
+mount_premount() { local_premount; }
+mount_bottom() { local_bottom; }
+
+minios_medium()
+{
+    for entry in /sys/class/block/*; do
+        name=$(basename "$entry")
+        case "$name" in
+            sr*|sd*|vd*|nvme*|mmcblk*) ;;
+            *) continue ;;
+        esac
+        device="/dev/$name"
+        [ -b "$device" ] || continue
+        [ "$(blkid -p -n iso9660 -s LABEL -o value "$device" 2>/dev/null)" = MINIOS ] || continue
+        mount -n -t iso9660 -o ro,nosuid,nodev,noexec "$device" /run/minios/media || continue
+        if [ -f /run/minios/media/live/system.squashfs ] &&
+           [ -f /run/minios/media/live/minios-live-v1 ]; then
+            echo "MiniOS live medium found on $device"
+            return 0
+        fi
+        umount /run/minios/media
+    done
+    return 1
+}
+
+mountroot()
+{
+    for module in loop isofs squashfs overlay; do
+        modprobe "$module" || panic "MiniOS requires $module"
+    done
+    mkdir -p /run/minios/media /run/minios/base /run/minios/volatile
+    left=60
+    until minios_medium; do
+        left=$((left - 1))
+        [ "$left" -gt 0 ] || panic "Cannot find the MiniOS ISO. Keep the USB or DVD attached."
+        sleep 1
+    done
+    backing=$(losetup -f --show -r /run/minios/media/live/system.squashfs) ||
+        panic "Cannot attach the read-only MiniOS system"
+    mount -n -o ro -t squashfs "$backing" /run/minios/base ||
+        panic "Cannot mount the MiniOS filesystem"
+    mount -n -t tmpfs -o mode=0755,size=75% tmpfs /run/minios/volatile ||
+        panic "Cannot create the MiniOS RAM layer"
+    mkdir -p /run/minios/volatile/upper /run/minios/volatile/work
+    layers=lowerdir=/run/minios/base,upperdir=/run/minios/volatile/upper,workdir=/run/minios/volatile/work
+    mount -n -t overlay overlay -o "$layers" "$rootmnt" ||
+        panic "Cannot mount the MiniOS RAM overlay"
+    [ -x "$rootmnt/sbin/init" ] || panic "MiniOS init is missing"
+    echo "MiniOS live root ready"
+}

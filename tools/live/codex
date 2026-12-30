@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+case "$*" in
+    --dev) exec /bin/bash -i ;;
+    --projects) mkdir -p "$HOME/Projects"; cd "$HOME/Projects"; set -- ;;
+    --status) echo 'Codex CLI: native Linux desktop'; exit 0 ;;
+esac
+if [ "$#" -eq 0 ]; then set -- --no-daemon; fi
+exec /System/Linux/bin/codex "$@"

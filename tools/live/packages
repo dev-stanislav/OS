@@ -1,0 +1,34 @@
+#!/bin/bash
+# Install into an isolated Ubuntu build root. Keep compiler packages out of
+# the live desktop by taking a separate overlay for compilation.
+set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive
+exec </dev/null
+df -h /
+printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d
+chmod 755 /usr/sbin/policy-rc.d
+trap 'rm -f /usr/sbin/policy-rc.d' EXIT
+apt-get -o APT::Update::Error-Mode=any update
+apt-get install -y --no-install-recommends \
+    systemd-sysv systemd-resolved e2fsprogs libpam-systemd dbus-user-session \
+    network-manager iproute2 kmod xz-utils xinit xterm xserver-xorg-core \
+    xserver-xorg-video-fbdev xserver-xorg-video-vesa xserver-xorg-input-libinput \
+    x11-xkb-utils x11-utils libxcb-cursor0 libxcb-icccm4 \
+    libxcb-keysyms1 libxcb-image0 libxcb-render-util0 xauth x11-xserver-utils \
+    libegl-mesa0 libegl-mesa0:i386 libgl1-mesa-dri libgl1-mesa-dri:i386 \
+    fonts-noto-core bash-completion git python3 \
+    squashfs-tools initramfs-tools busybox-initramfs zstd wmctrl i3lock polkitd \
+    xserver-xorg-legacy libxcb-util1 libxcb-randr0 libxcb-shape0 \
+    libxcb-xfixes0 libxcb-sync1 libxcb-shm0 libxcb-xinput0 libxcb-xinerama0 \
+    libxcb-xkb1 libxkbcommon0 libxkbcommon-x11-0 libsecret-1-0 libnss3 libasound2t64 \
+    openbox dbus-x11 xdg-utils xdg-user-dirs wpasupplicant wireless-regdb rfkill \
+    mesa-vulkan-drivers mesa-vulkan-drivers:i386 curl libnotify4 libpulse0 xfonts-base zenity locales at-spi2-core
+apt-get clean
+apt-get install -y --no-install-recommends linux-image-generic
+apt-get clean
+command -v steam
+command -v Xorg
+command -v mkinitramfs
+ls -l /boot/vmlinuz-*
+df -h /

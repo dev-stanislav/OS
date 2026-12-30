@@ -1,0 +1,64 @@
+#!/bin/sh
+# PID 1 for the disposable Linux build environment. Only the private
+# copy-on-write root is writable. The installed Steam user disk is never used.
+set -eu
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+exec </dev/ttyS0 >/dev/ttyS0 2>&1
+finish() {
+    trap - EXIT
+    echo "MINIOS_LIVE_$1"
+    sync
+    poweroff -f
+    while :; do sleep 3; done
+}
+trap 'finish FAILED' EXIT
+for mod in virtio_blk e1000 crc16 mbcache jbd2 ext4; do
+    insmod "/modules/$mod.ko"
+done
+ip link set lo up
+ip link set eth0 up
+ip addr add 10.0.2.15/24 dev eth0
+ip route add default via 10.0.2.2
+mkdir -p /rootfs /dev/pts /dev/shm
+mount -t devpts devpts /dev/pts -o gid=5,mode=620,ptmxmode=666
+mount -t tmpfs tmpfs /dev/shm
+ln -sf /proc/self/fd /dev/fd
+ln -sf /proc/self/fd/0 /dev/stdin
+ln -sf /proc/self/fd/1 /dev/stdout
+ln -sf /proc/self/fd/2 /dev/stderr
+test -b /dev/vda
+case "$(cat /sys/block/vda/size)" in
+    16777216|50331648) ;; # 8 GiB system base or 24 GiB build overlay
+    *) exit 1 ;;
+esac
+mount -t ext4 /dev/vda /rootfs
+cd /rootfs
+test -x usr/bin/steam || test -x usr/games/steam || test -x usr/lib/steam/bin_steam.sh
+mkdir -p dev proc sys run opt/build
+mount -o rbind /dev dev
+mount -o bind /proc proc
+mount -o bind /sys sys
+mount -t tmpfs tmpfs run
+if [ -b /dev/vdb ]; then
+    test "$(cat /sys/block/vdb/ro)" = 1
+    tar -xf /dev/vdb -C opt/build
+fi
+cp /action opt/build/action
+mkdir -p run/systemd/resolve
+echo 'nameserver 10.0.2.3' >run/systemd/resolve/stub-resolv.conf
+cp run/systemd/resolve/stub-resolv.conf run/systemd/resolve/resolv.conf
+if [ ! -L etc/resolv.conf ]; then cp run/systemd/resolve/stub-resolv.conf etc/resolv.conf; fi
+chroot . /bin/bash -eu /opt/build/action
+sync
+cd /
+umount /rootfs/dev/pts
+umount /rootfs/dev/shm
+umount /rootfs/dev
+umount /rootfs/proc
+umount /rootfs/sys
+umount /rootfs/run
+umount /rootfs
+finish OK

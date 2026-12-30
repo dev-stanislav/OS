@@ -1,0 +1,95 @@
+#!/bin/bash
+# This runs in the fresh live-system overlay, never on the build host.
+set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive
+cd /opt/build
+test -s native.tar && test -s programs.tar && test -s telegram.tar.xz
+test -e /usr/bin/steam
+test -d /usr/lib/modules
+command -v nmtui
+command -v wmctrl
+command -v xsetroot
+command -v xterm
+command -v i3lock
+command -v zenity
+# Valve also looks up en_US.UTF-8 when the live session uses C.UTF-8.
+localedef -i en_US -f UTF-8 en_US.UTF-8
+test "$(id -u player)" = 1000
+test ! -e /Applications
+test ! -e /System
+install -d /Applications /System/Commands /System/Config /Library/Preferences /Users /etc/minios
+install -d -m 1777 /Temporary /Temporary/run /Users/Shared
+install -d /usr/local/libexec /usr/local/bin
+
+tar -xf programs.tar -C / Applications System/Services
+tar -xf native.tar -C / System/Linux System/Library System/Config/skel
+tar -xJf telegram.tar.xz -C /opt --no-same-owner Telegram
+test -x /opt/Telegram/Telegram
+test -x /System/Services/windowserver
+test -x /System/Linux/bin/codex
+for client in telegram steam; do
+    bundle=/Applications/"$client"vm.miniapp
+    install -d "$bundle"
+    install -m 0644 "$client".json "$bundle/app.json"
+    install -m 0755 "$client" "$bundle/$client"vm
+done
+install -m 0755 session /usr/local/libexec/minios-session
+install -m 0644 openbox.xml /etc/minios/openbox.xml
+install -m 0755 codex /System/Commands/codex
+ln -s /System/Commands/codex /usr/local/bin/codex
+ln -s /System/Linux/codex-path/rg /usr/local/bin/rg
+ln -s /Applications/telegramvm.miniapp/telegramvm /usr/local/bin/telegram
+ln -s /bin/bash /System/Commands/sh
+ln -s /etc/passwd /System/Config/passwd
+ln -s /etc/group /System/Config/group
+install -d /usr/local/share/fonts
+ln -s /System/Library/Fonts /usr/local/share/fonts/minios
+fc-cache -f
+usermod --login user --home /Users/user --shell /bin/bash player
+if getent group player >/dev/null; then groupmod -n user player; fi
+install -d -m 0700 -o user -g user /Users/user
+install -m 0644 -o user -g user profile /Users/user/.profile
+# Match the documented disposable MiniOS account. There is no SSH service.
+printf 'user:user\n' | chpasswd
+printf 'minios\n' >/etc/hostname
+printf '127.0.0.1 localhost\n127.0.1.1 minios\n::1 localhost\n' >/etc/hosts
+: >/etc/machine-id
+: >/etc/fstab
+install -d /etc/systemd/system/getty@tty1.service.d
+cat >/etc/systemd/system/getty@tty1.service.d/live.conf <<'EOF'
+[Service]
+ExecStart=
+ExecStart=-/sbin/agetty --autologin user --noclear %I $TERM
+RestartSec=4
+EOF
+# Ubuntu's minimal cloud configuration leaves wired adapters unmanaged.
+# Let NetworkManager request DHCP as soon as a cable is connected.
+install -d /etc/NetworkManager/conf.d
+cat >/etc/NetworkManager/conf.d/10-globally-managed-devices.conf <<'EOF'
+[keyfile]
+unmanaged-devices=*,except:type:ethernet,except:type:wifi
+EOF
+systemctl set-default multi-user.target
+systemctl enable getty@tty1.service NetworkManager.service systemd-resolved.service
+ln -sf /run/systemd/resolve/stub-resolv.conf /etc/resolv.conf
+install -d /etc/modprobe.d
+printf 'blacklist pcspkr\nblacklist snd_pcsp\n' >/etc/modprobe.d/minios-live.conf
+printf 'RESUME=none\n' >/etc/initramfs-tools/conf.d/minios
+install -m 0755 initramfs-hook /etc/initramfs-tools/hooks/minios
+install -m 0755 minios /etc/initramfs-tools/scripts/minios
+kernel=$(ls -1 /boot/vmlinuz-*-generic | sort -V | tail -1)
+version=$(basename "$kernel" | cut -c9-)
+test -d "/usr/lib/modules/$version"
+install -d media
+cp "$kernel" media/vmlinuz
+mkinitramfs -o media/initrd "$version"
+lsinitramfs media/initrd >initrd.contents
+grep -qx scripts/minios initrd.contents
+grep -Eq '(^|/)losetup$' initrd.contents
+for exe in /opt/Telegram/Telegram /System/Services/windowserver /Applications/luma.miniapp/luma; do
+    ldd "$exe" >required.libs
+    if grep -F 'not found' required.libs; then exit 1; fi
+done
+echo "MiniOS desktop installed for kernel $version"
+df -h /

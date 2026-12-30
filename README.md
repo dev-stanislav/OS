@@ -6,6 +6,13 @@
 `minios-native.iso` команди `codex` і `rg` виконуються на ядрі MiniOS.
 Відкрийте **Win+R → codex** або введіть `codex --status` у терміналі.
 
+Образ [MiniOS Desktop](docs/NATIVE.md#dual-boot-desktop-iso) додає до цього
+меню окремий режим **Luma Desktop (Linux)**. Для Codex CLI, Telegram Desktop
+і Steam виберіть другий пункт. Linux завантажується прямо з носія.
+Сеанс тимчасовий, для оновлення Steam потрібні мережа й вільна пам’ять.
+Щоб включити сам клієнт Steam в образ, запустіть
+`make -j3 ARCH=x86_64 MODE=release desktop-iso DESKTOP_FLAGS=--with-steam-client`.
+
 ## Luma · i686 у QEMU
 
 [Запуск, вхід і клавіші](docs/LUMA.md) · [Архітектура](docs/ARCHITECTURE.md)

@@ -1,0 +1,41 @@
+#!/bin/bash
+# Package a clean, read-only view of the installed desktop. Boot-media tools
+# are added to the build chroot only after the live filesystem is sealed.
+set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive
+cd /opt/build
+test -f /opt/build/media/vmlinuz
+test -f /opt/build/media/initrd
+test -b /dev/vdc
+test "$(cat /sys/block/vdc/size)" = 8388608
+mkdir -p view temp
+# Do not include volatile state from package installation in the image.
+test ! -e /Users/user/.config
+test ! -e /Users/user/.codex
+test ! -e /Users/user/.local/share/TelegramDesktop
+test ! -e /Users/user/.steam/registry.vdf
+mount --bind / view
+trap 'umount view' EXIT
+mksquashfs view media/system.squashfs -noappend -no-progress -processors "$(nproc)" -mem 112M \
+    -comp zstd -Xcompression-level 7 -b 262144 -e opt/build boot var/cache/apt/archives \
+    var/log/apt var/log/journal var/lib/systemd/random-seed root/.bash_history var/lib/apt/periodic
+umount view
+trap - EXIT
+unsquashfs -s media/system.squashfs
+df -h /
+printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d
+chmod 755 /usr/sbin/policy-rc.d
+trap 'rm -f /usr/sbin/policy-rc.d' EXIT
+apt-get install -y --no-install-recommends grub-common grub-pc-bin grub-efi-amd64-bin \
+    mtools dosfstools xorriso
+apt-get clean
+export TMPDIR=/opt/build/temp MTOOLS_SKIP_CHECK=1
+python3 -B tools/mkiso.py --kernel kernel --initrd native.tar --desktop media --output minios.iso
+xorriso -indev minios.iso -report_el_torito plain -report_system_area plain 2>&1 |
+    grep -E 'El Torito boot img|System area summary|Volume id'
+size=$(stat -c %s minios.iso)
+test "$size" -gt 0 && test "$size" -lt 4294967296
+hash=$(sha256sum minios.iso | cut -d' ' -f1)
+dd if=minios.iso of=/dev/vdc bs=1M conv=fsync status=none
+echo "MINIOS_ISO $size $hash"

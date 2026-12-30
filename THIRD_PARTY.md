@@ -34,6 +34,20 @@ Apache-2.0 license, upstream Codex notice and ripgrep MIT license under
 `/System/Linux/licenses`. These programs are downloaded at build time only
 when the user requests this image. No client binaries are stored in Git.
 
+The local dual-boot build in `tools/livekit.py` uses the same Codex inputs,
+[Ubuntu 24.04](https://releases.ubuntu.com/noble/) and its Linux kernel,
+Xorg, Openbox, NetworkManager, Mesa and supporting packages. Each installed
+package retains its notices in `/usr/share/doc`. The media builder uses
+Alpine as a temporary build environment, GRUB and xorriso. The desktop
+includes the unmodified [Telegram Desktop](https://desktop.telegram.org/)
+7.6.0 Linux x86-64 archive ([source](https://github.com/telegramdesktop/tdesktop),
+GPL-3.0 with OpenSSL exception) and the official
+[Steam launcher](https://repo.steampowered.com/steam/) from the Steam kit
+below. For a local build with `--with-steam-client`, the Valve installer
+also supplies the client at build time, including its own subscriber
+agreement and third-party notices. Otherwise it updates at first launch.
+No client binaries, accounts, game data or generated images are checked in.
+
 The optional local Codex kit is assembled by `tools/codexkit.py`. It downloads
 [OpenAI Codex CLI 0.162.1](https://github.com/openai/codex) (Apache-2.0),
 the [Alpine Linux 3.25.1](https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/)
