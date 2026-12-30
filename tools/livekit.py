@@ -1,4 +1,4 @@
-"""Build the optional Linux desktop for a dual-boot MiniOS ISO.
+"""Build a standalone Linux desktop or a dual-boot MiniOS ISO.
 
 The release medium runs directly on a PC. On build hosts without Linux we
 use an isolated package builder, with no host directory or profile attached.
@@ -171,7 +171,14 @@ def put(tar, name, data):
     tar.addfile(item, io.BytesIO(data))
 
 
-def desktop_archive(target, build, cache, programs):
+def linux_inputs(tar):
+    """Use the very same Valve package pin as the Ubuntu installer."""
+    url, size, digest = ubuntukit.STEAM["steam.deb"]
+    put(tar, "steam.json", json.dumps({"url": url, "size": size, "sha256": digest}).encode())
+    put(tar, "linux-only", source("linux-only"))
+
+
+def desktop_archive(target, build, cache, programs, linux_only=False):
     """Copy fixed inputs to the package builder. Never copy a user's home."""
     with tarfile.open(target, "w", format=tarfile.GNU_FORMAT) as tar:
         for script in ("session", "profile", "openbox.xml", "telegram", "steam", "codex",
@@ -185,7 +192,12 @@ def desktop_archive(target, build, cache, programs):
             put(tar, app + ".json", json.dumps(manifest, ensure_ascii=False).encode("utf-8"))
         for name in ("tools/mkiso.py", "boot/grub/live.cfg", "boot/grub/desktop.cfg"):
             put(tar, name, (ROOT / name).read_bytes().replace(b"\r\n", b"\n"))
-        for path in (build / "kernel", build / "native.tar", cache / "telegram.tar.xz"):
+        if linux_only:
+            linux_inputs(tar)
+            put(tar, "boot/grub/linux.cfg", (ROOT / "boot/grub/linux.cfg").read_bytes().replace(b"\r\n", b"\n"))
+        else:
+            tar.add(build / "kernel", "kernel", recursive=False)
+        for path in (build / "native.tar", cache / "telegram.tar.xz"):
             tar.add(path, path.name, recursive=False)
         with tarfile.open(programs, "r:") as compiled:
             names = {member.name for member in compiled}
@@ -228,9 +240,9 @@ def finish(disk, log, output):
 
 
 def build(args, stage):
-    for item in ("native.tar", "kernel"):
+    for item in (("native.tar",) if args.linux_only else ("native.tar", "kernel")):
         if not (args.build / item).is_file():
-            raise ValueError("Run make ARCH=x86_64 MODE=release kernel native-initrd first")
+            raise ValueError("Missing build input: " + str(args.build / item))
     linuxkit.acquire(args.cache, {**BUILDER, **TELEGRAM}, offline=False)
     base = ROOT / "images/steamvm/base.qcow2"
     if not base.exists():
@@ -251,9 +263,11 @@ def build(args, stage):
     builder.run("compile", compiler, source("compile"), stage / "source.tar", programs)
     desktop = builder.overlay(system, "desktop.qcow2", expand=True)
     archive = stage / "input.tar"
-    desktop_archive(archive, args.build, args.cache, programs)
+    desktop_archive(archive, args.build, args.cache, programs, args.linux_only)
     raw = stage / "result.raw"
     setup = b"resize2fs /dev/vda\nbash /opt/build/install\n"
+    if args.linux_only:
+        setup += b"export MINIOS_LINUX_ONLY=1\nbash /opt/build/linux-only\n"
     if args.with_steam_client:
         builder.run("install", desktop, setup, archive, timeout=5400)
         client = builder.install_client(desktop)
@@ -272,17 +286,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cache", type=Path, default=ROOT / "build/ubuntu-cache")
     parser.add_argument("--build", type=Path, default=ROOT / "build/x86_64-release")
-    parser.add_argument("--output", type=Path, default=ROOT / "build/x86_64-release/minios-desktop.iso")
+    parser.add_argument("--output", type=Path)
     parser.add_argument("--qemu", type=Path, default=shutil.which("qemu-system-x86_64"))
     parser.add_argument("--ram", type=int, default=1280, help="package builder memory in MiB")
-    parser.add_argument("--with-steam-client", action="store_true",
-                        help="run Valve's updater in a disposable session and include the installed client")
+    edition = parser.add_mutually_exclusive_group()
+    edition.add_argument("--linux-only", action="store_true",
+                         help="boot Linux directly, download Steam on demand")
+    edition.add_argument("--with-steam-client", action="store_true",
+                         help="run Valve's updater in a disposable session and include the installed client")
     parser.add_argument("--tcg", action="store_true", help="build without hardware acceleration")
     args = parser.parse_args()
     if args.qemu is None or not args.qemu.is_file():
         parser.error("The package builder needs qemu-system-x86_64 and qemu-img")
     if args.ram < 512:
         parser.error("Choose at least 512 MiB for the package builder")
+    if args.output is None:
+        args.output = args.build / ("minios-linux.iso" if args.linux_only else "minios-desktop.iso")
     if args.output.suffix.lower() != ".iso":
         parser.error("Use an .iso output path")
     try:

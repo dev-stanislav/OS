@@ -2,6 +2,7 @@
 """Make a bootable MiniOS image for CD/DVD and USB sticks (BIOS and UEFI).
 
     tools/mkiso.py --kernel K --initrd I --output minios.iso [--cmdline "..."]
+    tools/mkiso.py --linux-only --desktop DIR --output minios-linux.iso
 
 Uses grub-mkrescue and xorriso (packages grub-pc-bin, grub-efi-amd64-bin,
 grub-efi-ia32-bin, xorriso, mtools on Debian and Ubuntu).  Set GRUB_MKRESCUE to
@@ -47,7 +48,7 @@ def modules_for_all_platforms(tool):
 
 
 def add_desktop(config, directory, stage):
-    """The second entry boots its own kernel directly via GRUB."""
+    """Install the Linux live files and GRUB entries on single or dual media."""
     if not directory:
         return config.replace("# @DESKTOP@\n", "")
     live = os.path.join(stage, "live")
@@ -73,30 +74,39 @@ def add_desktop(config, directory, stage):
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--kernel", required=True)
-    parser.add_argument("--initrd", required=True)
+    parser.add_argument("--kernel")
+    parser.add_argument("--initrd")
+    parser.add_argument("--linux-only", action="store_true",
+                        help="use only the Linux desktop, without a MiniOS kernel or initrd")
     parser.add_argument("--output", required=True)
     parser.add_argument("--desktop", help="directory with vmlinuz, initrd and system.squashfs")
     parser.add_argument("--cmdline", default="", help="extra kernel options for every entry")
     args = parser.parse_args()
+    if args.linux_only:
+        if not args.desktop or args.kernel or args.initrd or args.cmdline:
+            parser.error("--linux-only requires --desktop and excludes --kernel, --initrd and --cmdline")
+    elif not args.kernel or not args.initrd:
+        parser.error("MiniOS requires --kernel and --initrd")
     tool = find_tool()
     if not shutil.which("xorriso"):
         sys.exit("mkiso: xorriso not found")
 
     with tempfile.TemporaryDirectory(prefix="minios-iso-") as stage:
         os.makedirs(os.path.join(stage, "boot/grub"))
-        os.makedirs(os.path.join(stage, "minios"))
-        with open(os.path.join(ROOT, "boot/grub/live.cfg"), encoding="utf-8") as template:
+        menu = "linux.cfg" if args.linux_only else "live.cfg"
+        with open(os.path.join(ROOT, "boot/grub", menu), encoding="utf-8") as template:
             config = template.read().replace("@CMDLINE@", args.cmdline)
         config = add_desktop(config, args.desktop, stage)
         with open(os.path.join(stage, "boot/grub/grub.cfg"), "w", encoding="utf-8",
                   newline="\n") as out:
             out.write(config)
-        shutil.copyfile(args.kernel, os.path.join(stage, "minios/kernel"))
-        with open(args.initrd, "rb") as source, \
-                open(os.path.join(stage, "minios/initrd.tar.gz"), "wb") as raw, \
-                gzip.GzipFile(filename="", fileobj=raw, mode="wb", compresslevel=6, mtime=0) as out:
-            shutil.copyfileobj(source, out, 1 << 20)
+        if not args.linux_only:
+            os.makedirs(os.path.join(stage, "minios"))
+            shutil.copyfile(args.kernel, os.path.join(stage, "minios/kernel"))
+            with open(args.initrd, "rb") as source, \
+                    open(os.path.join(stage, "minios/initrd.tar.gz"), "wb") as raw, \
+                    gzip.GzipFile(filename="", fileobj=raw, mode="wb", compresslevel=6, mtime=0) as out:
+                shutil.copyfileobj(source, out, 1 << 20)
 
         temporary = args.output + ".tmp"
         # GRUB warns about missing optional parts even with --fonts etc.; show

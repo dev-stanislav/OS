@@ -15,11 +15,20 @@ test ! -e /Users/user/.config
 test ! -e /Users/user/.codex
 test ! -e /Users/user/.local/share/TelegramDesktop
 test ! -e /Users/user/.steam/registry.vdf
+exclude=()
+if [ "${MINIOS_LINUX_ONLY:-0}" = 1 ]; then
+    test -s /etc/minios/packages.tsv
+    test -s /etc/minios/steam.json
+    test ! -e /usr/bin/steam
+    test ! -e /Users/user/.local/share/Steam
+    exclude=(var/lib/apt/lists var/cache/apt/pkgcache.bin var/cache/apt/srcpkgcache.bin)
+fi
 mount --bind / view
 trap 'umount view' EXIT
 mksquashfs view media/system.squashfs -noappend -no-progress -processors "$(nproc)" -mem 112M \
     -comp zstd -Xcompression-level 7 -b 262144 -e opt/build boot var/cache/apt/archives \
-    var/log/apt var/log/journal var/lib/systemd/random-seed root/.bash_history var/lib/apt/periodic
+    var/log/apt var/log/journal var/lib/systemd/random-seed root/.bash_history var/lib/apt/periodic \
+    "${exclude[@]}"
 umount view
 trap - EXIT
 unsquashfs -s media/system.squashfs
@@ -31,7 +40,11 @@ apt-get install -y --no-install-recommends grub-common grub-pc-bin grub-efi-amd6
     mtools dosfstools xorriso
 apt-get clean
 export TMPDIR=/opt/build/temp MTOOLS_SKIP_CHECK=1
-python3 -B tools/mkiso.py --kernel kernel --initrd native.tar --desktop media --output minios.iso
+if [ "${MINIOS_LINUX_ONLY:-0}" = 1 ]; then
+    python3 -B tools/mkiso.py --linux-only --desktop media --output minios.iso
+else
+    python3 -B tools/mkiso.py --kernel kernel --initrd native.tar --desktop media --output minios.iso
+fi
 xorriso -indev minios.iso -report_el_torito plain -report_system_area plain 2>&1 |
     grep -E 'El Torito boot img|System area summary|Volume id'
 size=$(stat -c %s minios.iso)

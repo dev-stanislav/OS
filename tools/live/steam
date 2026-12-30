@@ -1,10 +1,13 @@
 #!/usr/bin/python3
 """Show Valve's first console update until Steam has its own graphical updater."""
 import fcntl
+import hashlib
+import json
 import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 import time
 
 
@@ -85,6 +88,44 @@ def follow(client):
                        check=False)
 
 
+def launcher():
+    """Use the installed launcher or unpack Valve's pinned .deb for this user only."""
+    system = Path("/usr/bin/steam")
+    if system.is_file():
+        return system
+    spec = json.loads(Path("/etc/minios/steam.json").read_text(encoding="utf-8"))
+    url, size, digest = spec["url"], spec["size"], spec["sha256"]
+    cache = Path.home() / ".cache/minios"
+    cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+    folder = cache / ("steam-" + digest)
+    binary = folder / "usr/bin/steam"
+    if binary.is_file() and os.access(binary, os.X_OK):
+        return binary
+    with tempfile.TemporaryDirectory(dir=cache) as temp:
+        package = Path(temp) / "launcher.deb"
+        target = Path(temp) / "files"
+        with subprocess.Popen(
+                ["zenity", "--progress", "--pulsate", "--no-cancel", "--auto-close",
+                 "--title=MiniOS · Steam", "--text=Завантаження Steam із сервера Valve…"],
+                stdin=subprocess.PIPE) as dialog:
+            try:
+                subprocess.run(["curl", "-q", "--fail", "--silent", "--show-error", "--location",
+                                "--proto", "=https", "--max-filesize", str(size), "--retry", "1",
+                                "--connect-timeout", "15", "--max-time", "180", "-o", package, url],
+                               check=True, timeout=380)
+                with package.open("rb") as stream:
+                    if package.stat().st_size != size or hashlib.file_digest(stream, "sha256").hexdigest() != digest:
+                        raise ValueError("Steam package verification failed")
+                subprocess.run(["dpkg-deb", "-x", package, target], check=True, timeout=90)
+                if not os.access(target / "usr/bin/steam", os.X_OK):
+                    raise ValueError("Invalid Steam launcher")
+                target.rename(folder)
+            finally:
+                if dialog.poll() is None:
+                    dialog.terminate()
+    return binary
+
+
 def main():
     if activate("steamwebhelper.steam", True) or activate("steam.Steam", True):
         return 0
@@ -95,7 +136,17 @@ def main():
             activate("MiniOS · Steam") or activate("Steam")
             return 0
         first = not (Path.home() / ".steam/steam/ubuntu12_64/steamwebhelper").exists()
-        client = subprocess.Popen(["/usr/bin/steam"])
+        try:
+            binary = launcher()
+            env = dict(os.environ, PATH=str(binary.parent) + os.pathsep + os.environ["PATH"])
+            client = subprocess.Popen([binary], env=env)
+        except (KeyError, ValueError, OSError, subprocess.SubprocessError) as exc:
+            print("Steam launcher:", exc, flush=True)
+            subprocess.run(["zenity", "--warning", "--title=MiniOS · Steam",
+                            "--text=Не вдалося завантажити, перевірити чи запустити Steam.\n"
+                            "Перевірте мережу (Win+N) і вільну пам’ять та спробуйте ще раз."],
+                           check=False)
+            return 1
         if first:
             follow(client)
     return client.wait()

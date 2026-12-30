@@ -68,6 +68,34 @@ exec-status pipe. Writable shared regular-file mappings require coherent
 backing pages, currently provided by tmpfs. The kernel reports errors for
 unsupported calls. No sandbox or approval setting is relaxed by the launcher.
 
+## Standalone Linux ISO
+
+On the `minios-linux` branch, use the MiniOS toolchain, Python 3,
+QEMU with qemu-img, network access and at least 24 GiB of free build space.
+
+```sh
+make -j3 ARCH=x86_64 MODE=release linux-iso
+```
+
+The result is `build/x86_64-release/minios-linux.iso`. The build reuses
+the shared fonts, icons, account templates and Codex binaries from
+`native.tar`. GRUB contains only the Linux desktop, its basic graphics
+fallback, restart and power off. It reads `/live/vmlinuz` and `/live/initrd`.
+The system mounts `/live/system.squashfs` read-only. The ISO includes
+neither the MiniOS kernel nor a guest disk image.
+
+The public image keeps Ubuntu's amd64 and i386 runtime libraries.
+The first Steam launch retrieves the official Valve package specified by
+`tools/ubuntukit.py`. The launcher checks its size and SHA-256 before
+unpacking it into the live user's cache with `dpkg-deb`. No administrative
+privileges are needed. The Valve updater then fetches the client. This
+requires a network connection and several GiB of available RAM. Do not
+combine `--linux-only` with `--with-steam-client`.
+
+Find installed package versions and corresponding source package names in
+`/etc/minios/packages.tsv`. See [Using the Linux desktop](#using-the-linux-desktop)
+for shortcuts, sign-in and session lifetime.
+
 ## Dual-boot desktop ISO
 
 Build the full local image with the following command.

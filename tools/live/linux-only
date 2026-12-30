@@ -1,0 +1,34 @@
+#!/bin/bash
+# Run only in the disposable Linux desktop before sealing the public image.
+set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C.UTF-8 DEBIAN_FRONTEND=noninteractive
+cd /opt/build
+test "$MINIOS_LINUX_ONLY" = 1
+test -s steam.json
+test -x /System/Services/windowserver
+test -x /Applications/luma.miniapp/luma
+test ! -e /Users/user/.steam
+test ! -e /Users/user/.local/share/Steam
+test ! -e /Users/user/.local/share/TelegramDesktop
+test ! -e /Users/user/.codex
+test ! -e /Users/user/.config
+test ! -e /root/.ssh/authorized_keys
+test -z "$(find /root/.ssh -type f -print -quit 2>/dev/null || true)"
+# Keep the 32- and 64-bit runtime dependencies. Only Valve's installer and
+# dependency metapackages are removed, without running apt autoremove.
+dpkg --purge steam-launcher steam-libs-amd64 steam-libs-i386:i386
+test ! -e /usr/bin/steam
+test ! -e /usr/lib/steam/bootstraplinux_ubuntu12_32.tar.xz
+test ! -e /usr/share/keyrings/steam.gpg
+command -v curl
+command -v dpkg-deb
+install -m 0644 steam.json /etc/minios/steam.json
+install -m 0755 steam /Applications/steamvm.miniapp/steamvm
+{
+    printf 'package\tversion\tsource\tsource_version\n'
+    dpkg-query -W -f='${db:Status-Abbrev}\t${binary:Package}\t${Version}\t${source:Package}\t${source:Version}\n' |
+        awk -F '\t' '$1 ~ /^.i/ {print $2 "\t" $3 "\t" $4 "\t" $5}' | LC_ALL=C sort
+} >/etc/minios/packages.tsv
+grep -q '^linux-image-[0-9]' /etc/minios/packages.tsv
+echo "Linux desktop prepared for on-demand Steam"

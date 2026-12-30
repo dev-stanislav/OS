@@ -1,17 +1,24 @@
-# MiniOS
+# MiniOS Linux · Luma на Ubuntu
 
-## MiniOS Native · x86_64
+Гілка `minios-linux` готує окремий live-образ x86_64 з ядром Linux, пакетами Ubuntu 24.04 та робочим столом Luma. Цей ISO завантажується безпосередньо з носія. Windows і віртуальна машина для запуску не потрібні.
 
-[Збірка завантажувального ISO та перевірка](docs/NATIVE.md). В образі
-`minios-native.iso` команди `codex` і `rg` виконуються на ядрі MiniOS.
-Відкрийте **Win+R → codex** або введіть `codex --status` у терміналі.
+**[Завантажити ISO Linux для x86_64](https://github.com/dev-stanislav/OS/releases/download/linux-v0.2.0-alpha.1/MiniOS-Linux-0.2.0-alpha.1-x86_64.iso)** ·
+[SHA-256 та список пакетів](https://github.com/dev-stanislav/OS/releases/tag/linux-v0.2.0-alpha.1) ·
+[Власне ядро MiniOS Core](https://github.com/dev-stanislav/OS/tree/minios-core) ·
+[Спільна гілка main](https://github.com/dev-stanislav/OS/tree/main)
 
-Образ [MiniOS Desktop](docs/NATIVE.md#dual-boot-desktop-iso) додає до цього
-меню окремий режим **Luma Desktop (Linux)**. Для Codex CLI, Telegram Desktop
-і Steam виберіть другий пункт. Linux завантажується прямо з носія.
-Сеанс тимчасовий, для оновлення Steam потрібні мережа й вільна пам’ять.
-Щоб включити сам клієнт Steam в образ, запустіть
-`make -j3 ARCH=x86_64 MODE=release desktop-iso DESKTOP_FLAGS=--with-steam-client`.
+1. Завантажте ISO через BIOS або UEFI з вимкненим Secure Boot. Перший пункт меню запускає Luma. Другий пункт **basic graphics** допоможе, якщо екран залишається чорним.
+2. Вхід автоматичний. Якщо екран заблоковано, пароль — `user`. **Win+N** відкриває налаштування мережі, **Win+Enter** — термінал.
+3. Натисніть **Win+R** і введіть `codex`, `tg` або `steam`. Codex CLI і Telegram Desktop є в образі. Під час першого запуску Steam завантажиться з Valve. Для цього потрібні інтернет і кілька вільних ГіБ оперативної пам’яті.
+4. Залишайте носій підключеним. Дані live-сеансу зникають після вимкнення.
+
+Збірка для цієї гілки — `make -j3 ARCH=x86_64 MODE=release linux-iso`.
+Файл з’явиться в `build/x86_64-release/minios-linux.iso`.
+[Підготовка й перевірка образу](docs/NATIVE.md#standalone-linux-iso) · [Варіант із двома ядрами](docs/NATIVE.md#dual-boot-desktop-iso).
+
+## Інші режими для розробки
+
+Наведені нижче інструкції для i686 та середовища Windows стосуються окремих режимів розробки. Для завантаження ISO Linux вони не потрібні.
 
 ## Luma · i686 у QEMU
 

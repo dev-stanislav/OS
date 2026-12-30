@@ -34,16 +34,24 @@ Apache-2.0 license, upstream Codex notice and ripgrep MIT license under
 `/System/Linux/licenses`. These programs are downloaded at build time only
 when the user requests this image. No client binaries are stored in Git.
 
-The local dual-boot build in `tools/livekit.py` uses the same Codex inputs,
+The Linux and dual-boot builds in `tools/livekit.py` use the same Codex inputs,
 [Ubuntu 24.04](https://releases.ubuntu.com/noble/) and its Linux kernel,
 Xorg, Openbox, NetworkManager, Mesa and supporting packages. Each installed
 package retains its notices in `/usr/share/doc`. The media builder uses
 Alpine as a temporary build environment, GRUB and xorriso. The desktop
 includes the unmodified [Telegram Desktop](https://desktop.telegram.org/)
 7.6.0 Linux x86-64 archive ([source](https://github.com/telegramdesktop/tdesktop),
-GPL-3.0 with OpenSSL exception) and the official
-[Steam launcher](https://repo.steampowered.com/steam/) from the Steam kit
-below. For a local build with `--with-steam-client`, the Valve installer
+GPL-3.0 with OpenSSL exception). See the matching
+[Telegram source tag](https://github.com/telegramdesktop/tdesktop/tree/v7.6.0).
+
+The standalone `linux-iso` target records Ubuntu binary and source package
+versions under `/etc/minios/packages.tsv`. Corresponding sources are
+available from the [Ubuntu archive](https://launchpad.net/ubuntu/+sources)
+and [Ubuntu snapshots](https://snapshot.ubuntu.com/). Steam and its launcher
+are excluded from this ISO. The live user can download the official
+[Steam launcher](https://repo.steampowered.com/steam/) on first use.
+The local dual-boot target includes the launcher from the Steam kit below.
+For a local build with `--with-steam-client`, the Valve installer
 also supplies the client at build time, including its own subscriber
 agreement and third-party notices. Otherwise it updates at first launch.
 No client binaries, accounts, game data or generated images are checked in.
