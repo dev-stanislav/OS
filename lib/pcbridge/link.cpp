@@ -13,6 +13,20 @@
 
 namespace pcbridge
 {
+bool nativeCodex()
+{
+#ifdef __x86_64__
+    return access(nativeCodexPath, X_OK) == 0;
+#else
+    return false;
+#endif
+}
+
+bool codexAvailable()
+{
+    return nativeCodex() || Endpoint(Helper::Codex).port;
+}
+
 // No HTML, script or remote URL can select a socket address or the key.
 Endpoint::Endpoint(Helper service)
 {

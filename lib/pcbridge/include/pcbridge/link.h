@@ -5,6 +5,10 @@
 
 namespace pcbridge
 {
+inline constexpr char nativeCodexPath[] = "/System/Linux/bin/codex";
+bool nativeCodex();
+bool codexAvailable();
+
 enum class Helper { Graphics, Video, Apps, Codex, Desktop, Steam, Wine };
 
 struct Endpoint {

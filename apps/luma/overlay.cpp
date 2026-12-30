@@ -95,16 +95,18 @@ class Overlay final : public View
             for (auto& id : pins)
                 if (auto* a = installedApp(id)) matches.push_back({a->name, id, "", Icon(a->icon)});
         if (!s.empty() && installedApp("pcapps")) {
+            bool native = installedApp("codexvm") && pcbridge::nativeCodex();
             auto localClient = [&](const char* id) {
                 if (auto* a = installedApp(id))
-                    matches.push_back({a->name + " · Linux", a->id, "", Icon(a->icon)});
+                    matches.push_back({a->name + (native && a->id == "codexvm" ? " · MiniOS" : " · Linux"),
+                                       a->id, "", Icon(a->icon)});
             };
             if (installedApp("codexvm")) {
                 if (base::matches("Codex CLI Linux кодекс", s))
                     localClient("codexvm");
                 if (base::matches("Проєкти Codex projects", s))
                     matches.push_back({"Проєкти Codex", "codexvm", "--projects", Icon("apps/codexvm")});
-                if (base::matches("Термінал Linux dev Python tcc make", s))
+                if (!native && base::matches("Термінал Linux dev Python tcc make", s))
                     matches.push_back({"Термінал Linux", "terminal", "--command=codex --dev", Icon("apps/terminal")});
             }
             int exact = pcbridge::find(s);

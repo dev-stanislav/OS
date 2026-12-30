@@ -121,7 +121,7 @@ public:
             library = add<Button>("Steam", [] { base::launchApp("steamvm"); });
         if (Endpoint(Helper::Wine).port)
             wine = add<Button>("Wine", [] { base::launchApp("winevm"); });
-        if (Endpoint(Helper::Codex).port && base::findApp("terminal", &terminal))
+        if (codexAvailable() && base::findApp("terminal", &terminal))
             codex = add<Button>("Codex CLI", [] { base::launchApp("codexvm"); });
         host->addShortcut("Ctrl+R", [this] { reload(); });
         set(initial, selected);
@@ -215,7 +215,7 @@ int main(int argc, char** argv)
         bool desktop = Endpoint(Helper::Desktop).port;
         bool steam = Endpoint(Helper::Steam).port;
         bool wine = Endpoint(Helper::Wine).port;
-        bool extra = desktop || steam || wine || Endpoint(Helper::Video).port || Endpoint(Helper::Codex).port;
+        bool extra = desktop || steam || wine || Endpoint(Helper::Video).port || codexAvailable();
         float width = steam && desktop ? 844.f : desktop || steam ? 784.f : 722.f;
         float minimum = steam && desktop ? 784.f : desktop || steam ? 710.f : extra ? 656.f : 610.f;
         if (wine) {

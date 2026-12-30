@@ -1,5 +1,11 @@
 # MiniOS
 
+## MiniOS Native · x86_64
+
+[Збірка завантажувального ISO та перевірка](docs/NATIVE.md). В образі
+`minios-native.iso` команди `codex` і `rg` виконуються на ядрі MiniOS.
+Відкрийте **Win+R → codex** або введіть `codex --status` у терміналі.
+
 ## Luma · i686 у QEMU
 
 [Запуск, вхід і клавіші](docs/LUMA.md) · [Архітектура](docs/ARCHITECTURE.md)

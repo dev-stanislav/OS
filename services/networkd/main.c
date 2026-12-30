@@ -286,11 +286,38 @@ static struct interface *find_interface(const char *name)
         if (!strcmp(interfaces[k].name, name)) return &interfaces[k];
     return NULL;
 }
+/* Native musl programs read /etc/resolv.conf. Only the optional image
+ * installs this root-owned path and symlink. Leave other images untouched. */
+static void publish_dns(const struct si_netif *list, size_t count)
+{
+    static uint32_t last;
+    static int enabled = -1;
+    const char *path = "/System/Linux/resolv.conf";
+    const char *temp = "/System/Linux/.resolv.new";
+    if (enabled < 0) enabled = access(path, F_OK) == 0;
+    if (!enabled) return;
+    uint32_t dns = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (!list[i].running || !list[i].up || (list[i].flags & 1)) continue;
+        memcpy(&dns, list[i].dns, sizeof(dns));
+        if (dns) break;
+    }
+    if (last == dns) return;
+    char line[64];
+    int n = dns ? snprintf(line, sizeof(line), "nameserver %s\n", show(dns)) : 0;
+    int fd = open(temp, O_CREAT | O_WRONLY | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0644);
+    if (fd < 0) return;
+    int ok = !n || write(fd, line, (size_t)n) == n;
+    if (close(fd) || !ok || rename(temp, path)) unlink(temp);
+    else last = dns;
+}
+
 static void scan_interfaces(void)
 {
     size_t count = 0;
     struct si_netif *list = minios_sysinfo_list(SYSINFO_NETIFS, sizeof(*list), 0, &count);
     if (!list) return;
+    publish_dns(list, count);
     for (size_t k = 0; k < interface_count; k++) interfaces[k].present = false;
     for (size_t k = 0; k < count; k++) {
         const struct si_netif *si = &list[k];

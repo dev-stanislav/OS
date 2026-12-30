@@ -470,8 +470,8 @@ int main(int argc, char** argv)
         auto* terminal = w->setContent<Terminal>(w);
         w->show();
         if (codex) {
-            if (!pcbridge::Endpoint(pcbridge::Helper::Codex).port) {
-                showError(w, "Codex CLI", "Запустіть Setup Codex.cmd і перезапустіть MiniOS.");
+            if (!pcbridge::codexAvailable()) {
+                showError(w, "Codex CLI", "Потрібен образ MiniOS Native з Codex або встановлений комплект Codex.");
                 return;
             }
             char executable[] = "/System/Commands/codex", projects[] = "--projects";

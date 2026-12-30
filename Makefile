@@ -281,6 +281,19 @@ reset-disk: $(B)/kernel $(B)/rootfs.manifest
 	$(Q)$(PYTHON) tools/mkdisk.py create --force --image $(DISK) --size-mb $(DISK_MB) \
 	  --manifest $(B)/rootfs.manifest --kernel $(B)/kernel
 
+# Opt-in only. The normal system and developer builds stay offline.
+.PHONY: native-initrd native-iso
+ifeq ($(ARCH),x86_64)
+native-initrd: $(B)/initrd.tar
+	$(Q)$(PYTHON) tools/nativekit.py --initrd $< --output $(B)/native.tar $(NATIVE_FLAGS)
+native-iso: native-initrd $(B)/kernel
+	$(Q)$(PYTHON) tools/mkiso.py --kernel $(B)/kernel --initrd $(B)/native.tar --output $(B)/minios-native.iso
+else
+native-initrd native-iso:
+	@echo 'The native client requires ARCH=x86_64.' >&2
+	@exit 1
+endif
+
 iso: $(B)/minios.iso
 $(B)/minios.iso: $(B)/kernel $(B)/initrd.tar tools/mkiso.py $(wildcard boot/grub/*)
 	$(call say,ISO,$@)

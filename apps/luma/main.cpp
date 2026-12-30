@@ -145,7 +145,7 @@ static bool visibleApp(const base::AppInfo& app)
     if (app.id == "telegramvm") return Endpoint(Helper::Desktop).port;
     if (app.id == "steamvm") return Endpoint(Helper::Steam).port;
     if (app.id == "winevm") return Endpoint(Helper::Wine).port;
-    if (app.id == "codexvm") return Endpoint(Helper::Codex).port;
+    if (app.id == "codexvm") return pcbridge::codexAvailable();
     return false;
 }
 

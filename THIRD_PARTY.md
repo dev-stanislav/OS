@@ -26,6 +26,14 @@ webview2-com-sys. The [Microsoft WebView2 Runtime](https://developer.microsoft.c
 is supplied by Windows or installed separately. Neither the loader nor the
 runtime is part of the guest OS. YouTube is loaded live over HTTPS.
 
+The optional native x86-64 image created by `tools/nativekit.py` takes the
+unmodified static [Codex CLI 0.162.1](https://github.com/openai/codex/tree/rust-v0.162.1)
+and [ripgrep 15.2.0](https://github.com/BurntSushi/ripgrep/tree/15.2.0)
+executables from the OpenAI Linux-musl npm package. The ISO includes the
+Apache-2.0 license, upstream Codex notice and ripgrep MIT license under
+`/System/Linux/licenses`. These programs are downloaded at build time only
+when the user requests this image. No client binaries are stored in Git.
+
 The optional local Codex kit is assembled by `tools/codexkit.py`. It downloads
 [OpenAI Codex CLI 0.162.1](https://github.com/openai/codex) (Apache-2.0),
 the [Alpine Linux 3.25.1](https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/)

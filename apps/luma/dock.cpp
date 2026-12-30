@@ -1,4 +1,5 @@
 #include "desktop.h"
+#include <pcbridge/link.h>
 #include <cmath>
 #include <map>
 
@@ -373,7 +374,8 @@ public:
             section = false;
             add("Codex CLI", "apps/codexvm", "codexvm");
             add("Проєкти Codex…", "symbols/folder-open", "codexvm", "--projects");
-            add("Термінал Linux", "apps/terminal", "terminal", "--command=codex --dev");
+            if (!pcbridge::nativeCodex())
+                add("Термінал Linux", "apps/terminal", "terminal", "--command=codex --dev");
         }
     }
 

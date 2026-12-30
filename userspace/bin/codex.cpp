@@ -1,5 +1,5 @@
-// Fixed entry points of the optional Linux kit. Only terminal input/output
-// crosses this channel. It cannot name a Windows command or supply arguments.
+// Prefer the system-installed Linux ELF on MiniOS x86-64. Remote kits
+// retain their existing allowlisted commands and fixed arguments.
 #include <pcbridge/apps.h>
 #include <pcbridge/link.h>
 #include <base/system.h>
@@ -7,6 +7,8 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
+#include <sys/stat.h>
 #include <poll.h>
 #include <sys/ioctl.h>
 #include <termios.h>
@@ -131,10 +133,42 @@ int console(const pcbridge::Endpoint& endpoint, unsigned mode)
 }
 }
 
+static int local(int argc, char** argv, const std::string& option)
+{
+    if (option == "--status") {
+        puts("Codex CLI: MiniOS x86-64 (native ELF)");
+        return 0;
+    }
+    if (option == "--dev") {
+        execl("/System/Commands/sh", "sh", "-i", nullptr);
+        perror("sh");
+        return 1;
+    }
+    if (option == "--projects") {
+        const char* home = getenv("HOME");
+        if (!home || !*home) return error("Missing HOME directory.");
+        std::string work = std::string(home) + "/Projects";
+        if ((mkdir(work.c_str(), 0755) && errno != EEXIST) || chdir(work.c_str())) {
+            perror(work.c_str());
+            return 1;
+        }
+    }
+    setenv("SHELL", "/System/Commands/sh", 1);
+    setenv("SSL_CERT_FILE", "/System/Library/Certificates/ca.pem", 0);
+    if (!getenv("TERM")) setenv("TERM", "xterm-256color", 1);
+    if (argc == 1 || option == "--projects")
+        execl(pcbridge::nativeCodexPath, "codex", "--no-daemon", nullptr);
+    else
+        execv(pcbridge::nativeCodexPath, argv);
+    perror(pcbridge::nativeCodexPath);
+    return 1;
+}
+
 int main(int argc, char** argv)
 {
-    pcbridge::Endpoint endpoint(pcbridge::Helper::Codex);
     std::string option = argc > 1 ? argv[1] : "";
+    if (option != "--windows" && pcbridge::nativeCodex()) return local(argc, argv, option);
+    pcbridge::Endpoint endpoint(pcbridge::Helper::Codex);
     if (argc > 2) return error("Use codex --help to list the supported options.");
     if (option == "--windows") return pcbridge::command(1, argv);
     if (option == "--status") {

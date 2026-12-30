@@ -19,7 +19,8 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Everything boot/grub/live.cfg needs (drivers come in as dependencies of
 # all_video); the rest of GRUB stays off the image.
-MODULES = ("part_msdos part_gpt iso9660 fat normal configfile echo test all_video gfxterm "
+MODULES = ("part_msdos part_gpt part_acorn part_amiga part_bsd part_dfly part_dvh "
+           "part_plan part_sun part_sunpc iso9660 fat normal configfile echo test all_video gfxterm "
            "font multiboot multiboot2 gzio reboot halt chain sleep search ls minicmd").split()
 
 
