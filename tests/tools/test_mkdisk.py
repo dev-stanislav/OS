@@ -136,8 +136,10 @@ class DiskTest(ToolTest):
         """BIOS -> boot.img -> core.img -> menu -> default entry -> kernel."""
         self.write("kernel.asm", TEST_KERNEL.encode())
         self.command("nasm", "-f", "elf32", "-o", self.path("kernel.o"), self.path("kernel.asm"))
-        self.command("ld.lld", "-m", "elf_i386", "-e", "start", "-Ttext", "0x100000", "-z", "max-page-size=4096",
-                     "-o", self.kernel, self.path("kernel.o"))
+        # Load the entire test image above conventional memory. With LLD 23
+        # setting .text alone below the default image base is an error.
+        self.command("ld.lld", "-m", "elf_i386", "-e", "start", "--image-base=0x100000",
+                     "-z", "max-page-size=4096", "-o", self.kernel, self.path("kernel.o"))
         self.assertIn("i386-pc", self.mkdisk("create"))
         firmware = {"bios": []}
         for name in ("OVMF_CODE_4M.fd", "OVMF_CODE.fd"):
