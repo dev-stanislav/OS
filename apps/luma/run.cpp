@@ -10,7 +10,11 @@ static vector<string> storedPins()
 {
     base::Prefs pref("desktop");
     if (pref.has("dock_items")) return pref.getList("dock_items");
+#ifdef MINIOS_X11
+    return {"files", "codexvm", "telegramvm", "steamvm", "terminal", "editor", "calculator", "settings"};
+#else
     return {"files", "browser", "editor", "terminal", "paint", "calculator", "settings"};
+#endif
 }
 
 vector<string> pinnedApps()

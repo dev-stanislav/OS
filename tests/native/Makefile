@@ -30,6 +30,11 @@ else
   OUT := build/native-fast
   FLAGS := -g -O2
 endif
+ifeq ($(LIVE),1)
+  OUT := build/native-live
+  FLAGS := -O2 -DMINIOS_X11=1
+  LIVE_LIBS := -lxcb
+endif
 STAGE := $(OUT)/root
 CC := clang
 CXX := clang++
@@ -39,6 +44,9 @@ rwildcard = $(foreach d,$(wildcard $(1:=/*)),$(call rwildcard,$d,$2) $(filter $(
 dirs_of = $(patsubst $(1)/%/,%,$(filter %/,$(wildcard $(1)/*/)))
 
 LIB_NAMES := $(filter-out c,$(call dirs_of,lib))
+ifeq ($(LIVE),1)
+  LIB_NAMES := $(filter-out web quickjs,$(LIB_NAMES))
+endif
 FLAGS += -msse2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -DMINIOS_NATIVE=1 \
   -DMINIOS_VERSION='"0.2.0"' -DMINIOS_REVISION='"native"' \
   -Itests/host/platform/include $(foreach l,$(LIB_NAMES),-Ilib/$(l)/include) -Iinclude
@@ -87,7 +95,7 @@ define PROGRAM
 OBJ_P_$(1) := $$(patsubst %,$(OUT)/obj/%.o,$$(sort $$(call rwildcard,$(3),*.c *.cpp)))
 $(STAGE)/$(2): $$(OBJ_P_$(1)) $(PLATFORM) $(LIBS)
 	@mkdir -p $$(@D)
-	$(Q)$(CXX) $(FLAGS) -o $$@ $$(OBJ_P_$(1)) $(PLATFORM) -Wl,--start-group $(LIBS) -Wl,--end-group -lm -lpthread -lcrypt
+	$(Q)$(CXX) $(FLAGS) -o $$@ $$(OBJ_P_$(1)) $(PLATFORM) -Wl,--start-group $(LIBS) -Wl,--end-group -lm -lpthread -lcrypt $(LIVE_LIBS)
 $(1): $(STAGE)/$(2) | assets
 DEPS += $$(OBJ_P_$(1):.o=.d)
 endef

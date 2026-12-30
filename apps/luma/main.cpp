@@ -103,9 +103,14 @@ void power(bool restart)
                .cancel = 0},
               [restart](int button, bool) {
                   if (button != 1) return;
+#ifdef MINIOS_X11
+                  if (write(ui.channel, restart ? "B" : "S", 1) != 1)
+                      message("MiniOS", "Сеанс недоступний.");
+#else
                   auto response = base::AdminConnection().request(
                       base::Json::object({{"op", "power"}, {"action", restart ? "restart" : "off"}}));
                   if (!response["ok"].asBool()) message("MiniOS", response["error"].asString());
+#endif
               });
 }
 void showAboutSystem()
@@ -142,6 +147,10 @@ static bool visibleApp(const base::AppInfo& app)
     using pcbridge::Helper;
     if (!app.hidden) return app.id != "luma";
     if (!app.system) return false;
+#ifdef MINIOS_X11
+    if (app.id == "telegramvm" || app.id == "steamvm")
+        return access(app.executable.c_str(), X_OK) == 0;
+#endif
     if (app.id == "telegramvm") return Endpoint(Helper::Desktop).port;
     if (app.id == "steamvm") return Endpoint(Helper::Steam).port;
     if (app.id == "winevm") return Endpoint(Helper::Wine).port;

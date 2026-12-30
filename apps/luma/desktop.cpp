@@ -86,6 +86,14 @@ class Background final : public View
     }
     void activate(const string& file)
     {
+#ifdef MINIOS_X11
+        // Valve places a shortcut on first launch. Never execute arbitrary
+        // commands from desktop files dropped into the live user's home.
+        if (file == base::pathJoin(path, "steam.desktop") && installedApp("steamvm")) {
+            launch("steamvm");
+            return;
+        }
+#endif
         string actual = resolveShortcut(file);
         for (auto& app : ui.installed)
             if (app.bundle == actual) {
@@ -118,6 +126,12 @@ class Background final : public View
             for (const auto& file : content) {
                 if (int(items.size()) >= capacity) break;
                 string p = file.path(path);
+#ifdef MINIOS_X11
+                if (file.name == "steam.desktop" && !file.directory && installedApp("steamvm")) {
+                    items.push_back({"Steam", p, "apps/steamvm", {}, false, true, false});
+                    continue;
+                }
+#endif
                 Icon icon = Icon::forFile(p, file.directory);
                 if (file.link) {
                     string real = resolveShortcut(p);

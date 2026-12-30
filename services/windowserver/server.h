@@ -594,5 +594,8 @@ public:
 };
 std::unique_ptr<Backend> makeHeadlessBackend(int w, int h);
 std::unique_ptr<Backend> makeDeviceBackend();
+#ifdef MINIOS_X11
+std::unique_ptr<Backend> makeX11Backend();
+#endif
 
 }  // namespace ws

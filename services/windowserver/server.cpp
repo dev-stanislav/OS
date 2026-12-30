@@ -49,7 +49,12 @@ bool Server::start(std::string* error)
 {
     installFaultHandler();
     signal(SIGPIPE, SIG_IGN);
-    backend = options.headless ? makeHeadlessBackend(options.width, options.height) : makeDeviceBackend();
+    if (options.headless) backend = makeHeadlessBackend(options.width, options.height);
+#ifdef MINIOS_X11
+    else backend = makeX11Backend();
+#else
+    else backend = makeDeviceBackend();
+#endif
     if (!backend->start(*this, error)) return false;
     screen = backend->screen();
     workArea = screen;
