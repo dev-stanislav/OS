@@ -76,13 +76,20 @@ def session(folder):
         shell = subprocess.Popen([SHELL], pass_fds=(write_fd,), env=env)
         os.close(write_fd)
         write_fd = -1
+        refresh_pending = False
         while server.poll() is None and wm.poll() is None and shell.poll() is None:
             if not select.select([read_fd], [], [], 1)[0]:
+                if refresh_pending:
+                    # The first frame is submitted in strips. Wait for an idle
+                    # interval before requesting one complete X11 repaint.
+                    subprocess.run(["xrefresh", "-none"], check=False)
+                    refresh_pending = False
                 continue
             message = os.read(read_fd, 1)
             if not message:
                 break
             if message == b"R":
+                refresh_pending = True
                 print("MiniOS live desktop ready", flush=True)
             if message == b"L" and (locker is None or locker.poll() is not None):
                 locker = subprocess.Popen(["i3lock", "-n", "-c", "183659"])

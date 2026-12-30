@@ -10,6 +10,7 @@ test -d /usr/lib/modules
 command -v nmtui
 command -v wmctrl
 command -v xsetroot
+command -v xrefresh
 command -v xterm
 command -v i3lock
 command -v zenity
@@ -55,6 +56,10 @@ printf 'user:user\n' | chpasswd
 printf 'minios\n' >/etc/hostname
 printf '127.0.0.1 localhost\n127.0.1.1 minios\n::1 localhost\n' >/etc/hosts
 : >/etc/machine-id
+# systemd also looks here when /etc/machine-id is empty. Each live boot
+# must get its own ID instead of inheriting the build machine's D-Bus ID.
+install -d /var/lib/dbus
+ln -sfn /etc/machine-id /var/lib/dbus/machine-id
 : >/etc/fstab
 install -d /etc/systemd/system/getty@tty1.service.d
 cat >/etc/systemd/system/getty@tty1.service.d/live.conf <<'EOF'
