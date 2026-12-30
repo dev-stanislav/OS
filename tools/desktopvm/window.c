@@ -1,4 +1,4 @@
-/* Runs only in the disposable desktop VM. The private Xvfb display has no TCP
+/* Runs only in the private desktop VM. The private Xvfb display has no TCP
  * listener. This process does not open any network socket, file chooser or
  * clipboard. All input comes from the foreground MiniOS view. */
 #include <X11/Xlib.h>
@@ -18,8 +18,14 @@
 #include <time.h>
 #include <unistd.h>
 
+#ifdef STEAM
+#include <sys/statvfs.h>
+#define WIDTH 1120
+#define HEIGHT 680
+#else
 #define WIDTH 960
 #define HEIGHT 624
+#endif
 #define MAX_FRAME (2 * 1024 * 1024)
 #define MAX_EVENTS 128
 
@@ -79,6 +85,40 @@ static int visible(void)
     if (list) XFree(list);
     return shown;
 }
+
+/* A window may close between listing it and checking its attributes. */
+static int xerror(Display *d, XErrorEvent *error)
+{
+    (void)d;
+    if (error->error_code != BadWindow) _exit(1);
+    return 0;
+}
+
+#ifdef STEAM
+/* No window during updates and renderer restarts. Send only the total disk
+ * usage, so MiniOS can display progress without parsing Steam's private logs. */
+static int starting(void)
+{
+    struct statvfs fs;
+    uint32_t response[] = {UINT32_MAX, 0};
+    if (statvfs("/home", &fs) == 0 && fs.f_blocks >= fs.f_bfree)
+        response[1] = ((uint64_t)(fs.f_blocks - fs.f_bfree) * fs.f_frsize) >> 20;
+    return transfer(response, sizeof(response), 1);
+}
+
+static int background_only(XImage *image)
+{
+    /* Steam briefly maps a helper before drawing a window. Avoid switching
+     * from the usage indicator to a completely empty desktop in between. */
+    if (image->bits_per_pixel != 32 || image->bytes_per_line < WIDTH * 4) return 0;
+    for (int y = 0; y < HEIGHT; y += 4) {
+        const uint32_t *row = (const uint32_t *)(image->data + y * image->bytes_per_line);
+        for (int x = 0; x < WIDTH; x += 4)
+            if ((row[x] & 0xffffff) != 0x18222f) return 0;
+    }
+    return 1;
+}
+#endif
 
 static void set_button(int button, int down)
 {
@@ -169,6 +209,12 @@ static int frame(tjhandle encoder)
 {
     XImage *image = XGetImage(display, root, 0, 0, WIDTH, HEIGHT, AllPlanes, ZPixmap);
     if (!image) return 0;
+#ifdef STEAM
+    if (background_only(image)) {
+        XDestroyImage(image);
+        return starting();
+    }
+#endif
     unsigned char *jpeg = NULL;
     unsigned long size = 0;
     int ok = image->bits_per_pixel == 32 && image->bytes_per_line >= WIDTH * 4 &&
@@ -186,12 +232,14 @@ static int run(const char *tag, pid_t child, tjhandle encoder)
     int damage_event, error;
     if (!XDamageQueryExtension(display, &damage_event, &error)) return 1;
     Damage damage = XDamageCreate(display, root, XDamageReportNonEmpty);
+#ifndef STEAM
     uint64_t start = milliseconds();
     while (!visible()) {
         if (kill(child, 0) || milliseconds() - start > 60000) return 1;
         usleep(80000);
     }
     usleep(150000);
+#endif
     if (!transfer((void *)tag, 32, 1)) return 1;
     unsigned int force = 1;
     uint64_t last = 0;
@@ -199,8 +247,16 @@ static int run(const char *tag, pid_t child, tjhandle encoder)
         uint32_t count, length = 0;
         struct Event events[MAX_EVENTS];
         if (!transfer(&count, 4, 0)) return 0;
-        if (count > MAX_EVENTS || !transfer(events, count * sizeof(struct Event), 0)) return 1;
         if (kill(child, 0)) return 0;
+        if (count > MAX_EVENTS || !transfer(events, count * sizeof(struct Event), 0)) return 1;
+#ifdef STEAM
+        if (!visible()) {
+            release_buttons();
+            if (!starting()) return 0;
+            force = 2;
+            continue;
+        }
+#endif
         for (uint32_t i = 0; i < count; ++i) {
             if (!dispatch(events[i])) return 1;
             if (events[i].kind != Motion) force = 2;
@@ -229,6 +285,7 @@ int main(int argc, char **argv)
     if (child <= 1) return 1;
     display = XOpenDisplay(":1");
     if (!display) return 1;
+    XSetErrorHandler(xerror);
     root = DefaultRootWindow(display);
     clients = XInternAtom(display, "_NET_CLIENT_LIST", False);
     stream = open("/dev/vport0p1", O_RDWR | O_CLOEXEC);

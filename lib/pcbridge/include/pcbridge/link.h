@@ -5,7 +5,7 @@
 
 namespace pcbridge
 {
-enum class Helper { Graphics, Video, Apps, Codex, Desktop };
+enum class Helper { Graphics, Video, Apps, Codex, Desktop, Steam };
 
 struct Endpoint {
     int port = 0;

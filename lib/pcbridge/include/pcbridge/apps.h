@@ -32,4 +32,5 @@ bool available();
 Reply request(Action op = Action::List, unsigned index = 0);
 const char* message(Status status);
 int command(int argc, char** argv);
+int desktopCommand(int argc, char** argv);
 }

@@ -81,12 +81,15 @@ void runInput(string input)
         return;
     }
     if (int client = pcbridge::find(key); client >= 0) {
-        if (string(pcbridge::clients[client].id) == "telegram" && !base::endsWith(key, ".exe") &&
-            pcbridge::Endpoint(pcbridge::Helper::Desktop).port) {
-            launch("pcapps", {"--linux=telegram"});
-            return;
+        string id = pcbridge::clients[client].id;
+        if (!base::endsWith(key, ".exe")) {
+            if ((id == "telegram" && pcbridge::Endpoint(pcbridge::Helper::Desktop).port) ||
+                (id == "steam" && pcbridge::Endpoint(pcbridge::Helper::Steam).port)) {
+                launch("pcapps", {"--linux=" + id});
+                return;
+            }
         }
-        launch("pcapps", {"--open=" + string(pcbridge::clients[client].id)});
+        launch("pcapps", {"--open=" + id});
         return;
     }
     if (key == "pc" || key == "pc apps") {

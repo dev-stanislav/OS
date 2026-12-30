@@ -1,0 +1,69 @@
+#!/bin/sh
+set -e
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin LC_ALL=C.UTF-8
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+exec </dev/ttyS0 >/dev/ttyS0 2>&1
+shutdown() {
+    trap - EXIT
+    echo "$1"
+    sync
+    poweroff -f
+    while :; do sleep 1; done
+}
+trap 'shutdown FAILED' EXIT
+echo 'Starting Ubuntu image builder'
+for m in virtio_blk e1000 crc16 mbcache jbd2 ext4 fat vfat nls_cp437 nls_iso8859-1 nls_utf8; do
+    insmod "/modules/$m.ko" || exit 1
+done
+mount -t vfat -o ro,nodev,nosuid,iocharset=iso8859-1,utf8 /dev/vda /mnt
+apk add --no-progress --repositories-file /dev/null --no-network --force-non-repository --quiet /mnt/*.apk
+ip link set lo up
+ip link set eth0 up
+ip addr add 10.0.2.15/24 dev eth0
+ip route add default via 10.0.2.2
+hostname minios
+mkdir -p /dev/shm /dev/pts /rootfs
+mount -t tmpfs tmpfs /dev/shm
+mount -t devpts devpts /dev/pts -o gid=5,mode=620,ptmxmode=666
+ln -sf /proc/self/fd /dev/fd
+ln -sf /proc/self/fd/0 /dev/stdin
+ln -sf /proc/self/fd/1 /dev/stdout
+ln -sf /proc/self/fd/2 /dev/stderr
+# The builder supplies a read-only archive and two brand new, virtual disks.
+test -f /mnt/fresh
+test "$(cat /sys/block/vda/ro)" = 1
+test "$(cat /sys/block/vdb/size)" = 16777216
+test "$(cat /sys/block/vdc/size)" = 67108864
+echo 'Creating the root and user filesystems'
+mkfs.ext4 -q -F -L MINIUBUNTU /dev/vdb
+mkfs.ext4 -q -F -m 0 -L MINIHOME /dev/vdc
+mount -t ext4 /dev/vdb /rootfs
+tar -xzf /mnt/ubuntu.tgz -C /rootfs
+cd /rootfs
+mkdir -p home
+mount -t ext4 /dev/vdc home
+mkdir -p dev proc sys tmp run etc/ssl/certs
+mount -o rbind /dev dev
+mount -o bind /proc proc
+mount -o bind /sys sys
+mount -t tmpfs tmpfs run
+cp /etc/ssl/certs/ca-certificates.crt etc/ssl/certs/ca-certificates.crt
+cp /mnt/steam.deb tmp/steam.deb
+cp /configure tmp/
+echo '127.0.0.1 localhost minios' > etc/hosts
+echo 'nameserver 10.0.2.3' > etc/resolv.conf
+echo 'Installing packages in the build VM'
+chroot . /bin/bash /tmp/configure
+cd /
+sync
+umount /rootfs/sys
+umount /rootfs/proc
+umount /rootfs/dev/pts
+umount /rootfs/dev/shm
+umount /rootfs/dev
+umount /rootfs/run
+umount /rootfs/home
+umount /rootfs
+shutdown STEAM_SYSTEM_READY

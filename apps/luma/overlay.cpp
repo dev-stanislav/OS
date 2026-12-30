@@ -103,6 +103,9 @@ class Overlay final : public View
                  (exact >= 0 && string(pcbridge::clients[exact].id) == "telegram")) &&
                 !base::endsWith(base::lower(s), ".exe") && pcbridge::Endpoint(pcbridge::Helper::Desktop).port)
                 matches.push_back({"Telegram Desktop · Linux", "pcapps", "--linux=telegram", Icon("apps/pcapps")});
+            if ((base::matches("Steam Linux", s) || (exact >= 0 && string(pcbridge::clients[exact].id) == "steam")) &&
+                !base::endsWith(base::lower(s), ".exe") && pcbridge::Endpoint(pcbridge::Helper::Steam).port)
+                matches.push_back({"Steam · Linux", "pcapps", "--linux=steam", Icon("apps/pcapps")});
             for (unsigned i = 0; i < pcbridge::count; ++i) {
                 const auto& client = pcbridge::clients[i];
                 if (exact != int(i) && !base::matches(client.title, s) && !base::matches(client.id, s)) continue;

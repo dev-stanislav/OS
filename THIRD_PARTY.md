@@ -46,6 +46,17 @@ The [Alpine package catalog](https://pkgs.alpinelinux.org/packages?branch=v3.25)
 provides source and license information. The repository contains build
 instructions and the MiniOS display adapter, without these package binaries.
 
+The optional Steam installer builds a local image using the
+[Ubuntu Base 24.04 archive](https://cdimage.ubuntu.com/ubuntu-base/releases/24.04/release/),
+signed amd64 and i386 packages from [Ubuntu](https://archive.ubuntu.com/ubuntu/),
+and the [Valve Steam launcher and libraries](https://repo.steampowered.com/steam/).
+The bootstrap kernel and filesystem tools are from Alpine 3.25, listed in
+`tools/steamvm/alpine.lock`. The bootstrap inputs have fixed SHA-256 digests.
+Ubuntu and Valve package updates are resolved by apt at setup time. Package
+license files are installed under `/usr/share/doc` inside the image. The
+proprietary Steam client updates itself from Valve on first use. No Steam
+client, system image, game or user library is included in the source tree.
+
 Bootable images additionally contain GRUB 2 (GPL 3 or later), built and shipped
 by the machine which runs `make iso` or `make disk`; its source is available from
 <https://www.gnu.org/software/grub/>. GRUB only loads the kernel and is not linked

@@ -8,7 +8,7 @@
 
 ### Telegram Desktop, Codex CLI і Steam
 
-**Win+R → pc** відкриває панель програм. Картки у верхній частині запускають встановлені у Windows клієнти. Нижній рядок відкриває доступні програми у вікнах MiniOS. Для Telegram Desktop і Codex CLI доступні окремі Linux-комплекти. У чистій копії їх готують один раз через `Setup Telegram.cmd` і `Setup Codex.cmd`. [Запуск і збереження даних](docs/LUMA.md#програми-на-пк).
+**Win+R → pc** відкриває панель програм. Верхні картки запускають клієнти Windows. Нижній рядок відкриває Telegram Desktop, Steam і Codex CLI у вікнах MiniOS через окремі Linux-машини. У чистій копії один раз запустіть потрібні інсталятори `Setup Telegram.cmd`, `Setup Steam.cmd` чи `Setup Codex.cmd`. [Запуск і збереження даних](docs/LUMA.md#програми-на-пк).
 
 ### Програми Windows
 

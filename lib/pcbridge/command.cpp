@@ -1,9 +1,31 @@
 #include <pcbridge/apps.h>
+#include <pcbridge/link.h>
+#include <base/apps.h>
 #include <base/files.h>
 #include <cstdio>
 
 namespace pcbridge
 {
+int desktopCommand(int argc, char** argv)
+{
+    const auto name = base::pathName(argv[0]);
+    const int i = find(name);
+    if (i < 0 || (name != "telegram" && name != "steam")) return command(argc, argv);
+    if (argc == 2 && std::string(argv[1]) == "--windows") return command(1, argv);
+    if (!Endpoint(name == "steam" ? Helper::Steam : Helper::Desktop).port) return command(argc, argv);
+    if (argc == 2 && std::string(argv[1]) == "--status") {
+        printf("%s: Linux kit installed\n", clients[i].title);
+        return 0;
+    }
+    if (argc != 1) {
+        printf("Usage: %s [--status|--windows]\n", name.c_str());
+        return argc == 2 && std::string(argv[1]) == "--help" ? 0 : 2;
+    }
+    auto launched = base::launchApp("pcapps", {"--linux=" + name});
+    if (!launched.ok) fprintf(stderr, "%s: %s\n", name.c_str(), launched.error.c_str());
+    return launched.ok ? 0 : 1;
+}
+
 int command(int argc, char** argv)
 {
     const std::string name = base::pathName(argv[0]);

@@ -1,4 +1,4 @@
-"""One local listener and one disposable VM at a time per optional kit."""
+"""One local listener and one active VM at a time per optional kit."""
 from pathlib import Path
 import secrets
 import socket
@@ -7,9 +7,9 @@ import threading
 import time
 
 
-def read_exact(sock, size):
+def read_exact(sock, size, timeout=3):
     data = bytearray()
-    deadline = time.monotonic() + 3
+    deadline = time.monotonic() + timeout
     while len(data) < size:
         if time.monotonic() > deadline:
             raise socket.timeout

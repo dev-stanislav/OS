@@ -2,5 +2,5 @@
 
 int main(int argc, char** argv)
 {
-    return pcbridge::command(argc, argv);
+    return pcbridge::desktopCommand(argc, argv);
 }

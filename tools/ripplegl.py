@@ -644,6 +644,19 @@ def launch(executable, options, graphics=True):
                     helpers.append(desktopview.DesktopDriver(emulator, accelerated="whpx" in options))
             except (ImportError, OSError, RuntimeError, ValueError) as exc:
                 print("Linux desktop unavailable.", exc, flush=True)
+        if (os.name == "nt" and os.environ.get("MINIOS_LINUX_APPS", "1") != "0"
+                and os.environ.get("MINIOS_STEAM", "1") != "0"):
+            try:
+                if __package__:
+                    from . import steamview
+                else:
+                    import steamview
+                emulator = directory / "qemu-system-x86_64.exe"
+                if emulator.is_file() and steamview.available(steamview.KIT):
+                    helpers.append(steamview.SteamDriver(emulator, accelerated="whpx" in options,
+                                                          disposable="-snapshot" in options))
+            except (ImportError, OSError, RuntimeError, ValueError) as exc:
+                print("Steam unavailable.", exc, flush=True)
         for helper in helpers:
             line += " " + helper.option
         with subprocess.Popen([executable, *options, "-append", line]) as vm:

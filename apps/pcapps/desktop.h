@@ -1,3 +1,4 @@
 #pragma once
 
-int telegramDesktop(int argc, char** argv);
+enum class DesktopApp { Telegram, Steam };
+int linuxDesktop(int argc, char** argv, DesktopApp app);

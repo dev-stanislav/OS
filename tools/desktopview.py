@@ -19,23 +19,35 @@ KIT = desktopkit.OUT
 MAGIC = b'LXA1'
 MAX_EVENTS = 128
 MAX_FRAME = 2 << 20
+PROGRESS = 0xffffffff
 
 
 def available(kit):
     return all((kit / name).is_file() for name in ('kernel', 'initrd.gz', 'apps.img'))
 
 
-def command(emulator, port, tag, accelerated):
-    return desktopkit.qemu(emulator, 1024, accelerated) + [
+def display(emulator, port, tag, accelerated, memory, disks):
+    return desktopkit.qemu(emulator, memory, accelerated) + [
         '-serial', 'null', '-kernel', 'kernel', '-initrd', 'initrd.gz', '-rtc', 'base=utc',
         '-append', f'console=ttyS0 quiet panic=-1 display_id={tag}',
-        '-drive', 'file=apps.img,if=virtio,format=raw,readonly=on',
+        *disks,
         '-netdev', 'user,id=n', '-device', 'e1000,netdev=n', '-device', 'virtio-serial-pci',
         '-chardev', f'socket,id=graphics,host=127.0.0.1,port={port},server=off,nodelay=on',
         '-device', 'virtserialport,chardev=graphics,name=org.minios.app,nr=1']
 
 
+def command(emulator, port, tag, accelerated):
+    disks = ['-drive', 'file=apps.img,if=virtio,format=raw,readonly=on']
+    return display(emulator, port, tag, accelerated, 1024, disks)
+
+
 class DesktopSession(LocalSession):
+    progress = False
+    grace = 0
+
+    def command(self, port, tag):
+        return command(self.server.emulator, port, tag, self.server.accelerated)
+
     def handle(self):
         server, guest = self.server, self.request
         guest.settimeout(3)
@@ -43,7 +55,7 @@ class DesktopSession(LocalSession):
             if not secrets.compare_digest(read_exact(guest, 37), server.hello + b'\x00'):
                 return
             if server.stopping.is_set() or not server.slot.acquire(blocking=False):
-                guest.sendall(MAGIC + b'\x01')
+                guest.sendall(server.hello[:4] + b'\x01')
                 return
             try:
                 self.launch()
@@ -58,27 +70,40 @@ class DesktopSession(LocalSession):
         with ExitStack() as stack:
             try:
                 listener = self.listen(stack)
-                args = command(server.emulator, listener.getsockname()[1], tag, server.accelerated)
+                args = self.command(listener.getsockname()[1], tag)
                 vm = subprocess.Popen(args, cwd=server.kit, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                       stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             except OSError:
-                guest.sendall(MAGIC + b'\x02')
+                guest.sendall(server.hello[:4] + b'\x02')
                 return
+            machine = None
             try:
                 try:
                     machine = self.accept(stack, listener)
                     if not self.ready(machine, vm, tag):
-                        guest.sendall(MAGIC + b'\x02')
+                        guest.sendall(server.hello[:4] + b'\x02')
                         return
                 except (EOFError, OSError):
-                    guest.sendall(MAGIC + b'\x02')
+                    guest.sendall(server.hello[:4] + b'\x02')
                     return
                 guest.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                guest.sendall(MAGIC + b'\x00')
+                guest.sendall(server.hello[:4] + b'\x00')
+                machine.settimeout(8)
                 self.frames(machine)
             finally:
-                # The only backing disk is read-only. Ending the VM releases
-                # the X display, RAM overlay and temporary application profile.
+                if self.grace and vm.poll() is None:
+                    # EOF releases the private display. Let a writable guest
+                    # close its client and flush the library before poweroff.
+                    if machine:
+                        try:
+                            machine.shutdown(socket.SHUT_RDWR)
+                        except OSError:
+                            pass
+                        machine.close()
+                    try:
+                        vm.wait(timeout=self.grace)
+                    except subprocess.TimeoutExpired:
+                        pass
                 if vm.poll() is None:
                     vm.terminate()
                 try:
@@ -111,11 +136,13 @@ class DesktopSession(LocalSession):
             if count > MAX_EVENTS:
                 break
             machine.sendall(header + read_exact(guest, 12 * count))
-            header = read_exact(machine, 4)
+            header = read_exact(machine, 4, 8)
             length, = struct.unpack('<I', header)
+            if self.progress and length == PROGRESS:
+                length = 4
             if length > MAX_FRAME:
                 break
-            guest.sendall(header + read_exact(machine, length))
+            guest.sendall(header + read_exact(machine, length, 8))
 
 
 class DesktopDriver(VMDriver):

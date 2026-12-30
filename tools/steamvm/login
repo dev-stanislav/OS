@@ -1,0 +1,17 @@
+#!/bin/bash
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8
+/usr/bin/dbus-uuidgen --ensure=/etc/machine-id
+/usr/bin/dbus-daemon --system --fork
+su -s /bin/bash player -c 'cd /home/player && exec /bin/bash /tmp/session'
+# Clients and their descendants belong to this VM alone. Drain writes to
+# the user disk, even if a program kept a handle after its window closed.
+pkill -TERM -u player || true
+for i in $(seq 1 10); do
+    pgrep -u player >/dev/null || break
+    sleep .1
+done
+pkill -KILL -u player || true
+sync
+umount /home || mount -o remount,ro /home || true
+sync
+/usr/bin/systemctl --force --force poweroff

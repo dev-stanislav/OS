@@ -113,8 +113,9 @@ def rootfs(cache, startup, modules=MODULES, files=None):
                 image.add(name, stat.S_IFREG | item.mode, archive.extractfile(item).read())
     image.add('dev/console', stat.S_IFCHR | 0o600, device=(5, 1))
     image.add('modules', stat.S_IFDIR | 0o755)
-    for name, contents in unpack_modules(cache / 'initramfs-virt', modules).items():
-        image.add('modules/' + name, stat.S_IFREG | 0o644, contents)
+    if modules:
+        for name, contents in unpack_modules(cache / 'initramfs-virt', modules).items():
+            image.add('modules/' + name, stat.S_IFREG | 0o644, contents)
     for path, contents in (files or {}).items():
         if contents is None:
             image.add(path, stat.S_IFDIR | 0o755)
