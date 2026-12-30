@@ -100,7 +100,7 @@ class CodexKit(ToolTest):
 
         with mock.patch.object(console.Session, "run_console", autospec=True) as call:
             self.assertEqual(request(header=b"x" * 36), b"")
-            self.assertEqual(request(op=3), b"")
+            self.assertEqual(request(op=5), b"")
             self.assertEqual(request(rows=121), b"")
             self.assertEqual(request(cols=7), b"")
             with service.slot:
@@ -108,6 +108,10 @@ class CodexKit(ToolTest):
             call.assert_not_called()
             self.assertEqual(request(op=2), b"")
             self.assertEqual(call.call_args.args[1:], ("help", 21, 90))
+            self.assertEqual(request(op=3), b"")
+            self.assertEqual(call.call_args.args[1:], ("projects", 21, 90))
+            self.assertEqual(request(op=4), b"")
+            self.assertEqual(call.call_args.args[1:], ("development", 21, 90))
         with mock.patch.object(console.subprocess, "Popen", side_effect=OSError("no emulator")):
             self.assertEqual(request(), b"CXT1\x02")
         self.assertFalse((self.kit / "workspace.img").exists())

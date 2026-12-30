@@ -3,15 +3,18 @@ import os
 from pathlib import Path
 from queue import Queue
 import shutil
+import socket
 import struct
 import sys
 import tempfile
 import time
 from unittest import mock
+import zipfile
 
 from tests.test_boot import power_off
 from tests.test_gui import login, wait_app, wait_pixel
 from tools import codexconsole as console
+from tools import codexprojects
 
 KIND = "gui"
 
@@ -86,3 +89,56 @@ if console.available(console.KIT) and shutil.which("qemu-system-x86_64"):
                 power_off(vm)
         finally:
             service.stop()
+
+    def test_dev_workspace(context):
+        # Test the Linux half against a disposable project image. The system
+        # tools are read-only. No developer workspace or login is attached.
+        with tempfile.TemporaryDirectory(dir=context.out) as folder:
+            scratch = Path(folder).resolve()
+            kit = scratch / "dev"
+            kit.mkdir()
+            for part in ("kernel", "initrd.gz", "tools.img"):
+                try:
+                    os.link(console.KIT / part, kit / part)
+                except OSError:
+                    shutil.copyfile(console.KIT / part, kit / part)
+            source = scratch / "Sample Project"
+            source.mkdir()
+            (source / "answer.c").write_bytes(b'#include <stdio.h>\nint main(void) { printf("%d\\n", 7 * 9); return 0; }\n')
+            (source / "Makefile").write_bytes(
+                b'check:\n\t$(CC) -o answer answer.c\n\t./answer > computed\n\tpython3 verify.py\n')
+            (source / "verify.py").write_bytes(
+                b'from pathlib import Path\nassert Path("computed").read_text() == "63\\n"\n'
+                b'Path("verified").write_text("passed")\n')
+            codexprojects.import_folder(source, kit)
+            service = console.ConsoleDriver(shutil.which("qemu-system-x86_64"), kit, accelerated=os.name == "nt")
+            try:
+                with socket.create_connection(service.server_address, 10) as client:
+                    client.sendall(service.hello + struct.pack("<BHH", console.MODES.index("development"), 24, 80))
+                    assert console.read_exact(client, 5, 10) == b"CXT1\0"
+                    client.settimeout(100)
+                    sent = False
+                    display = bytearray()
+                    until = time.monotonic() + 120
+                    while time.monotonic() < until:
+                        length, = struct.unpack("<H", console.read_exact(client, 2, 100))
+                        if not length:
+                            assert console.read_exact(client, 1) == b"\0", display[-800:]
+                            break
+                        display.extend(console.read_exact(client, length))
+                        if not sent and b"Folder number" in display:
+                            assert b"Sample Project/" in display, display[-800:]
+                            keys = b"1\rmake check\rexit\r"
+                            client.sendall(struct.pack("<H", len(keys)) + keys)
+                            sent = True
+                    else:
+                        raise AssertionError("The development terminal did not exit")
+                    assert sent and b"/workspace/Sample Project" in display, display[-800:]
+            finally:
+                service.stop()
+            exported = scratch / "Result.zip"
+            codexprojects.export_zip(exported, source.name, kit)
+            with zipfile.ZipFile(exported) as files:
+                assert files.read("Sample Project/verified") == b"passed"
+                assert files.read("Sample Project/computed") == b"63\n"
+            assert not (source / "computed").exists()

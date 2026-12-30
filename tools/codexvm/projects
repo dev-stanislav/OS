@@ -1,0 +1,40 @@
+#!/bin/sh
+# Runs as the regular developer account on the guest PTY. No folder name
+# crosses the QEMU command line or becomes part of a shell command.
+cd /workspace || exit 1
+client="$1"
+set --
+if [ "$client" = dev ]; then
+    printf '\nLinux development terminal    Python 3, TinyCC, Make, Git, rg\n'
+else
+    printf '\nCodex projects\n'
+fi
+printf '\n  0   /workspace\n'
+for folder in ./*/; do
+    [ -d "$folder" ] || continue
+    set -- "$@" "$folder"
+    printf '%3d   %s\n' "$#" "${folder#./}"
+done
+while :; do
+    printf '\nFolder number (Enter for /workspace, q to quit): '
+    IFS= read -r reply || exit 0
+    case "$reply" in
+        q|Q) exit 0 ;;
+        ''|0) break ;;
+        *[!0-9]*|0*|?????*) printf 'Choose a number from 0 to %s.\n' "$#"; continue ;;
+    esac
+    if [ "$reply" -gt "$#" ]; then
+        printf 'Choose a number from 0 to %s.\n' "$#"
+        continue
+    fi
+    shift "$((reply - 1))"
+    cd "$1" || exit 1
+    break
+done
+printf 'Opening %s\n' "$PWD"
+if [ "$client" = dev ]; then
+    export CC=tcc PS1='dev:\w $ '
+    printf 'Use exit to save the workspace and close the VM.\n\n'
+    exec /bin/sh -i
+fi
+exec /opt/codex/bin/codex --no-daemon --no-alt-screen

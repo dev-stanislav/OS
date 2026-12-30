@@ -4,7 +4,6 @@ from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import os
 from pathlib import Path
-import re
 import shutil
 import struct
 import subprocess
@@ -21,26 +20,14 @@ else:
 ROOT = linuxkit.ROOT
 SOURCE = ROOT / 'tools/desktopvm'
 OUT = ROOT / 'images/desktopvm'
-REPO = 'https://dl-cdn.alpinelinux.org/alpine/v3.25/'
+REPO = linuxkit.REPO
 MODULES = ('virtio_blk', 'e1000', 'squashfs', 'overlay')
 PACKAGES_SIZE = 384 << 20
 ROOT_SIZE = 600 << 20
 
 
 def packages(path=SOURCE / 'alpine.lock'):
-    result = {}
-    for line in path.read_text('ascii').splitlines():
-        if not line or line.startswith('#'):
-            continue
-        digest, count, repo, name = line.split()
-        if (not re.fullmatch('[a-f0-9]{64}', digest) or repo not in ('main', 'community')
-                or not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.+~-]+\.apk', name)
-                or name in result or not 0 < int(count) < PACKAGES_SIZE):
-            raise ValueError('Invalid package manifest')
-        result[name] = (REPO + repo + '/x86_64/' + name, int(count), digest)
-    if not result or sum(row[1] for row in result.values()) >= PACKAGES_SIZE:
-        raise ValueError('Invalid package set')
-    return result
+    return linuxkit.packages(path, PACKAGES_SIZE)
 
 
 def package_disk(cache, path, records):

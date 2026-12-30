@@ -3,6 +3,7 @@ import gzip
 import hashlib
 import os
 from pathlib import Path
+import re
 import stat
 import tarfile
 import tempfile
@@ -10,6 +11,7 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[1]
 ALPINE = 'https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/'
+REPO = 'https://dl-cdn.alpinelinux.org/alpine/v3.25/'
 NETBOOT = ALPINE + 'netboot-3.25.1/'
 BASE = {
     'rootfs.tgz': (ALPINE + 'alpine-minirootfs-3.25.1-x86_64.tar.gz', 3722961,
@@ -20,6 +22,22 @@ BASE = {
                        '229a8c43670fb2bebcfa8d8970cd91db64475b96ac00e7b949f6b681ff61c878'),
 }
 MODULES = ('virtio_blk', 'e1000', 'fat', 'vfat', 'nls_cp437', 'nls_iso8859-1', 'nls_utf8')
+
+
+def packages(path, capacity):
+    result = {}
+    for line in path.read_text('ascii').splitlines():
+        if not line or line.startswith('#'):
+            continue
+        digest, count, repo, name = line.split()
+        if (not re.fullmatch('[a-f0-9]{64}', digest) or repo not in ('main', 'community')
+                or not re.fullmatch(r'[a-zA-Z0-9][a-zA-Z0-9_.+~-]+\.apk', name)
+                or name in result or not 0 < int(count) < capacity):
+            raise ValueError('Invalid package manifest')
+        result[name] = (REPO + repo + '/x86_64/' + name, int(count), digest)
+    if not result or sum(row[1] for row in result.values()) >= capacity:
+        raise ValueError('Invalid package set')
+    return result
 
 
 def verify(path, size, digest):

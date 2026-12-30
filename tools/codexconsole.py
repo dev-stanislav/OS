@@ -9,15 +9,15 @@ import subprocess
 import time
 
 if __package__:
-    from . import fat
+    from .codexprojects import prepare_workspace, workspace_lock
     from .linuxvm import LocalSession, VMDriver, read_exact
 else:
-    import fat
+    from codexprojects import prepare_workspace, workspace_lock
     from linuxvm import LocalSession, VMDriver, read_exact
 
 ROOT = Path(__file__).resolve().parents[1]
 KIT = ROOT / 'images/codexvm'
-MODES = ('interactive', 'version', 'help')
+MODES = ('interactive', 'version', 'help', 'projects', 'development')
 
 
 def command(emulator, kit, mode, rows, cols, port, tag, *, accelerated=True, workspace=False, resize_port=None):
@@ -46,18 +46,6 @@ def available(kit):
     return all((kit / part).is_file() for part in ('kernel', 'initrd.gz', 'tools.img'))
 
 
-def prepare_workspace(kit):
-    path = kit / 'workspace.img'
-    if path.exists():
-        if not path.is_file() or path.is_symlink() or path.stat().st_size != 128 << 20:
-            raise ValueError('Invalid Codex workspace')
-        return
-    # An exclusive create keeps another launcher from replacing a project disk.
-    with path.open('x+b') as disk:
-        disk.truncate(128 << 20)
-        fat.format_volume(disk, 0, 128 << 20, 'WORKSPACE')
-
-
 class Session(LocalSession):
     def handle(self):
         server, sock = self.server, self.request
@@ -81,7 +69,7 @@ class Session(LocalSession):
 
     def run_console(self, mode, rows, cols):
         server, sock = self.server, self.request
-        interactive = mode == 'interactive'
+        interactive = mode in ('interactive', 'projects', 'development')
         workspace = interactive and not server.disposable
         tag = secrets.token_hex(16)
         # Windows stdio translates CR/LF and can hold a lone Enter until the
@@ -89,6 +77,7 @@ class Session(LocalSession):
         with ExitStack() as resources:
             try:
                 if workspace:
+                    resources.enter_context(workspace_lock(server.kit))
                     prepare_workspace(server.kit)
                 tty = self.listen(resources)
                 control = self.listen(resources) if interactive else None

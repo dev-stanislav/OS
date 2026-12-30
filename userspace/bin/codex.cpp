@@ -55,7 +55,8 @@ winsize dimensions()
 
 int console(const pcbridge::Endpoint& endpoint, unsigned mode)
 {
-    if (!mode && (!isatty(0) || !isatty(1))) return error("Open an interactive terminal to run Codex.");
+    const bool interactive = mode == 0 || mode == 3 || mode == 4;
+    if (interactive && (!isatty(0) || !isatty(1))) return error("Open an interactive terminal to run Codex.");
     auto size = dimensions();
     pcbridge::HostLink link;
     if (!link.open(endpoint)) return error("The Codex kit is unavailable. Restart MiniOS.");
@@ -73,8 +74,9 @@ int console(const pcbridge::Endpoint& endpoint, unsigned mode)
     if (answer[4] == 1) return error("Codex is already running in another terminal.");
     if (answer[4]) return error("Could not start the Codex VM. Check QEMU and the workspace image.");
     Terminal terminal;
-    if (!mode) {
-        puts("Starting Codex in Linux. /workspace is separate from the Windows file system.");
+    if (interactive) {
+        puts(mode == 4 ? "Starting the Linux development terminal. /workspace is on a separate disk." :
+                         "Starting Codex in Linux. /workspace is separate from the Windows file system.");
         fflush(stdout);
         if (!terminal.activate()) return error("Cannot enter terminal mode.");
     }
@@ -84,12 +86,12 @@ int console(const pcbridge::Endpoint& endpoint, unsigned mode)
     unsigned char buffer[8208];
     for (;;) {
         pollfd sources[] = {{link.descriptor(), POLLIN, 0}, {0, POLLIN, 0}};
-        int rc = poll(sources, mode ? 1 : 2, mode ? 100000 : 350);
+        int rc = poll(sources, interactive ? 2 : 1, interactive ? 350 : 100000);
         if (rc < 0 && errno == EINTR) continue;
         auto now = base::nowMs();
-        if (rc < 0 || (!rc && (mode || (!received && now - started >= 100000))))
+        if (rc < 0 || (!rc && (!interactive || (!received && now - started >= 100000))))
             return error("Codex did not respond.");
-        if (!mode && now >= checkSize) {
+        if (interactive && now >= checkSize) {
             auto next = dimensions();
             if (next.ws_row != size.ws_row || next.ws_col != size.ws_col) {
                 uint16_t resize[] = {0, next.ws_row, next.ws_col};
@@ -105,7 +107,7 @@ int console(const pcbridge::Endpoint& endpoint, unsigned mode)
                 !link.transfer(buffer, n ? n : 1, false, until)) return error("Codex console disconnected.");
             if (!n) return buffer[0];
             received = true;
-            if (mode) {
+            if (!interactive) {
                 unsigned k = 0;
                 for (unsigned i = 0; i < n; ++i) if (buffer[i] != '\r') buffer[k++] = buffer[i];
                 n = k;
@@ -117,7 +119,7 @@ int console(const pcbridge::Endpoint& endpoint, unsigned mode)
                 sent += unsigned(count);
             }
         }
-        if (!mode && sources[1].revents) {
+        if (interactive && sources[1].revents) {
             auto n = read(0, buffer + 2, 4096);
             if (n < 0 && (errno == EINTR || errno == EAGAIN)) continue;
             if (n <= 0) return 1;
@@ -133,17 +135,20 @@ int main(int argc, char** argv)
 {
     pcbridge::Endpoint endpoint(pcbridge::Helper::Codex);
     std::string option = argc > 1 ? argv[1] : "";
-    if (argc > 2) return error("Use codex, codex --version, codex --help or codex --windows.");
+    if (argc > 2) return error("Use codex --help to list the supported options.");
     if (option == "--windows") return pcbridge::command(1, argv);
     if (option == "--status") {
         if (endpoint.port) { puts("Codex CLI: Linux kit installed"); return 0; }
         return pcbridge::command(argc, argv);
     }
     if (!endpoint.port) return pcbridge::command(argc, argv);
+    if (option == "--dev") return console(endpoint, 4);
+    if (option == "--projects") return console(endpoint, 3);
     if (option == "--version" || option == "-V") return console(endpoint, 1);
     if (option == "--help" || option == "-h") {
         puts("MiniOS: codex opens the Linux CLI. codex --windows opens a separate Windows console.");
-        puts("Only --version, --help, --status and --windows are accepted by the MiniOS launcher.");
+        puts("Use codex --dev to open the Linux development terminal.");
+        puts("Use codex --projects to choose a workspace folder or codex --status to check availability.");
         fflush(stdout);
         return console(endpoint, 2);
     }

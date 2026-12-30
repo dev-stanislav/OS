@@ -9,7 +9,7 @@ if errorlevel 1 (
   echo Python 3 is required to set up Codex CLI.
   goto :error
 )
-echo This will download the Linux tools for the optional MiniOS terminal.
+echo This installs Codex CLI, Git, ripgrep, Python, TinyCC and Make inside a separate Linux VM.
 echo Existing Codex workspace files will be preserved.
 python.exe -I -B -X utf8 "tools\codexkit.py"
 if errorlevel 1 goto :error

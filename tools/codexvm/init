@@ -33,6 +33,8 @@ for option in $(cat /proc/cmdline); do
     case "$option" in
         minios=version) mode=version ;;
         minios=help) mode=help ;;
+        minios=projects) mode=projects ;;
+        minios=development) mode=development ;;
         console_id=*) console_id="${option#console_id=}" ;;
         rows=*) rows=$(echo "$option" | cut -c6-) ;;
         cols=*) cols=$(echo "$option" | cut -c6-) ;;
@@ -53,7 +55,7 @@ ip route add default via 10.0.2.2
 # PID 1 starts from this fresh initramfs for every session. Keep signature
 # checks enabled and avoid fetching an index or saving an APK cache.
 apk add --repositories-file /dev/null --no-network --force-non-repository --quiet /packages/*.apk >/dev/null ||
-    fail "Git packages failed to install"
+    fail "Developer packages failed to install"
 echo 'developer:x:1000:1000:MiniOS developer:/home/developer:/bin/sh' >> /etc/passwd
 echo 'developer:x:1000:' >> /etc/group
 mkdir -p /home/developer
@@ -71,7 +73,7 @@ fi
 mount -t vfat -o ro,nodev,nosuid,exec,iocharset=iso8859-1,utf8,umask=0022 /dev/vda /opt/codex ||
     fail "could not read the command-line tools"
 stty rows "$rows" cols "$cols" sane
-if [ "$mode" = interactive ] && [ -c /dev/vport0p1 ]; then
+if [ -c /dev/vport0p1 ]; then
     (
         while read -r height width; do
             case "$height$width" in *[!0-9]*) continue ;; esac
@@ -87,6 +89,8 @@ cd /workspace || fail "no workspace"
 case "$mode" in
     version) setsid -c su developer -c 'exec /opt/codex/bin/codex --version' ;;
     help) setsid -c su developer -c 'NO_COLOR=1 exec /opt/codex/bin/codex --help' ;;
+    development) setsid -c su developer -c 'exec /bin/sh /projects dev' ;;
+    projects) setsid -c su developer -c 'exec /bin/sh /projects' ;;
     *) setsid -c su developer -c 'exec /opt/codex/bin/codex --no-daemon --no-alt-screen' ;;
 esac
 result=$?

@@ -30,7 +30,10 @@ The optional local Codex kit is assembled by `tools/codexkit.py`. It downloads
 [OpenAI Codex CLI 0.162.1](https://github.com/openai/codex) (Apache-2.0),
 the [Alpine Linux 3.25.1](https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/)
 x86_64 minirootfs and Linux virtual kernel (GPL-2.0), plus
-[Git 2.56.1](https://git-scm.com/) (GPL-2.0) and the supporting Alpine packages.
+[Git 2.56.1](https://git-scm.com/) (GPL-2.0), [Python](https://www.python.org/),
+[TinyCC](https://bellard.org/tcc/), [GNU Make](https://www.gnu.org/software/make/)
+and their Alpine dependencies. Package versions and checksums are pinned in
+`tools/codexvm/alpine.lock`.
 The distribution contains components with separate licenses, including BusyBox,
 musl, curl, OpenSSL, PCRE2 and zstd. The [Alpine package index](https://pkgs.alpinelinux.org/)
 links to their source and licensing information. The binaries are downloaded

@@ -75,6 +75,10 @@ void runInput(string input)
         launch("browser", {"https://store.steampowered.com/"});
         return;
     }
+    if (key == "dev" && pcbridge::Endpoint(pcbridge::Helper::Codex).port) {
+        launch("terminal", {"--command=codex --dev"});
+        return;
+    }
     if ((key == "codex" || key == "codex-cli" || key == "кодекс") &&
         pcbridge::Endpoint(pcbridge::Helper::Codex).port) {
         launch("terminal", {"--command=codex"});
