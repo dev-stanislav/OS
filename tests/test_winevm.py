@@ -55,6 +55,22 @@ def test_winevm(context):
         service.stop()
 
 
+def copy_text(vm, source):
+    """Populate the isolated system clipboard through the real UTF-8 editor."""
+    name = "/Users/user/Desktop/clipboard.txt"
+    value = base64.b64encode(source.encode()).decode()
+    vm.run("echo " + value + " | base64 -d > " + name + " && chown user " + name, check=True)
+    wait_pixel(vm, 1204, 365, lambda r, g, b: min(r, g, b) > 232)
+    time.sleep(.35)
+    vm.double_click(1216, 378)
+    wait_app(vm, "editor")
+    wait_pixel(vm, 365, 305, lambda r, g, b: min(r, g, b) > 246)
+    time.sleep(.4)
+    vm.key("ctrl", "a")
+    vm.key("ctrl", "c")
+    time.sleep(.35)
+
+
 def test_paste(context):
     # Only use the MiniOS editor's clipboard. No Windows app or clipboard.
     source = "Папка\tзі зразками\n" + "Вікно 12. " * 18 + "done!"
@@ -83,18 +99,7 @@ def test_paste(context):
         with context.vm("wine-paste", initrd=context.initrd, memory=768, pointer="usb-tablet",
                         cmdline="console=ttyS0 " + service.option) as vm:
             login(vm)
-            name = "/Users/user/Desktop/clipboard.txt"
-            value = base64.b64encode(source.encode()).decode()
-            vm.run("echo " + value + " | base64 -d > " + name + " && chown user " + name, check=True)
-            wait_pixel(vm, 1204, 365, lambda r, g, b: min(r, g, b) > 232)
-            time.sleep(.35)
-            vm.double_click(1216, 378)
-            wait_app(vm, "editor")
-            wait_pixel(vm, 365, 305, lambda r, g, b: min(r, g, b) > 246)
-            time.sleep(.4)
-            vm.key("ctrl", "a")
-            vm.key("ctrl", "c")
-            time.sleep(.35)
+            copy_text(vm, source)
             vm.run("wine", check=True)
             assert ready.wait(12)
             time.sleep(.4)

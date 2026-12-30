@@ -281,8 +281,11 @@ python3 -B tests/run.py --mode release gui --filter desktopvm
 python3 -B tests/run.py --mode release gui --filter linuxprofiles
 python3 -B tests/run.py --mode release gui --filter steamvm
 python3 -B tests/run.py --mode release gui --filter winevm
+python3 -B tests/run.py --mode release gui --filter wineclient
 make -C tests/host SUITE=wincompat WINCOMPAT_CC=gcc SAN="-O1 -g"
 ```
+
+Якщо комплект Wine встановлено, `wineclient` запускає справжній `Notes.exe` на тимчасовому диску без мережі. Перевірка порівнює відображення українського тексту після вставлення та введення з клавіатури. Власний диск C: і ваші інсталяційні файли не підключаються.
 
 Остання команда призначена для MSYS2 UCRT64 з MinGW GCC без бібліотек санітайзерів.
 Для Linux з ASan і UBSan використовуйте `make -C tests/host SUITE=wincompat`.

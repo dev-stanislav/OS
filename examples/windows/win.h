@@ -60,9 +60,9 @@ WIN(user32, 12, int, CheckDlgButton, (Handle, int, unsigned));
 WIN(user32, 8, unsigned, IsDlgButtonChecked, (Handle, int));
 WIN(user32, 8, int, ShowWindow, (Handle, int));
 WIN(user32, 4, int, UpdateWindow, (Handle));
-WIN(user32, 16, int, GetMessageA, (Message*, Handle, unsigned, unsigned));
+WIN(user32, 16, int, GetMessageW, (Message*, Handle, unsigned, unsigned));
 WIN(user32, 4, int, TranslateMessage, (const Message*));
-WIN(user32, 4, Result, DispatchMessageA, (const Message*));
+WIN(user32, 4, Result, DispatchMessageW, (const Message*));
 WIN(user32, 16, Result, DefWindowProcA, (Handle, unsigned, Word, Result));
 WIN(user32, 4, void, PostQuitMessage, (int));
 WIN(user32, 12, int, SetDlgItemTextA, (Handle, int, const char*));
@@ -120,9 +120,11 @@ static inline void application(Procedure proc, const char* title, int width, int
     UpdateWindow(w);
     Message message;
     int status;
-    while ((status = GetMessageA(&message, 0, 0, 0)) > 0) {
+    // Keep WM_CHAR in UTF-16 for wide EDIT controls, even in a window
+    // registered with RegisterClassA. ANSI retrieval loses Ukrainian text.
+    while ((status = GetMessageW(&message, 0, 0, 0)) > 0) {
         TranslateMessage(&message);
-        DispatchMessageA(&message);
+        DispatchMessageW(&message);
     }
     ExitProcess(status < 0 ? 3 : (unsigned)message.wParam);
 }

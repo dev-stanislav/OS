@@ -198,6 +198,12 @@ static unsigned int current_group;
 static void set_group(unsigned int next)
 {
     if (next == current_group) return;
+#ifdef UBUNTU
+    /* Wine uses the current XKB group when consuming queued key events.
+     * Flush the previous text run before changing a layout mid-batch. */
+    XSync(display, False);
+    usleep(20000);
+#endif
     if (XkbLockGroup(display, XkbUseCoreKbd, next)) {
         XSync(display, False);
         current_group = next;
@@ -256,8 +262,15 @@ static void press_key(KeyCode code, unsigned int mods)
 
 static void type_key(KeySym sym, unsigned int mods, int text)
 {
-    set_group(0);
     KeyCode code = XKeysymToKeycode(display, sym);
+    /* Spaces, digits and navigation work in both layouts. Do not switch to
+     * US between Ukrainian words or for a common unmodified key. */
+    if (current_group && code && !mods &&
+        XkbKeycodeToKeysym(display, code, current_group, 0) == sym) {
+        press_key(code, 0);
+        return;
+    }
+    set_group(0);
     if (!code && text) {
         /* Fallback for symbols outside the configured layouts. Use distinct
          * spare keycodes so a burst of UTF-8 text reaches Qt in order. */
@@ -451,13 +464,13 @@ static int dispatch(struct Event e)
     case Key:
     case KeyDown:
     case KeyUp: {
-        set_group(0);
         KeySym sym;
         if (e.detail < sizeof(special) / sizeof(special[0])) sym = special[e.detail];
         else if (e.detail == 255 && e.value >= 32 && e.value <= 126) sym = e.value;
         else return 0;
         if (e.kind == Key) type_key(sym, e.mods, 0);
         else {
+            set_group(0);
             KeyCode code = XKeysymToKeycode(display, sym);
             int down = e.kind == KeyDown;
             if (code && held[code] != down) {
