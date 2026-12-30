@@ -47,6 +47,9 @@ struct file {
     struct vnode *vnode;        /* may be NULL */
     void *priv;
     struct mutex pos_lock;
+#ifdef __x86_64__
+    struct epoll_item *watches; /* weak, removed before file_ops.release */
+#endif
 };
 
 /* Create an anonymous open file (refcount 1), or ERR_PTR. */
@@ -55,6 +58,7 @@ void file_get(struct file *f);
 void file_put(struct file *f);
 
 /* In-kernel file access (exec, module loading, journaling tools). */
+struct file *file_open_at(const struct path *base, const char *path, u32 flags, u32 mode);
 struct file *file_open(const char *path, u32 flags, u32 mode);
 ssize_t file_read_at(struct file *f, void *kbuf, size_t n, u64 pos);
 ssize_t file_write_at(struct file *f, const void *kbuf, size_t n, u64 pos);
@@ -77,6 +81,10 @@ int fd_install(struct files *files, struct file *f, int min, bool cloexec);
 int fd_install_at(struct files *files, struct file *f, int fd, bool cloexec);
 struct file *fd_get(int fd);    /* current process; +1 reference or NULL */
 int fd_close(int fd);
+s64 fd_seek(int fd, s64 offset, int whence);
+int fd_stat(int fd, struct stat *st);
+int poll_subscribe(struct file *f, int (*attach)(void *, struct waitq *), void *context);
+long poll_user(struct pollfd __user *ufds, unsigned n, u64 timeout);
 
 /* --- Polling --------------------------------------------------------------- */
 /* Registers the polling thread on `q`; does nothing when pt is NULL. */

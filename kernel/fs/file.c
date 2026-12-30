@@ -2,6 +2,9 @@
 #include "internal.h"
 
 #include <kernel/log.h>
+#ifdef __x86_64__
+#include <kernel/linux64.h>
+#endif
 #include <kernel/string.h>
 
 #define OPEN_KEEP (O_ACCMODE | O_APPEND | O_NONBLOCK | O_SYNC)
@@ -28,6 +31,9 @@ void file_put(struct file *f)
     if (!f) return;
     ASSERT(f->refcount > 0);
     if (--f->refcount) return;
+#ifdef __x86_64__
+    if (f->watches) linux64_unwatch(f);
+#endif
     if (f->ops->release) f->ops->release(f);
     if (f->vnode) flock_release(f);
     if (counts_as_writer(f)) mnt_drop_write(&f->path);
@@ -214,13 +220,17 @@ static int create_last(struct walk *w, u32 mode)
 
 struct file *file_open(const char *path, u32 flags, u32 mode)
 {
+    return file_open_at(NULL, path, flags, mode);
+}
+struct file *file_open_at(const struct path *base, const char *path, u32 flags, u32 mode)
+{
     struct walk w;
     bool excl = (flags & O_CREAT) && (flags & O_EXCL);
     if ((flags & O_ACCMODE) == O_ACCMODE) return ERR_PTR(-EINVAL);
     if ((flags & O_CREAT) && (flags & O_DIRECTORY)) return ERR_PTR(-EINVAL);
     for (int attempt = 0; attempt < 8; attempt++) {
         enum follow follow = excl ? NEVER : flags & O_NOFOLLOW ? NOFOLLOW : FOLLOW;
-        int err = walk_path(&w, path, follow, &current_proc->cred);
+        int err = walk_at(&w, base, path, follow, &current_proc->cred);
         if (err) return ERR_PTR(err);
         struct file *f;
         bool created = false;

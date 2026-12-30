@@ -369,6 +369,28 @@ static ssize_t tmpfs_write(struct vnode *vn, const void *buf, size_t n, u64 pos)
     vn->mtime = vn->ctime = realtime_ns();
     return (ssize_t)done;
 }
+/* The radix tree owns the backing reference. A mapping takes another, so
+ * the physical page remains valid across unlink, truncate and munmap. */
+static int tmpfs_shared_page(struct vnode *vn, u64 offset, struct page **page)
+{
+    if (offset >= vn->size) return -EIO;
+    struct tmpfs *fs = fs_of(vn);
+    struct tnode *t = vn->priv;
+    struct page **slot = page_slot(t, offset / PAGE_SIZE, true);
+    if (!slot) return -ENOMEM;
+    if (!*slot) {
+        if (fs->pages >= fs->max_pages) return -ENOSPC;
+        *slot = page_alloc(0, GFP_ZERO);
+        if (!*slot) return -ENOMEM;
+        fs->pages++;
+        t->pages++;
+        vn->blocks = t->pages * (PAGE_SIZE / 512);
+    }
+    page_get(*slot);
+    *page = *slot;
+    return 0;
+}
+
 static int tmpfs_truncate(struct vnode *vn, u64 size)
 {
     struct tnode *t = vn->priv;
@@ -402,6 +424,7 @@ static const struct vnode_ops tmpfs_ops = {
     .read = tmpfs_read,
     .write = tmpfs_write,
     .truncate = tmpfs_truncate,
+    .shared_page = tmpfs_shared_page,
     .setattr = tmpfs_setattr,
     .evict = tmpfs_evict,
 };

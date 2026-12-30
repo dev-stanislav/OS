@@ -16,12 +16,25 @@ struct poll_table {
     unsigned nfast;
     struct poll_block *blocks;
     int error;
+    int (*attach)(void *, struct waitq *);
+    void *context;
 };
+
+int poll_subscribe(struct file *f, int (*attach)(void *, struct waitq *), void *context)
+{
+    struct poll_table pt = {.attach = attach, .context = context};
+    file_poll(f, &pt);
+    return pt.error;
+}
 
 void poll_wait(struct file *f, struct waitq *q, struct poll_table *pt)
 {
     struct wait_entry *e;
     if (!pt || pt->error) return;
+    if (pt->attach) {
+        pt->error = pt->attach(pt->context, q);
+        return;
+    }
     if (pt->nfast < POLL_FAST) {
         e = &pt->fast[pt->nfast++];
     } else {
@@ -88,17 +101,22 @@ static int poll_files(struct pollfd *fds, struct file **files, unsigned n, u64 t
 
 SYSCALL3(poll, struct pollfd __user *, ufds, unsigned, n, const struct timespec __user *, uts)
 {
-    struct pollfd fast[8], *fds = fast;
-    struct file *fast_files[8], **files = fast_files;
     struct timespec ts;
     u64 timeout = WAIT_FOREVER;
-    int result = -ENOMEM;
     if (n > FILES_MAX) return -EINVAL;
     if (uts) {
         if (copy_from_user(&ts, uts, sizeof(ts))) return -EFAULT;
         if (!timespec_valid(&ts)) return -EINVAL;
         if (ts.tv_sec < INT64_MAX / (s64)NSEC_PER_SEC) timeout = (u64)timespec_to_ns(&ts);
     }
+    return poll_user(ufds, n, timeout);
+}
+long poll_user(struct pollfd __user *ufds, unsigned n, u64 timeout)
+{
+    struct pollfd fast[8], *fds = fast;
+    struct file *fast_files[8], **files = fast_files;
+    int result = -ENOMEM;
+    if (n > FILES_MAX) return -EINVAL;
     if (n > ARRAY_SIZE(fast)) {
         fds = kcalloc(n, sizeof(*fds));
         files = kcalloc(n, sizeof(*files));

@@ -32,6 +32,22 @@ ISR vector
 %assign vector vector + 1
 %endrep
 
+; SYSCALL saves RIP and flags but does not switch stacks. FMASK disables
+; interrupts and single stepping until a full interrupt frame is in place.
+; MiniOS has one CPU. No user memory is touched on the entry path.
+extern x64_syscall_stack
+global x64_syscall_entry
+x64_syscall_entry:
+    mov [saved_user_sp], rsp
+    mov rsp, [x64_syscall_stack]
+    push qword 0x1b                 ; SEL_UDATA
+    push qword [saved_user_sp]
+    push r11
+    push qword 0x23                 ; SEL_UCODE
+    push rcx
+    push qword 0
+    push qword 256                  ; VEC_LINUX64
+
 isr_common:
     push rax
     push rcx
@@ -123,3 +139,7 @@ isr_table:
     dq isr_ %+ vector
 %assign vector vector + 1
 %endrep
+
+section .bss
+align 8
+saved_user_sp: resq 1

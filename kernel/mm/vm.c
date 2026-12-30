@@ -13,10 +13,12 @@
 #include <kernel/log.h>
 #include <kernel/string.h>
 #include <kernel/vm.h>
+#include <kernel/vfs.h>
 
 /* MAP_STACK from user space is only a hint and changes nothing; the kernel
  * marks the initial stack of a process with VMA_STACK, which makes the area
  * grow downwards on demand (see stack_grow). */
+#define VMA_FILE_SHARED 0x8000000 /* file owns shared physical pages */
 #define VMA_DENYWRITE 0x4000000 /* read-only view of a file: never writable */
 #define STACK_MAX (8ul << 20)   /* a VMA_STACK area grows down to this size */
 
@@ -94,7 +96,7 @@ int vm_object_resize(struct vm_object *obj, size_t size)
 /* --- Helpers ---------------------------------------------------------------------- */
 static bool area_shared(const struct vm_area *a)
 {
-    return a->object && (a->flags & MAP_SHARED);
+    return (a->object || (a->flags & VMA_FILE_SHARED)) && (a->flags & MAP_SHARED);
 }
 
 static pte_t prot_flags(const struct vm_area *a)
@@ -329,6 +331,10 @@ struct vmspace *vmspace_fork(struct vmspace *parent)
     if (IS_ERR(child)) return child;
     mutex_lock(&parent->lock);
     child->mmap_hint = parent->mmap_hint;
+#ifdef __x86_64__
+    child->brk_min = parent->brk_min;
+    child->brk = parent->brk;
+#endif
     fork_child = child;
     fork_error = 0;
     struct vm_area *area;
@@ -395,7 +401,7 @@ static int map_common(struct vmspace *vm, vaddr_t *addr, size_t len, u32 prot, u
     /* Only these may come from the caller (in the end: from user space);
      * the internal kinds are set by the vm_map_*() functions alone. */
     area->flags = (flags & (MAP_SHARED | MAP_PRIVATE | MAP_ANONYMOUS | MAP_STACK | VMA_STACK)) |
-                  (template->flags & (VMA_PHYS | VMA_DENYWRITE));
+                  (template->flags & (VMA_PHYS | VMA_DENYWRITE | VMA_FILE_SHARED));
     if (area->object) vm_object_get(area->object);
     if (area->file) file_get(area->file);
     list_init(&area->node);
@@ -433,10 +439,14 @@ int vm_map_file(struct vmspace *vm, vaddr_t *addr, size_t len, u32 prot, u32 fla
     if (!file || !IS_ALIGNED(offset, PAGE_SIZE) || offset + len < offset) return -EINVAL;
     struct vm_area template = {.file = file, .offset = offset, .file_bytes = file_bytes};
     if (flags & MAP_SHARED) {
-        /* There is no write-back, so a shared mapping can only be a
-         * read-only view; refuse what would silently lose data. */
-        if (prot & PROT_WRITE) return -ENODEV;
-        template.flags = VMA_DENYWRITE;
+        if (file->vnode && file->vnode->ops->shared_page) {
+            template.flags = VMA_FILE_SHARED;
+            if ((file->flags & O_ACCMODE) == O_RDONLY) template.flags |= VMA_DENYWRITE;
+        } else {
+            /* Drivers without coherent pages cannot support write-back. */
+            if (prot & PROT_WRITE) return -ENODEV;
+            template.flags = VMA_DENYWRITE;
+        }
     }
     return map_common(vm, addr, len, prot, flags, &template);
 }
@@ -450,6 +460,65 @@ int vm_map_phys(struct vmspace *vm, vaddr_t *addr, size_t len, u32 prot, u32 fla
     struct vm_area template = {.phys = pa, .cache = cache, .flags = VMA_PHYS};
     return map_common(vm, addr, len, prot, flags, &template);
 }
+
+#ifdef __x86_64__
+/* brk returns the current byte address even on failure. Never replace an
+ * unrelated mapping when growing, and keep the check and insertion atomic. */
+vaddr_t vm_brk(struct vmspace *vm, vaddr_t requested)
+{
+    mutex_lock(&vm->lock);
+    if (requested >= vm->brk_min && vm->brk_min && requested < USER_END) {
+        vaddr_t start = ALIGN_UP(vm->brk, PAGE_SIZE);
+        vaddr_t end = ALIGN_UP(requested, PAGE_SIZE);
+        if (start == end) vm->brk = requested;
+        else if (end < start) {
+            if (!unmap_locked(vm, end, start)) vm->brk = requested;
+        } else if (range_free(vm, start, end)) {
+            struct vm_area *a = kzalloc(sizeof(*a));
+            if (a) {
+                a->start = start;
+                a->end = end;
+                a->prot = PROT_READ | PROT_WRITE;
+                a->flags = MAP_ANONYMOUS | MAP_PRIVATE;
+                list_init(&a->node);
+                area_insert(vm, a);
+                vm->total += (end - start) / PAGE_SIZE;
+                vm->brk = requested;
+            }
+        }
+    }
+    vaddr_t result = vm->brk;
+    mutex_unlock(&vm->lock);
+    return result;
+}
+
+/* MADV_DONTNEED releases resident private pages without dropping the VMAs.
+ * Shared pages remain in the backing object. The next fault reloads them. */
+int vm_discard(struct vmspace *vm, vaddr_t start, size_t len)
+{
+    if (!IS_ALIGNED(start, PAGE_SIZE) || start >= USER_END || len > USER_END - start)
+        return -EINVAL;
+    if (!len) return 0;
+    vaddr_t end = start + ALIGN_UP(len, PAGE_SIZE);
+    struct vm_area *a;
+    int error = 0;
+    mutex_lock(&vm->lock);
+    list_for_each(a, &vm->areas, node) {
+        if (a->end <= start) continue;
+        if (a->start > start || start == end) break;
+        if (a->flags & VMA_PHYS) {
+            error = -EINVAL;
+            break;
+        }
+        vaddr_t top = MIN(a->end, end);
+        for_each_pte(vm, a, start, top, pte_release);
+        flush_range(vm, start, top);
+        start = top;
+    }
+    mutex_unlock(&vm->lock);
+    return error ? error : start == end ? 0 : -ENOMEM;
+}
+#endif
 
 int vm_unmap(struct vmspace *vm, vaddr_t addr, size_t len)
 {
@@ -561,7 +630,14 @@ static int fault_locked(struct vmspace *vm, vaddr_t addr, u32 access)
         return 0;
     }
     struct page *page;
-    if (area->object) {
+    if (area->flags & VMA_FILE_SHARED) {
+        struct vnode *vn = area->file->vnode;
+        mutex_lock(&vn->lock);
+        int err = vn->ops->shared_page(vn, area->offset + area_offset, &page);
+        mutex_unlock(&vn->lock);
+        if (err) return err;
+        vm->shared++;
+    } else if (area->object) {
         struct vm_object *obj = area->object;
         u64 index = (area->offset + area_offset) / PAGE_SIZE;
         mutex_lock(&obj->lock);

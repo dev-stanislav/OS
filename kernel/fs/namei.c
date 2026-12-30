@@ -196,20 +196,27 @@ void walk_end(struct walk *w)
     kfree(w->buf);
     w->buf = NULL;
 }
-static int walk_start(struct walk *w, const char *path, const struct cred *cred)
+static int walk_start(struct walk *w, const struct path *base, const char *path,
+                      const struct cred *cred)
 {
     memset(w, 0, sizeof(*w));
     if (!*path || !vfs_root.dentry) return -ENOENT;
     if (strnlen(path, MINIOS_PATH_MAX) == MINIOS_PATH_MAX) return -ENAMETOOLONG;
     w->cred = cred;
     w->rest = path;
-    w->dir = *path == '/' || !current_proc->cwd.dentry ? vfs_root : current_proc->cwd;
+    if (!base) base = &current_proc->cwd;
+    w->dir = *path == '/' || !base->dentry ? vfs_root : *base;
     path_get(&w->dir);
     return 0;
 }
 int walk_path(struct walk *w, const char *path, enum follow follow, const struct cred *cred)
 {
-    int err = walk_start(w, path, cred);
+    return walk_at(w, NULL, path, follow, cred);
+}
+int walk_at(struct walk *w, const struct path *base, const char *path,
+            enum follow follow, const struct cred *cred)
+{
+    int err = walk_start(w, base, path, cred);
     if (err) return err;
     for (;;) {
         if ((err = walk_parent(w)) || (err = walk_step(w))) break;
@@ -232,9 +239,14 @@ int walk_path(struct walk *w, const char *path, enum follow follow, const struct
 /* *out is written last: callers may pass the very path the walk starts from. */
 int path_lookup(const char *path, u32 flags, struct path *out)
 {
+    return path_lookup_at(NULL, path, flags, out);
+}
+int path_lookup_at(const struct path *base, const char *path, u32 flags, struct path *out)
+{
     struct walk w;
     struct path found = {0};
-    int err = walk_path(&w, path, flags & LOOKUP_FOLLOW ? FOLLOW : NOFOLLOW, &current_proc->cred);
+    int err = walk_at(&w, base, path, flags & LOOKUP_FOLLOW ? FOLLOW : NOFOLLOW,
+                      &current_proc->cred);
     if (!err) {
         struct vnode *vn = w.child.dentry->vnode;
         if (!vn) err = -ENOENT;
@@ -252,7 +264,7 @@ int path_lookup_parent(const char *path, struct path *dir, char *name, size_t si
 {
     struct walk w;
     *dir = (struct path){0};
-    int err = walk_start(&w, path, &current_proc->cred);
+    int err = walk_start(&w, NULL, path, &current_proc->cred);
     if (err) return err;
     err = walk_parent(&w);
     if (!err && w.type != LAST_NORM) err = -EINVAL;
@@ -304,11 +316,12 @@ static void name_end(struct name_op *op)
     if (op->locked && !op->readonly) mnt_drop_write(&op->w.dir);
     walk_end(&op->w);
 }
-static int name_begin(struct name_op *op, const char *path, const int special[4])
+static int name_begin(struct name_op *op, const struct path *base, const char *path,
+                      const int special[4])
 {
     struct walk *w = &op->w;
     op->locked = false;
-    int err = walk_start(w, path, &current_proc->cred);
+    int err = walk_start(w, base, path, &current_proc->cred);
     if (err) return err;
     err = walk_parent(w);
     if (!err && w->type != LAST_NORM) err = special[w->type];
@@ -349,9 +362,10 @@ int vfs_create_in(struct path *dir, struct dentry *d, u32 mode, u64 rdev)
     if (!err) instantiate(dir->dentry, d, made);
     return err;
 }
-static int begin_create(struct name_op *op, const char *path, bool slash_ok)
+static int begin_create(struct name_op *op, const struct path *base, const char *path,
+                        bool slash_ok)
 {
-    int err = name_begin(op, path, create_errors);
+    int err = name_begin(op, base, path, create_errors);
     if (err) return err;
     if (op->w.child.dentry->vnode) err = -EEXIST;
     else if (op->w.slash && !slash_ok) err = -ENOENT;
@@ -363,9 +377,13 @@ static int begin_create(struct name_op *op, const char *path, bool slash_ok)
 
 int vfs_mkdir(const char *path, u32 mode)
 {
+    return vfs_mkdir_at(NULL, path, mode);
+}
+int vfs_mkdir_at(const struct path *base, const char *path, u32 mode)
+{
     struct name_op op;
     struct vnode *made = NULL;
-    int err = begin_create(&op, path, true);
+    int err = begin_create(&op, base, path, true);
     if (err) return err;
     struct vnode *dir = op_dir(&op);
     struct dentry *d = op.w.child.dentry;
@@ -387,7 +405,7 @@ int vfs_mknod_vnode(const char *path, u32 mode, u64 rdev, struct vnode **out)
         type != S_IFSOCK)
         return -EINVAL;
     if ((type == S_IFCHR || type == S_IFBLK) && !capable()) return -EPERM;
-    int err = begin_create(&op, path, false);
+    int err = begin_create(&op, NULL, path, false);
     if (err) return err;
     mode = type | (mode & PERM_BITS & ~current_proc->umask);
     err = vfs_create_in(&op.w.dir, op.w.child.dentry, mode, rdev);
@@ -408,7 +426,7 @@ int vfs_symlink(const char *target, const char *path)
     struct vnode *made = NULL;
     if (!*target) return -ENOENT;
     if (strnlen(target, MINIOS_PATH_MAX) == MINIOS_PATH_MAX) return -ENAMETOOLONG;
-    int err = begin_create(&op, path, false);
+    int err = begin_create(&op, NULL, path, false);
     if (err) return err;
     struct vnode *dir = op_dir(&op);
     struct dentry *d = op.w.child.dentry;
@@ -427,7 +445,7 @@ int vfs_link(const char *from, const char *to)
     if (err) return err;
     struct vnode *vn = old.dentry->vnode;
     if (S_ISDIR(vn->mode)) err = -EPERM;
-    else err = begin_create(&op, to, false);
+    else err = begin_create(&op, NULL, to, false);
     if (!err) {
         struct vnode *dir = op_dir(&op);
         struct dentry *d = op.w.child.dentry;
@@ -464,9 +482,13 @@ bool dir_is_empty(struct vnode *dir)
 
 int vfs_unlink(const char *path)
 {
+    return vfs_unlink_at(NULL, path);
+}
+int vfs_unlink_at(const struct path *base, const char *path)
+{
     static const int errors[4] = {0, -EISDIR, -EISDIR, -EISDIR};
     struct name_op op;
-    int err = name_begin(&op, path, errors);
+    int err = name_begin(&op, base, path, errors);
     if (err) return err;
     struct vnode *dir = op_dir(&op), *vn = op.w.child.dentry->vnode;
     struct dentry *d = op.w.child.dentry;
@@ -493,9 +515,13 @@ int vfs_unlink(const char *path)
 }
 int vfs_rmdir(const char *path)
 {
+    return vfs_rmdir_at(NULL, path);
+}
+int vfs_rmdir_at(const struct path *base, const char *path)
+{
     static const int errors[4] = {0, -EINVAL, -ENOTEMPTY, -EBUSY};
     struct name_op op;
-    int err = name_begin(&op, path, errors);
+    int err = name_begin(&op, base, path, errors);
     if (err) return err;
     struct vnode *dir = op_dir(&op), *vn = op.w.child.dentry->vnode;
     struct dentry *d = op.w.child.dentry;
@@ -610,11 +636,15 @@ out:
 }
 int vfs_rename(const char *from, const char *to)
 {
+    return vfs_rename_at(NULL, from, NULL, to);
+}
+int vfs_rename_at(const struct path *src, const char *from, const struct path *dst, const char *to)
+{
     static const int errors[4] = {0, -EINVAL, -EINVAL, -EBUSY};
     struct walk a, b;
-    int err = walk_start(&a, from, &current_proc->cred);
+    int err = walk_start(&a, src, from, &current_proc->cred);
     if (err) return err;
-    err = walk_start(&b, to, &current_proc->cred);
+    err = walk_start(&b, dst, to, &current_proc->cred);
     if (err) {
         walk_end(&a);
         return err;

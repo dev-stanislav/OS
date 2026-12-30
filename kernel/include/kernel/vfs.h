@@ -44,6 +44,7 @@ typedef bool (*dir_emit_t)(void *ctx, const char *name, size_t len, u64 ino,
 
 /* Names are (pointer, length), not NUL terminated, never "." or "..".
  * New vnodes are returned with one reference owned by the caller. */
+struct page;
 struct vnode_ops {
     int (*lookup)(struct vnode *dir, const char *name, size_t len, struct vnode **out);
     int (*create)(struct vnode *dir, const char *name, size_t len, u32 mode,
@@ -63,6 +64,8 @@ struct vnode_ops {
     ssize_t (*read)(struct vnode *vn, void *buf, size_t n, u64 pos);
     ssize_t (*write)(struct vnode *vn, const void *buf, size_t n, u64 pos);
     int (*truncate)(struct vnode *vn, u64 size);
+    /* A referenced, coherent page for MAP_SHARED. Called with vn->lock held. */
+    int (*shared_page)(struct vnode *vn, u64 offset, struct page **page);
     int (*setattr)(struct vnode *vn, const struct vattr *attr);     /* not SIZE */
     int (*fsync)(struct vnode *vn);
     /* Last reference dropped: write back / free on-disk object when
@@ -143,6 +146,13 @@ void vnode_put(struct vnode *vn);
 /* --- Path operations (paths are kernel strings, relative to the cwd) ------- */
 #define LOOKUP_FOLLOW 1         /* follow a final symlink */
 #define LOOKUP_DIRECTORY 2      /* -ENOTDIR otherwise */
+/* NULL base selects the caller's working directory. Absolute names always
+ * start at the root. A non-NULL base must be a referenced directory. */
+int path_lookup_at(const struct path *base, const char *path, u32 flags, struct path *out);
+int vfs_unlink_at(const struct path *base, const char *path);
+int vfs_rmdir_at(const struct path *base, const char *path);
+int vfs_mkdir_at(const struct path *base, const char *path, u32 mode);
+int vfs_rename_at(const struct path *src, const char *from, const struct path *dst, const char *to);
 int path_lookup(const char *path, u32 flags, struct path *out);
 /* Parent directory plus final component ("a/b/c" -> dir a/b, "c"). */
 int path_lookup_parent(const char *path, struct path *dir, char *name, size_t size);

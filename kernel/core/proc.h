@@ -24,6 +24,9 @@ struct proc_ext {
     u64 sigcookie;              /* guards signal frames against forgery */
     struct thread *exec_owner;  /* execve in progress: everybody else dies */
     struct waitq exec_wait;
+#ifdef __x86_64__
+    char executable[MINIOS_PATH_MAX];    /* absolute path for /proc/self/exe */
+#endif
     bool did_exec;
     bool autoreap;              /* nobody will wait for it */
     u64 maxrss;                 /* pages */
@@ -68,6 +71,9 @@ struct exec_image {
     struct vmspace *vm;
     vaddr_t entry, sp;
     char name[64];
+#ifdef __x86_64__
+    char executable[MINIOS_PATH_MAX];
+#endif
     bool set_uid, set_gid;
     u32 uid, gid;
 };

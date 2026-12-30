@@ -50,6 +50,10 @@ struct thread {
     sigset_t sig_mask;
     sigset_t sig_saved_mask;    /* sigsuspend */
     bool sig_restore_mask;
+#ifdef __x86_64__
+    vaddr_t altstack;
+    size_t altstack_size;
+#endif
     int *clear_tid;             /* user address: cleared + woken at exit */
     int exit_code;
 

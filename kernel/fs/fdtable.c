@@ -33,12 +33,19 @@ struct files *files_clone(struct files *src)
     }
     return t;
 }
+static void close_slot(struct files *t, struct file *f)
+{
+#ifdef __x86_64__
+    if (f && f->vnode && VI(f->vnode)->records) record_close(t, f->vnode);
+#endif
+    file_put(f);
+}
 void files_put(struct files *t)
 {
     if (!t) return;
     ASSERT(t->refcount > 0);
     if (--t->refcount) return;
-    for (u32 i = 0; i < t->capacity; i++) file_put(t->slots[i]);
+    for (u32 i = 0; i < t->capacity; i++) close_slot(t, t->slots[i]);
     kfree(t->slots);
     kfree(t->cloexec);
     kfree(t);
@@ -92,7 +99,7 @@ int fd_install_at(struct files *t, struct file *f, int fd, bool cloexec)
     struct file *old = t->slots[fd];
     t->slots[fd] = f;
     t->cloexec[fd] = cloexec;
-    file_put(old);
+    close_slot(t, old);
     return fd;
 }
 struct file *fd_get(int fd)
@@ -108,7 +115,7 @@ int fd_close(int fd)
     if (!t || fd < 0 || (u32)fd >= t->capacity || !t->slots[fd]) return -EBADF;
     struct file *f = t->slots[fd];
     t->slots[fd] = NULL;
-    file_put(f);
+    close_slot(t, f);
     return 0;
 }
 void files_close_on_exec(struct files *t)
@@ -117,6 +124,6 @@ void files_close_on_exec(struct files *t)
         struct file *f = t->slots[i];
         if (!f || !t->cloexec[i]) continue;
         t->slots[i] = NULL;
-        file_put(f);
+        close_slot(t, f);
     }
 }

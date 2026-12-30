@@ -42,6 +42,8 @@ struct waitq {
 struct wait_entry {
     struct list_node node;
     struct thread *thread;
+    /* A persistent poll subscription. IRQ-safe, cannot sleep or unlink. */
+    void (*notify)(struct wait_entry *);
 };
 #define WAITQ_INIT(name) { LIST_INIT((name).waiters) }
 static inline void waitq_init(struct waitq *q) { list_init(&q->waiters); }

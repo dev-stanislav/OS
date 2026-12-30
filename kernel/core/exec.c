@@ -223,6 +223,9 @@ static int build_image(struct file *f, const struct elf_image *im, const struct 
 
     struct vmspace *vm = vmspace_create();
     if (IS_ERR(vm)) return (int)PTR_ERR(vm);
+#ifdef __x86_64__
+    vm->brk_min = vm->brk = ALIGN_UP(im->hi + bias, PAGE_SIZE);
+#endif
     vm->mmap_hint += (vaddr_t)(random[3] % MMAP_SLOTS) << PAGE_SHIFT;
     int r = 0;
     void *buf = NULL;
@@ -320,6 +323,12 @@ int exec_load(const char *path, struct exec_args *args, struct exec_image *img)
     if (!r) r = elf_parse_segments(&eh, phdrs, size, im);
     if (!r) r = build_image(f, im, args, path, img);
     if (!r) {
+#ifdef __x86_64__
+        char *absolute = path_to_string(&f->path, img->executable, sizeof(img->executable));
+        if (IS_ERR(absolute)) img->executable[0] = 0;
+        else if (absolute != img->executable)
+            memmove(img->executable, absolute, strlen(absolute) + 1);
+#endif
         const char *slash = strrchr(path, '/');
         strlcpy(img->name, slash ? slash + 1 : path, sizeof(img->name));
     }
@@ -350,6 +359,10 @@ void exec_commit(struct exec_image *img)
     signal_exec_reset(p);
     files_close_on_exec(p->files);
     t->clear_tid = NULL;
+#ifdef __x86_64__
+    strlcpy(PX(p)->executable, img->executable, sizeof(PX(p)->executable));
+    t->altstack = t->altstack_size = 0;
+#endif
     PX(p)->did_exec = true;
 }
 

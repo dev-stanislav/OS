@@ -6,6 +6,9 @@
 #define LOG_CHANNEL "tty"
 #include "tty_internal.h"
 
+#ifdef __x86_64__
+#include <arch/x86.h>
+#endif
 #include <kernel/init.h>
 #include <kernel/log.h>
 #include <kernel/string.h>
@@ -474,9 +477,35 @@ static u32 tty_poll(struct file *f, struct poll_table *pt)
 }
 
 /* --- ioctl --------------------------------------------------------------------------------- */
+#ifdef __x86_64__
+/* TCGETS/TCSETS in the x86-64 Linux kernel ABI use one line discipline
+ * byte and 19 control characters. User libc adds the speed fields. */
+struct linux_termios {
+    u32 input, output, control, local;
+    u8 line, cc[19];
+};
+static bool linux_ioctl(void)
+{
+    return current->tf && current->tf->vector == VEC_LINUX64;
+}
+#endif
+
 static int set_termios(struct tty *tty, uintptr_t arg, bool drop_input)
 {
     struct termios t;
+#ifdef __x86_64__
+    if (linux_ioctl()) {
+        struct linux_termios in;
+        if (copy_from_user(&in, (void *)arg, sizeof(in))) return -EFAULT;
+        if (in.line) return -EINVAL;
+        t = tty->tio;
+        t.c_iflag = in.input;
+        t.c_oflag = in.output;
+        t.c_cflag = in.control;
+        t.c_lflag = in.local;
+        memcpy(t.c_cc, in.cc, sizeof(in.cc));
+    } else
+#endif
     if (copy_from_user(&t, (void __user *)arg, sizeof(t))) return -EFAULT;
     bool was_canonical = lflag(tty, ICANON);
     if (drop_input) flush_input(tty);
@@ -520,6 +549,14 @@ long tty_do_ioctl(struct tty *tty, u32 cmd, uintptr_t arg, bool master)
     int err;
     switch (cmd) {
     case TCGETS:
+#ifdef __x86_64__
+        if (linux_ioctl()) {
+            struct linux_termios out = {tty->tio.c_iflag, tty->tio.c_oflag,
+                                        tty->tio.c_cflag, tty->tio.c_lflag, 0, {0}};
+            memcpy(out.cc, tty->tio.c_cc, sizeof(out.cc));
+            return copy_to_user((void *)arg, &out, sizeof(out));
+        }
+#endif
         return copy_to_user((void __user *)arg, &tty->tio, sizeof(tty->tio));
     case TCSETS: case TCSETSW: case TCSETSF:    /* output is never queued here */
         err = master ? 0 : check_foreground(tty, SIGTTOU);

@@ -42,6 +42,9 @@ struct vmspace {
     struct mutex lock;
     list_t areas;
     vaddr_t mmap_hint;
+#ifdef __x86_64__
+    vaddr_t brk_min, brk;
+#endif
     size_t resident, shared, total;     /* pages */
 };
 
@@ -60,6 +63,10 @@ int vm_map_file(struct vmspace *vm, vaddr_t *addr, size_t len, u32 prot,
 int vm_map_phys(struct vmspace *vm, vaddr_t *addr, size_t len, u32 prot,
                 u32 flags, paddr_t pa, unsigned cache);
 int vm_unmap(struct vmspace *vm, vaddr_t addr, size_t len);
+#ifdef __x86_64__
+vaddr_t vm_brk(struct vmspace *vm, vaddr_t requested);
+int vm_discard(struct vmspace *vm, vaddr_t start, size_t len);
+#endif
 int vm_protect(struct vmspace *vm, vaddr_t addr, size_t len, u32 prot);
 
 #define VM_ACCESS_READ 1

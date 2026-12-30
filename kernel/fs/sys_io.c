@@ -225,14 +225,19 @@ static s64 do_seek(struct file *f, s64 offset, int whence)
     f->pos = (u64)base;
     return base;
 }
-SYSCALL5(lseek, int, fd, u32, lo, u32, hi, int, whence, int64_t __user *, result)
+s64 fd_seek(int fd, s64 offset, int whence)
 {
     struct file *f = fd_get(fd);
     if (!f) return -EBADF;
     mutex_lock(&f->pos_lock);
-    s64 pos = do_seek(f, (s64)make_u64(lo, hi), whence);
+    s64 pos = do_seek(f, offset, whence);
     mutex_unlock(&f->pos_lock);
     file_put(f);
+    return pos;
+}
+SYSCALL5(lseek, int, fd, u32, lo, u32, hi, int, whence, int64_t __user *, result)
+{
+    s64 pos = fd_seek(fd, (s64)make_u64(lo, hi), whence);
     if (pos < 0) return (long)pos;
     return result ? put_user(pos, result) : 0;
 }
@@ -377,15 +382,20 @@ void anon_stat(struct file *f, struct stat *st)
         st->st_mode |= S_IFSOCK;
     }
 }
-SYSCALL2(fstat, int, fd, struct stat __user *, ust)
+int fd_stat(int fd, struct stat *st)
 {
     struct file *f = fd_get(fd);
     if (!f) return -EBADF;
-    struct stat st;
-    if (f->vnode) vfs_stat(f->vnode, &st);
-    else anon_stat(f, &st);
+    if (f->vnode) vfs_stat(f->vnode, st);
+    else anon_stat(f, st);
     file_put(f);
-    return copy_to_user(ust, &st, sizeof(st));
+    return 0;
+}
+SYSCALL2(fstat, int, fd, struct stat __user *, ust)
+{
+    struct stat st;
+    int r = fd_stat(fd, &st);
+    return r ? r : copy_to_user(ust, &st, sizeof(st));
 }
 SYSCALL3(ftruncate, int, fd, u32, lo, u32, hi)
 {

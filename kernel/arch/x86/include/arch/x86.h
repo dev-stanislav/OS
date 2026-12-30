@@ -24,6 +24,12 @@
 
 #define VEC_IRQ0 32
 #define VEC_SYSCALL 0x80
+#ifdef __x86_64__
+#define VEC_LINUX64 256         /* synthetic frame, never installed in the IDT */
+#define MSR_STAR 0xC0000081
+#define MSR_LSTAR 0xC0000082
+#define MSR_FMASK 0xC0000084
+#endif
 
 /* EFLAGS bits a user program may own; everything else is forced. */
 #define EFLAGS_IF 0x200

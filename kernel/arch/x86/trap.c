@@ -4,6 +4,9 @@
 #include <kernel/arch.h>
 #include <kernel/internal.h>
 #include <kernel/log.h>
+#ifdef __x86_64__
+#include <kernel/linux64.h>
+#endif
 #include <kernel/process.h>
 #include <kernel/vm.h>
 
@@ -161,6 +164,11 @@ static void syscall(struct trapframe *tf)
     stat_syscalls++;
     current->in_syscall = true;
     irq_enable();
+#ifdef __x86_64__
+    if (tf->vector == VEC_LINUX64) {
+        result = linux64_syscall(tf);
+    } else
+#endif
     if (nr < MINIOS_SYSCALL_MAX && syscall_table[nr]) {
         /* The vector/error slots are free in a system call frame: remember
          * the number, signal_deliver() needs it to restart the call. */
@@ -193,6 +201,7 @@ void trap_user_return(struct trapframe *tf)
     /* IRET to a non-canonical address would fault in kernel mode; such a
      * frame (a bad signal handler, say) faults at address 0 in user mode. */
     if (unlikely(tf->rip >= USER_END)) tf->rip = 0;
+    if (unlikely(tf->rsp >= USER_END)) tf->rsp = 0;
 #endif
     sched_leave_kernel();
 }
@@ -207,6 +216,11 @@ void trap_dispatch(struct trapframe *tf)
     }
     if (vector >= VEC_IRQ0 && vector < VEC_IRQ0 + 16) {
         irq_dispatch(vector - VEC_IRQ0);
+#ifdef __x86_64__
+    } else if (vector == VEC_LINUX64 && user) {
+        tf->rflags = (tf->rflags & EFLAGS_USER_MASK) | EFLAGS_IF | 2;
+        syscall(tf);
+#endif
     } else if (vector == VEC_SYSCALL && user) {
         syscall(tf);
     } else if (vector < 32) {

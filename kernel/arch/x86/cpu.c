@@ -94,6 +94,22 @@ struct tss {
 } __packed;
 static struct tss tss;
 static u64 gdt[7];
+vaddr_t x64_syscall_stack;
+extern void x64_syscall_entry(void);
+
+static void syscall_init(void)
+{
+    u32 a, b, c, d;
+    cpuid(0x80000001, 0, &a, &b, &c, &d);
+    if (!(d & BIT(11))) return;
+    x64_syscall_stack = tss.rsp[0];
+    wrmsr(MSR_STAR, (u64)SEL_KCODE << 32);
+    wrmsr(MSR_LSTAR, (uintptr_t)x64_syscall_entry);
+    /* Mask IF, TF, DF, NT and AC before the first instruction. Use the
+     * normal IRET path for return, including signal delivery and exec. */
+    wrmsr(MSR_FMASK, EFLAGS_IF | BIT(8) | BIT(10) | BIT(14) | BIT(18));
+    wrmsr(MSR_EFER, rdmsr(MSR_EFER) | 1);
+}
 
 static void gdt_init(void)
 {
@@ -125,7 +141,7 @@ static void gdt_init(void)
                      : : "m"(pointer), "i"(SEL_KCODE), "r"(SEL_KDATA), "r"(SEL_UDATA),
                        "r"((u16)SEL_TSS) : "rax", "memory");
 }
-void trap_set_kernel_stack(vaddr_t top) { tss.rsp[0] = top; }
+void trap_set_kernel_stack(vaddr_t top) { x64_syscall_stack = tss.rsp[0] = top; }
 void arch_set_tls_base(uintptr_t base) { wrmsr(MSR_FS_BASE, base); }
 #else
 struct tss {
@@ -228,6 +244,9 @@ static void idt_init(void)
     idt_set(VEC_SYSCALL, 0xEE, 0);
 #ifdef __x86_64__
     idt_set(8, 0x8E, 1);
+    /* An NMI or machine check can interrupt SYSCALL before the stack switch. */
+    idt_set(2, 0x8E, 1);
+    idt_set(18, 0x8E, 1);
 #else
     idt[8] = (struct idt_gate){.selector = SEL_TSS_DF, .type = 0x85};   /* task gate */
 #endif
@@ -254,6 +273,9 @@ void cpu_init(void)
     detect();
     gdt_init();
     idt_init();
+#ifdef __x86_64__
+    syscall_init();
+#endif
     fpu_init();
     /* PAT entry 1 (PWT) becomes write combining; see ioremap(). */
     if (cpu_has(CPU_PAT | CPU_MSR)) wrmsr(MSR_PAT, 0x0007010600070106ull);

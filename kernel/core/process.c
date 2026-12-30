@@ -11,6 +11,9 @@
 
 #include <kernel/dev.h>
 #include <kernel/init.h>
+#ifdef __x86_64__
+#include <kernel/linux64.h>
+#endif
 #include <kernel/log.h>
 #include <kernel/mm.h>
 #include <kernel/string.h>
@@ -389,13 +392,14 @@ static void fork_child_start(void *arg)
     arch_enter_user(&tf);
 }
 
-SYSCALL0(fork)
+static long fork_process(uintptr_t stack)
 {
     struct process *parent = current_proc;
     struct user_start *start = kzalloc(sizeof(*start));
     if (!start) return -ENOMEM;
     start->tf = *current->tf;
     TF_RET(&start->tf) = 0;
+    if (stack) TF_SP(&start->tf) = stack;
     struct process *p = process_create(parent);
     if (IS_ERR(p)) {
         kfree(start);
@@ -415,6 +419,11 @@ SYSCALL0(fork)
         kfree(start);
         return error;
     }
+#ifdef __x86_64__
+    strlcpy(PX(p)->executable, PX(parent)->executable, sizeof(PX(p)->executable));
+    t->altstack = current->altstack;
+    t->altstack_size = current->altstack_size;
+#endif
     start->abort = arch_thread_user_init(t, current) != 0;
     inherit_scheduling(t);
     if (!start->abort) process_publish(p, t);
@@ -423,7 +432,71 @@ SYSCALL0(fork)
     return start->abort ? -ENOMEM : pid;
 }
 
+SYSCALL0(fork) { return fork_process(0); }
+
 /* --- Threads ------------------------------------------------------------------------ */
+#ifdef __x86_64__
+/* The musl clone trampoline resumes just past SYSCALL, with its argument
+ * block at the new RSP. MiniOS's normal thread_create builds a C call instead. */
+static void clone_child_start(void *arg)
+{
+    struct user_start *start = arg;
+    struct trapframe tf = start->tf;
+    bool abort = start->abort;
+    kfree(start);
+    if (abort || thread_must_die(current)) thread_exit_user(0);
+    arch_enter_user(&tf);
+}
+
+long linux64_clone(unsigned long flags, uintptr_t sp, int __user *ptid, int __user *ctid,
+                   uintptr_t tls)
+{
+    enum {
+        SHARE = 0x10f00,    /* VM | FS | FILES | SIGHAND | THREAD */
+        SYSVSEM = 0x40000, SETTLS = 0x80000, PARENT_SETTID = 0x100000,
+        CHILD_CLEARTID = 0x200000, DETACHED = 0x400000, CHILD_SETTID = 0x1000000,
+        OPTIONS = SHARE | SYSVSEM | SETTLS | PARENT_SETTID | CHILD_CLEARTID |
+                  DETACHED | CHILD_SETTID,
+    };
+    /* musl posix_spawn supplies a separate child stack and synchronises via
+     * a close-on-exec pipe. Use a copy-on-write process for this vfork form. */
+    if (flags == SIGCHLD || flags == (0x4100 | SIGCHLD)) {
+        if (sp >= USER_END) return -EINVAL;
+        return fork_process(sp);
+    }
+    if ((flags & SHARE) != SHARE || (flags & ~(unsigned long)OPTIONS)) return -EINVAL;
+    if (!sp || sp >= USER_END || ((flags & SETTLS) && tls >= USER_END)) return -EINVAL;
+    if ((flags & PARENT_SETTID) && !access_ok(ptid, sizeof(int))) return -EFAULT;
+    if ((flags & (CHILD_CLEARTID | CHILD_SETTID)) && !access_ok(ctid, sizeof(int)))
+        return -EFAULT;
+    struct process *p = current_proc;
+    if (p->nthreads >= THREADS_MAX) return -EAGAIN;
+    if (thread_must_die(current)) return -EINTR;
+    struct user_start *start = kzalloc(sizeof(*start));
+    if (!start) return -ENOMEM;
+    start->tf = *current->tf;
+    TF_RET(&start->tf) = 0;
+    TF_SP(&start->tf) = sp;
+    struct thread *t = thread_create(p, current->name, clone_child_start, start);
+    if (IS_ERR(t)) {
+        kfree(start);
+        return PTR_ERR(t);
+    }
+    long result = t->tid;
+    if (arch_thread_user_init(t, current)) result = -ENOMEM;
+    if (flags & SETTLS) arch_set_tls(t, tls);
+    inherit_scheduling(t);
+    if (result > 0 && (flags & CHILD_SETTID) && copy_to_user(ctid, &t->tid, sizeof(int)))
+        result = -EFAULT;
+    if (result > 0 && (flags & PARENT_SETTID) && copy_to_user(ptid, &t->tid, sizeof(int)))
+        result = -EFAULT;
+    if (result > 0 && (flags & CHILD_CLEARTID)) t->clear_tid = ctid;
+    start->abort = result < 0;
+    thread_wake(t);
+    return result;
+}
+#endif
+
 static void user_thread_start(void *arg)
 {
     struct user_start *start = arg;

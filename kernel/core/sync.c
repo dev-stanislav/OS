@@ -21,10 +21,13 @@ void waitq_wake_one(struct waitq *q)
     struct wait_entry *w;
     /* Entries stay queued until their thread runs again, so skip threads
      * that an earlier wake-up already claimed. */
+    bool claimed = false;
     list_for_each(w, &q->waiters, node) {
-        if (!asleep(w->thread)) continue;
-        thread_wake(w->thread);
-        break;
+        if (w->notify) w->notify(w);
+        else if (!claimed && asleep(w->thread)) {
+            thread_wake(w->thread);
+            claimed = true;
+        }
     }
     irq_restore(flags);
 }
@@ -33,7 +36,10 @@ void waitq_wake_all(struct waitq *q)
 {
     irqflags_t flags = irq_save();
     struct wait_entry *w;
-    list_for_each(w, &q->waiters, node) thread_wake(w->thread);
+    list_for_each(w, &q->waiters, node) {
+        if (w->notify) w->notify(w);
+        else thread_wake(w->thread);
+    }
     irq_restore(flags);
 }
 
@@ -41,6 +47,7 @@ void wait_entry_init(struct wait_entry *entry)
 {
     list_init(&entry->node);
     entry->thread = current;
+    entry->notify = NULL;
 }
 
 void wait_prepare(struct waitq *q, struct wait_entry *entry, bool interruptible)

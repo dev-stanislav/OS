@@ -17,6 +17,9 @@ struct vnode_int {
     struct pipe *pipe;          /* open FIFO */
     list_t flocks;              /* struct flock holders */
     struct waitq flock_wait;
+#ifdef __x86_64__
+    struct record_lock *records;
+#endif
     struct list_node reap_node;
 };
 static inline struct vnode_int *VI(const struct vnode *vn)
@@ -82,6 +85,8 @@ struct walk {
     bool slash;                 /* trailing slash: must be a directory */
     unsigned links;
 };
+int walk_at(struct walk *w, const struct path *base, const char *path,
+            enum follow follow, const struct cred *cred);
 int walk_path(struct walk *w, const char *path, enum follow follow, const struct cred *cred);
 void walk_end(struct walk *w);
 int lookup_locked(struct dentry *dir, const char *name, size_t len, struct dentry **out);
@@ -98,6 +103,9 @@ bool dir_is_empty(struct vnode *dir);
 
 /* --- Open files --------------------------------------------------------------- */
 void flock_release(struct file *f);
+#ifdef __x86_64__
+void record_close(struct files *owner, struct vnode *vn);
+#endif
 int vfs_flock(struct file *f, int op);
 void notify_dentry(struct dentry *d, u32 mask);         /* object and parent */
 void watch_detach_mount(struct mount *mnt);

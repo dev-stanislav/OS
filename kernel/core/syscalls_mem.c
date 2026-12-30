@@ -65,9 +65,8 @@ SYSCALL3(mprotect, vaddr_t, addr, size_t, len, u32, prot)
     return vm_protect(current_proc->vm, addr, ALIGN_UP(len, PAGE_SIZE), prot);
 }
 
-/* Shared file mappings are read-only views and shared memory has no file
- * behind it, so there is never anything to write back: only the arguments
- * are checked. */
+/* Writable shared mappings refer to the backing pages themselves. Drivers
+ * without coherent pages only allow read-only views. */
 SYSCALL3(msync, vaddr_t, addr, size_t, len, int, flags)
 {
     struct vmspace *vm = current_proc->vm;

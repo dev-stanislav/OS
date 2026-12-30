@@ -9,6 +9,9 @@
  * built at once, or the process ends. */
 #define LOG_CHANNEL "signal"
 #include "proc.h"
+#ifdef __x86_64__
+#include <kernel/linux64.h>
+#endif
 
 #include <arch/x86.h>
 #include <kernel/dev.h>
@@ -28,7 +31,12 @@
 #define CRASH_SIGNALS (SIGBIT(SIGQUIT) | SIGBIT(SIGILL) | SIGBIT(SIGTRAP) | SIGBIT(SIGABRT) |  \
                        SIGBIT(SIGBUS) | SIGBIT(SIGFPE) | SIGBIT(SIGSEGV) | SIGBIT(SIGXCPU) | \
                        SIGBIT(SIGXFSZ) | SIGBIT(SIGSYS))
-#define SA_KNOWN (SA_SIGINFO | SA_RESTART | SA_NODEFER | SA_RESETHAND)
+#ifdef __x86_64__
+#define SA_ONSTACK 0x08000000
+#else
+#define SA_ONSTACK 0
+#endif
+#define SA_KNOWN (SA_ONSTACK | SA_SIGINFO | SA_RESTART | SA_NODEFER | SA_RESETHAND)
 #define SI_USER 0
 #define SI_KERNEL 0x80
 #define SI_TKILL (-6)
@@ -235,6 +243,11 @@ static int setup_frame(int sig, const struct sigaction *sa, const struct siginfo
 {
     struct sigframe frame;
     vaddr_t sp = TF_SP(tf);
+#ifdef __x86_64__
+    if ((sa->sa_flags & SA_ONSTACK) && current->altstack_size &&
+        sp - current->altstack >= current->altstack_size)
+        sp = current->altstack + current->altstack_size;
+#endif
     if (sp < REDZONE + sizeof(frame) + PAGE_SIZE) return -EFAULT;
     vaddr_t at = ALIGN_DOWN(sp - REDZONE - sizeof(frame), 16);
     memset(&frame, 0, sizeof(frame));
@@ -515,6 +528,39 @@ SYSCALL3(sigaction, int, sig, const struct sigaction __user *, uact,
     }
     return 0;
 }
+
+#ifdef __x86_64__
+/* The Linux syscall layout has restorer before mask. The restorer hands
+ * control back to our existing checked sigreturn implementation. */
+long linux64_sigaction(int sig, uintptr_t action, uintptr_t old, size_t size)
+{
+    struct linux_action {
+        sighandler_t handler;
+        unsigned long flags;
+        void (*restore)(void);
+        sigset_t mask;
+    } in;
+    if (size != 8 || sig < 1 || sig > NSIG) return -EINVAL;
+    if (action && (sig == SIGKILL || sig == SIGSTOP)) return -EINVAL;
+    if (action && copy_from_user(&in, (void *)action, sizeof(in))) return -EFAULT;
+    struct process *p = current_proc;
+    if (old) {
+        struct sigaction prev = p->sigactions[sig - 1];
+        struct linux_action out = {prev.sa_handler, prev.sa_flags, prev.sa_restorer, prev.sa_mask};
+        if (prev.sa_restorer) out.flags |= 0x04000000;  /* SA_RESTORER */
+        if (copy_to_user((void *)old, &out, sizeof(out))) return -EFAULT;
+    }
+    if (action) {
+        irqflags_t flags = irq_save();
+        p->sigactions[sig - 1] = (struct sigaction){
+            .sa_handler = in.handler, .sa_flags = (u32)in.flags & SA_KNOWN,
+            .sa_restorer = in.restore, .sa_mask = in.mask & ~UNBLOCKABLE};
+        if (sig_ignored(p, sig)) discard(p, SIGBIT(sig));
+        irq_restore(flags);
+    }
+    return 0;
+}
+#endif
 
 SYSCALL3(sigprocmask, int, how, const sigset_t __user *, uset, sigset_t __user *, uold)
 {
