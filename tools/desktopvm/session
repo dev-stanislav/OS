@@ -18,6 +18,7 @@ for i in $(seq 1 100); do
     sleep .1
 done
 xset s off
+setxkbmap -layout us,ua || echo 'XKB layout unavailable, using the server default' >&2
 openbox --config-file /tmp/openbox.xml &
 dbus-run-session -- /usr/bin/Telegram &
 client=$!

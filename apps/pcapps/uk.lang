@@ -51,3 +51,7 @@ Could not load this EXE or MSI in Wine. = Не вдалося відкрити �
 Fit active window = Масштабувати активне вікно
 Game controls = Ігрове керування
 Wine is running = Wine працює
+Edit = Редагування
+Paste text from MiniOS = Вставити текст із MiniOS
+Paste up to 1024 characters at a time. = За один раз можна вставити до 1024 символів.
+Wait for the previous paste to finish. = Зачекайте, доки завершиться попереднє вставлення.

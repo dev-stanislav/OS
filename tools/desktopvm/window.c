@@ -1,6 +1,6 @@
 /* Runs only in the private desktop VM. The private Xvfb display has no TCP
- * listener. This process does not open any network socket, file chooser or
- * clipboard. All input comes from the foreground MiniOS view. */
+ * listener. Input and explicit text pastes only come from the foreground
+ * MiniOS view. No selection from Linux or Windows is read. */
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
@@ -10,6 +10,7 @@
 #include <X11/extensions/XTest.h>
 #include <turbojpeg.h>
 #include <errno.h>
+#include <poll.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <stdint.h>
@@ -177,8 +178,57 @@ static void set_button(int button, int down)
     buttons ^= mask;
 }
 
+/* Explicit, one-way paste into this private X server. X11 requestors ask
+ * for the selected bytes after Ctrl+V. No selection is ever read back.
+ * Keep the published buffer intact until a whole new paste has arrived. */
+#define MAX_PASTE 1024
+static struct {
+    Window owner, target;
+    Atom selection, targets, utf8, plain;
+    unsigned char published[4 * MAX_PASTE], pending[4 * MAX_PASTE];
+    size_t length, size, chars;
+    int accepting, selected;
+} clip;
+
+/* MiniOS already applied Shift and Caps Lock. Use the real second XKB
+ * group for Ukrainian text so X11 applications see normal keyboard events.
+ * Non-text shortcuts and physical gameplay always use the US group. */
+static unsigned int current_group;
+
+static void set_group(unsigned int next)
+{
+    if (next == current_group) return;
+    if (XkbLockGroup(display, XkbUseCoreKbd, next)) {
+        XSync(display, False);
+        current_group = next;
+    }
+}
+
+static KeySym ukrainian(uint32_t c)
+{
+    static const KeySym letters[] = {
+        XK_Cyrillic_a, XK_Cyrillic_be, XK_Cyrillic_ve, XK_Cyrillic_ghe,
+        XK_Cyrillic_de, XK_Cyrillic_ie, XK_Cyrillic_zhe, XK_Cyrillic_ze,
+        XK_Cyrillic_i, XK_Cyrillic_shorti, XK_Cyrillic_ka, XK_Cyrillic_el,
+        XK_Cyrillic_em, XK_Cyrillic_en, XK_Cyrillic_o, XK_Cyrillic_pe,
+        XK_Cyrillic_er, XK_Cyrillic_es, XK_Cyrillic_te, XK_Cyrillic_u,
+        XK_Cyrillic_ef, XK_Cyrillic_ha, XK_Cyrillic_tse, XK_Cyrillic_che,
+        XK_Cyrillic_sha, XK_Cyrillic_shcha, XK_Cyrillic_hardsign, XK_Cyrillic_yeru,
+        XK_Cyrillic_softsign, XK_Cyrillic_e, XK_Cyrillic_yu, XK_Cyrillic_ya,
+    };
+    if (c == 0x404 || c == 0x454) return XK_Ukrainian_ie;
+    if (c == 0x406 || c == 0x456) return XK_Ukrainian_i;
+    if (c == 0x407 || c == 0x457) return XK_Ukrainian_yi;
+    if (c == 0x490 || c == 0x491) return XK_Ukrainian_ghe_with_upturn;
+    if (c >= 0x410 && c <= 0x42f) c += 32;
+    return c >= 0x430 && c <= 0x44f ? letters[c - 0x430] : NoSymbol;
+}
+
 static void reset_input(void)
 {
+    set_group(0);
+    clip.accepting = 0;
+    memset(clip.pending, 0, sizeof(clip.pending));
     for (int i = 1; i <= 3; ++i) set_button(i, 0);
     for (int code = 1; code < 256; ++code) {
         if (held[code]) XTestFakeKeyEvent(display, code, False, 0);
@@ -192,11 +242,24 @@ static void key_event(KeySym sym, int down)
     if (key) XTestFakeKeyEvent(display, key, down, 0);
 }
 
+static void press_key(KeyCode code, unsigned int mods)
+{
+    if (mods & 1) key_event(XK_Shift_L, True);
+    if (mods & 2) key_event(XK_Control_L, True);
+    if (mods & 4) key_event(XK_Alt_L, True);
+    XTestFakeKeyEvent(display, code, True, 0);
+    XTestFakeKeyEvent(display, code, False, 0);
+    if (mods & 4) key_event(XK_Alt_L, False);
+    if (mods & 2) key_event(XK_Control_L, False);
+    if (mods & 1) key_event(XK_Shift_L, False);
+}
+
 static void type_key(KeySym sym, unsigned int mods, int text)
 {
+    set_group(0);
     KeyCode code = XKeysymToKeycode(display, sym);
     if (!code && text) {
-        /* Xvfb starts with a US layout. Give non-Latin characters distinct
+        /* Fallback for symbols outside the configured layouts. Use distinct
          * spare keycodes so a burst of UTF-8 text reaches Qt in order. */
         static unsigned int spare;
         int low, high;
@@ -210,14 +273,149 @@ static void type_key(KeySym sym, unsigned int mods, int text)
     if (!code) return;
     if (text && XkbKeycodeToKeysym(display, code, 0, 1) == sym &&
         XkbKeycodeToKeysym(display, code, 0, 0) != sym) mods |= 1;
-    if (mods & 1) key_event(XK_Shift_L, True);
-    if (mods & 2) key_event(XK_Control_L, True);
-    if (mods & 4) key_event(XK_Alt_L, True);
-    XTestFakeKeyEvent(display, code, True, 0);
-    XTestFakeKeyEvent(display, code, False, 0);
-    if (mods & 4) key_event(XK_Alt_L, False);
-    if (mods & 2) key_event(XK_Control_L, False);
-    if (mods & 1) key_event(XK_Shift_L, False);
+    press_key(code, mods);
+}
+
+static void offer_text(const XSelectionRequestEvent *request)
+{
+    XEvent reply;
+    memset(&reply, 0, sizeof(reply));
+    reply.xselection.type = SelectionNotify;
+    reply.xselection.display = display;
+    reply.xselection.requestor = request->requestor;
+    reply.xselection.selection = request->selection;
+    reply.xselection.target = request->target;
+    reply.xselection.time = request->time;
+    reply.xselection.property = None;
+    if (clip.selected && request->selection == clip.selection && request->owner == clip.owner) {
+        Atom target = request->target;
+        Atom property = request->property == None ? target : request->property;
+        if (target == clip.targets) {
+            Atom available[] = {clip.targets, clip.utf8, clip.plain};
+            XChangeProperty(display, request->requestor, property, XA_ATOM, 32, PropModeReplace,
+                            (unsigned char *)available, 3);
+            reply.xselection.property = property;
+        } else if (target == clip.utf8 || target == clip.plain) {
+            XChangeProperty(display, request->requestor, property, target, 8, PropModeReplace,
+                            clip.published, clip.length);
+            reply.xselection.property = property;
+        }
+    }
+    XSendEvent(display, request->requestor, False, 0, &reply);
+    XFlush(display);
+}
+
+static int process_events(int damage_event, Damage damage)
+{
+    int changed = 0;
+    while (XPending(display)) {
+        XEvent event;
+        XNextEvent(display, &event);
+        if (event.type == SelectionRequest) offer_text(&event.xselectionrequest);
+        if (event.type == SelectionClear && XGetSelectionOwner(display, clip.selection) != clip.owner) {
+            clip.selected = 0;
+            memset(clip.published, 0, sizeof(clip.published));
+            clip.length = 0;
+        }
+        if (event.type == damage_event + XDamageNotify) changed = 1;
+    }
+    if (changed) XDamageSubtract(display, damage, None, None);
+    return changed;
+}
+
+/* Selection replies must work even when MiniOS has stopped asking for
+ * frames, e.g. a window is minimized while Wine is reading the clipboard. */
+static int next_request(int damage_event, Damage damage, unsigned int *force)
+{
+    while (clip.selected) {
+        if (process_events(damage_event, damage)) *force = 2;
+        if (!clip.selected) break;
+        XFlush(display);
+        struct pollfd fds[2] = {{stream, POLLIN, 0}, {ConnectionNumber(display), POLLIN, 0}};
+        int n = poll(fds, 2, -1);
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0 || (fds[1].revents & (POLLERR | POLLHUP | POLLNVAL))) return 0;
+        if (fds[0].revents) break;
+    }
+    return 1;
+}
+
+/* Wine imports TARGETS asynchronously through its own clipboard manager.
+ * Give it the format list before Ctrl+V, or it can paste the previous item.
+ * Clients that request formats only on Ctrl+V must not stall the display. */
+static void paste_when_ready(void)
+{
+    uint64_t until = milliseconds() + 150;
+    for (;;) {
+        XEvent event;
+        uint64_t now = milliseconds();
+        if (now >= until) break;
+        if (XCheckTypedEvent(display, SelectionRequest, &event)) {
+            offer_text(&event.xselectionrequest);
+            if (event.xselectionrequest.target == clip.targets && now + 25 < until) until = now + 25;
+            continue;
+        }
+        struct pollfd x = {ConnectionNumber(display), POLLIN, 0};
+        int result = poll(&x, 1, (int)(until - now));
+        if (result < 0 && errno == EINTR) continue;
+        if (result <= 0 || !(x.revents & POLLIN)) break;
+    }
+    Window focused;
+    int revert;
+    XGetInputFocus(display, &focused, &revert);
+    if (focused == clip.target && XGetSelectionOwner(display, clip.selection) == clip.owner)
+        type_key(XK_v, 2, 0);
+}
+
+static int paste_text(uint32_t c, uint8_t detail)
+{
+    /* Bits 1 and 2 mark the first and last codepoint of a paste. The low
+     * bit separates these from ordinary typed Text events (detail zero). */
+    if (!(detail & 1) || detail > 7) return 0;
+    if (detail & 2) {
+        int revert;
+        clip.size = clip.chars = 0;
+        clip.accepting = 1;
+        XGetInputFocus(display, &clip.target, &revert);
+    }
+    if (!clip.accepting) return 1;
+    if (clip.chars++ >= MAX_PASTE) return 0;
+    unsigned char *p = clip.pending + clip.size;
+    if (c < 0x80) *p++ = c;
+    else {
+        if (c < 0x800) *p++ = 0xc0 | (c >> 6);
+        else {
+            if (c < 0x10000) *p++ = 0xe0 | (c >> 12);
+            else {
+                *p++ = 0xf0 | (c >> 18);
+                *p++ = 0x80 | ((c >> 12) & 63);
+            }
+            *p++ = 0x80 | ((c >> 6) & 63);
+        }
+        *p++ = 0x80 | (c & 63);
+    }
+    clip.size = p - clip.pending;
+    if (detail & 4) {
+        int revert;
+        Window active;
+        clip.accepting = 0;
+        XGetInputFocus(display, &active, &revert);
+        if (active == None || active != clip.target) return 1;
+        if (!clip.owner) {
+            clip.owner = XCreateSimpleWindow(display, root, 0, 0, 1, 1, 0, 0, 0);
+            clip.selection = XInternAtom(display, "CLIPBOARD", False);
+            clip.targets = XInternAtom(display, "TARGETS", False);
+            clip.utf8 = XInternAtom(display, "UTF8_STRING", False);
+            clip.plain = XInternAtom(display, "text/plain;charset=utf-8", False);
+        }
+        memcpy(clip.published, clip.pending, clip.size);
+        clip.length = clip.size;
+        memset(clip.pending, 0, sizeof(clip.pending));
+        XSetSelectionOwner(display, clip.selection, clip.owner, CurrentTime);
+        clip.selected = XGetSelectionOwner(display, clip.selection) == clip.owner;
+        if (clip.selected) paste_when_ready();
+    }
+    return 1;
 }
 
 static int dispatch(struct Event e)
@@ -253,6 +451,7 @@ static int dispatch(struct Event e)
     case Key:
     case KeyDown:
     case KeyUp: {
+        set_group(0);
         KeySym sym;
         if (e.detail < sizeof(special) / sizeof(special[0])) sym = special[e.detail];
         else if (e.detail == 255 && e.value >= 32 && e.value <= 126) sym = e.value;
@@ -271,6 +470,17 @@ static int dispatch(struct Event e)
     case Text:
         if (e.value < 32 || (e.value >= 127 && e.value < 160) ||
             (e.value >= 0xd800 && e.value <= 0xdfff) || e.value > 0x10ffff) return 0;
+        if (e.detail) return paste_text(e.value, e.detail);
+        if (e.value >= 0x400 && e.value < 0x500) {
+            KeySym sym = ukrainian(e.value);
+            KeyCode key = sym ? XKeysymToKeycode(display, sym) : 0;
+            if (key && XkbKeycodeToKeysym(display, key, 1, 0) == sym) {
+                int upper = (e.value >= 0x400 && e.value < 0x430) || e.value == 0x490;
+                set_group(1);
+                press_key(key, upper);
+                break;
+            }
+        }
         type_key(e.value <= 255 ? e.value : 0x01000000 | e.value, 0, 1);
         break;
     case Reset: reset_input(); break;
@@ -322,7 +532,7 @@ static int run(const char *tag, pid_t child, tjhandle encoder)
     for (;;) {
         uint32_t count, length = 0;
         struct Event events[MAX_EVENTS];
-        if (!transfer(&count, 4, 0)) return 0;
+        if (!next_request(damage_event, damage, &force) || !transfer(&count, 4, 0)) return 0;
         if (kill(child, 0)) return 0;
         if (count > MAX_EVENTS || !transfer(events, count * sizeof(struct Event), 0)) return 1;
 #ifdef UBUNTU
@@ -346,14 +556,8 @@ static int run(const char *tag, pid_t child, tjhandle encoder)
             if (events[i].kind != Motion) force = 2;
         }
         XFlush(display);
-        int changed = 0;
-        while (XPending(display)) {
-            XEvent event;
-            XNextEvent(display, &event);
-            if (event.type == damage_event + XDamageNotify) changed = 1;
-        }
+        int changed = process_events(damage_event, damage);
         uint64_t now = milliseconds();
-        if (changed) XDamageSubtract(display, damage, None, None);
         if (changed || force || now - last >= 2500) {
             if (!frame(encoder)) return 1;
             if (force) --force;

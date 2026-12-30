@@ -30,6 +30,7 @@ constexpr Display telegram{Helper::Desktop, "telegramvm", "Telegram Desktop", 96
 constexpr Display steam{Helper::Steam, "steamvm", "Steam", 1120, 680, 0};
 constexpr Display wineDesktop{Helper::Wine, "winevm", "Wine", 1120, 680, 0};
 constexpr size_t capacity = 128;
+constexpr size_t pasteLimit = 1024;
 enum Action : uint8_t { Motion, Press, Release, Wheel, Key, Text, Reset, Fit, KeyDown, KeyUp };
 
 struct Input {
@@ -137,6 +138,13 @@ class Desktop final : public View
     string error;
     int timer = 0, idle = 0, usedMiB = -1;
     bool pending = false;
+    unsigned inputEpoch = 0;
+    void discardInput()
+    {
+        ++inputEpoch;
+        events.clear();
+    }
+
     bool full = false, fit = false, game = false, hadWindow = false;
     int top() const { return full ? 0 : display.titleBar; }
     void toggleTitle()
@@ -172,13 +180,27 @@ class Desktop final : public View
         }
         bool first = !channel;
         if (first) channel = std::make_shared<HostLink>();
+        // Keep the wire limit independent of the pending text. The Linux
+        // renderer has 32 spare keycodes for non-Latin characters per burst.
+        size_t count = 0, unicode = 0;
+        while (count < events.size() && count < capacity) {
+            const auto& e = events[count];
+            if (e.kind == Text && e.value > 127 && ++unicode > 24) break;
+            ++count;
+        }
+        vector<Input> batch;
+        if (count == events.size()) batch.swap(events);
+        else {
+            batch.assign(events.begin(), events.begin() + count);
+            events.erase(events.begin(), events.begin() + count);
+        }
         auto reply = std::make_shared<Frame>();
         std::weak_ptr<int> guard = alive;
         pending = true;
         auto start = base::nowMs();
         runAsync(
             [reply, link = channel, first, spec = display, file = first ? program : string(),
-             batch = std::move(events)]() mutable {
+             batch = std::move(batch)]() mutable {
                 reply->read(*link, spec, file, first, batch);
             },
             [this, guard, reply, start] {
@@ -188,7 +210,7 @@ class Desktop final : public View
                     error = tr(reply->error.c_str());
                     channel.reset();
                     fit = game = hadWindow = false;
-                    events.clear();
+                    discardInput();
                     image = {};
                     Application::get().updateMenus();
                     usedMiB = -1;
@@ -200,7 +222,7 @@ class Desktop final : public View
                     if (image || usedMiB != reply->usedMiB) {
                         if (image) Application::get().updateMenus();
                         image = {};
-                        events.clear();
+                        discardInput();
                         usedMiB = reply->usedMiB;
                         invalidate();
                     }
@@ -220,7 +242,6 @@ class Desktop final : public View
                 auto elapsed = base::nowMs() - start;
                 schedule(!events.empty() || elapsed >= uint64_t(interval) ? 0 : interval - int(elapsed));
             });
-        events.clear();
     }
 
     void queue(Input event)
@@ -228,13 +249,53 @@ class Desktop final : public View
         if (!image || !error.empty()) return;
         if (!events.empty() && event.kind == Motion && events.back().kind == Motion)
             events.back() = event;
-        else if (events.size() < capacity)
+        else if (events.size() < capacity + pasteLimit)
             events.push_back(event);
         else {
-            events.clear();
+            discardInput();
             events.push_back({Reset});
         }
         schedule();
+    }
+
+    void pasteText()
+    {
+        if (!image || game || !focused()) return;
+        std::weak_ptr<int> guard = alive;
+        clipboard::getText([this, guard, epoch = ++inputEpoch](string text) {
+            if (guard.expired() || epoch != inputEpoch || !focused() || !image || game || text.empty()) return;
+            if (!base::utf8Valid(text) || text.find('\0') != string::npos) return;
+            // Only explicit plain text goes to this client. Never synthesize
+            // a submit, focus change or accelerator from clipboard contents.
+            vector<Input> input;
+            int offset = 0;
+            uint32_t previous = 0;
+            while (uint32_t c = gfx_utf8_next(text.data(), int(text.size()), &offset)) {
+                if (c == '\n' && previous == '\r') {
+                    previous = c;
+                    continue;
+                }
+                previous = c;
+                if (c == '\r' || c == '\n' || c == '\t' || c == 0x2028 || c == 0x2029) c = ' ';
+                if (c < 32 || (c >= 127 && c < 160)) continue;
+                if (input.size() >= pasteLimit) {
+                    showError(window(), display.title, tr("Paste up to 1024 characters at a time."));
+                    return;
+                }
+                input.push_back({Text, 1, 0, 0, 0, c});
+            }
+            if (input.empty()) return;
+            // Old kits ignore Text.detail and keep typing each character.
+            // Updated kits publish only complete pastes to the private X server.
+            input.front().detail |= 2;
+            input.back().detail |= 4;
+            if (events.size() + input.size() > pasteLimit + capacity) {
+                showError(window(), display.title, tr("Wait for the previous paste to finish."));
+                return;
+            }
+            events.insert(events.end(), input.begin(), input.end());
+            schedule();
+        });
     }
 
     void pointer(Action action, Point p, int detail = 0)
@@ -265,6 +326,7 @@ class Desktop final : public View
     void toggleGame()
     {
         if (!image) return;
+        discardInput();
         queue({Reset});
         game = !game;
         Application::get().updateMenus();
@@ -293,11 +355,10 @@ public:
     Desktop(Display spec, string file) : display(spec), program(std::move(file))
     {
         focusable = true;
+        vector<MenuItem> items;
         if (display.titleBar)
-            Application::get().setMenus({{tr("View"), vector<MenuItem>{
-                {tr("Toggle Linux title bar"), [this] { toggleTitle(); }, "Ctrl+Shift+F"}}}});
+            items.emplace_back(tr("Toggle Linux title bar"), [this] { toggleTitle(); }, "Ctrl+Shift+F");
         if (display.persistent()) {
-            vector<MenuItem> items;
             if (display.wine()) {
                 items.push_back({tr("Drive C:"), [this] { wineTool('e'); }, "Ctrl+Alt+E"});
                 items.push_back({tr("Drive D:"), [this] { wineTool('i'); }, "Ctrl+Alt+I"});
@@ -309,8 +370,11 @@ public:
                                 .checkIf([this] { return fit; }).enableIf([this] { return bool(image); }));
             items.push_back(MenuItem(tr("Game controls"), [this] { toggleGame(); }, "Ctrl+Shift+G")
                                 .checkIf([this] { return game; }).enableIf([this] { return bool(image); }));
-            Application::get().setMenus({{display.wine() ? "Wine" : tr("View"), std::move(items)}});
         }
+        auto paste = MenuItem(tr("Paste text from MiniOS"), [this] { pasteText(); }, "Ctrl+Shift+V");
+        paste.enableIf([this] { return image && !game; });
+        Application::get().setMenus({{tr("Edit"), vector<MenuItem>{paste}},
+                                     {display.wine() ? "Wine" : tr("View"), std::move(items)}});
         schedule();
     }
 
@@ -356,7 +420,7 @@ public:
     void focusChanged(bool active) override
     {
         if (!active) {
-            events.clear();
+            discardInput();
             queue({Reset});
         }
         schedule();
@@ -365,6 +429,7 @@ public:
     bool mouseDown(const MouseEvent& e) override
     {
         if (!image || e.button < 1 || e.button > 3 || !viewport().contains(e.pos)) return false;
+        ++inputEpoch;
         focus();
         pointer(Press, e.pos, button(e.button));
         return true;
@@ -404,6 +469,10 @@ public:
             return true;
         }
         if (!image) return false;
+        if (!game && e.mods.ctrl && e.mods.shift && !e.mods.alt && e.code == KEY_V) {
+            if (!e.repeat) pasteText();
+            return true;
+        }
         if (display.titleBar && e.mods.ctrl && e.mods.shift && !e.mods.alt && e.code == KEY_F) {
             if (!e.repeat) toggleTitle();
             return true;
