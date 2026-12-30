@@ -16,6 +16,8 @@ shutdown() {
     cd /
     sync
     umount /workspace 2>/dev/null
+    if [ -f /minios-profile ]; then umount /home/developer 2>/dev/null; fi
+    sync
     poweroff -f
     while :; do sleep 1; done
 }
@@ -60,6 +62,16 @@ echo 'developer:x:1000:1000:MiniOS developer:/home/developer:/bin/sh' >> /etc/pa
 echo 'developer:x:1000:' >> /etc/group
 mkdir -p /home/developer
 chown 1000:1000 /home/developer /workspace
+if [ -f /minios-profile ]; then
+    case "$mode" in
+        interactive|projects) ;;
+        *) fail "Unexpected home disk" ;;
+    esac
+    for m in crc16 mbcache jbd2 ext4; do insmod /modules/$m.ko || fail "missing home driver"; done
+    [ "$(cat /sys/block/vdc/size)" = 8388608 ] || fail "invalid home disk"
+    mount -t ext4 -o nodev,nosuid,noatime /dev/vdc /home/developer || fail "cannot mount home"
+    [ "$(stat -c %u /home/developer)" = 1000 ] || fail "invalid home directory"
+fi
 chmod 700 /home/developer
 for mod in nls_cp437 nls_iso8859-1 nls_utf8 fat vfat; do
     insmod "/modules/$mod.ko" || fail "filesystem driver missing"

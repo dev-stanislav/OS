@@ -340,7 +340,7 @@ public:
                          display.steam() ? tr("Starting Steam…") : tr("Starting Telegram Desktop…");
         string hint = display.wine() ? tr("Open drive C: with Ctrl+Alt+E.") :
                       display.steam() ? tr("The first Steam update may take several minutes.") :
-                                        tr("Linux · Temporary profile");
+                                        tr("Linux · Private desktop");
         if (display.wine() && hadWindow) opening = tr("Wine is running");
         p.text(error.empty() ? opening : error,
                {16, mid - 6, r.w - 32, 30}, {18, Weight::SemiBold}, t.text, TextAlign::Center);

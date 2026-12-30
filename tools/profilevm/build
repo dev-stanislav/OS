@@ -1,0 +1,26 @@
+#!/bin/sh
+# Only used in the offline image builder, with a newly created blank disk.
+set -e
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin LC_ALL=C.UTF-8
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+exec </dev/ttyS0 >/dev/ttyS0 2>&1
+shutdown() {
+    trap - EXIT
+    sync
+    poweroff -f
+    while :; do sleep 1; done
+}
+trap shutdown EXIT
+for m in virtio_blk crc16 mbcache jbd2 ext4; do insmod "/modules/$m.ko"; done
+test "$(cat /sys/block/vda/size)" = 8388608
+test "$(cat /sys/block/vda/serial)" = MiniOS-Blank
+test ! -b /dev/vdb
+apk add --no-progress --repositories-file /dev/null --no-network --force-non-repository --quiet /packages/*.apk
+mkfs.ext4 -q -m 0 -F -L MINIHOME /dev/vda
+mount -t ext4 /dev/vda /mnt
+chown 1000:1000 /mnt
+chmod 700 /mnt
+umount /mnt
+echo HOME_READY

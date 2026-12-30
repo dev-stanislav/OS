@@ -60,6 +60,11 @@ license files are installed under `/usr/share/doc` inside the image. The
 proprietary Steam client updates itself from Valve on first use. No Steam
 client, system image, game or user library is included in the source tree.
 
+The optional persistent home disks for Telegram Desktop and Codex CLI are
+formatted by e2fsprogs inside a separate offline Alpine VM. The kernel,
+drivers and formatting packages are listed in `tools/ubuntuvm/alpine.lock`.
+The installers do not distribute private profiles or application logins.
+
 The optional Wine kit uses the same Ubuntu bootstrap in a separate VM.
 It installs [Wine](https://www.winehq.org/) (LGPL-2.1-or-later) with
 [32-bit](https://packages.ubuntu.com/noble/wine32) and

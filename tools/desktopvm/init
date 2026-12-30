@@ -6,6 +6,7 @@ mount -t devtmpfs devtmpfs /dev
 exec </dev/null >/dev/null 2>&1
 shutdown() {
     trap - EXIT
+    sync
     poweroff -f
     while :; do sleep 1; done
 }
@@ -36,9 +37,25 @@ echo 'nameserver 10.0.2.3' > etc/resolv.conf
 echo '127.0.0.1 localhost minios' > etc/hosts
 echo 'desktop:x:1000:1000:Desktop:/home/desktop:/bin/sh' >> etc/passwd
 echo 'desktop:x:1000:' >> etc/group
+if [ -f /minios-profile ]; then
+    for m in crc16 mbcache jbd2 ext4; do insmod /modules/$m.ko; done
+    test "$(cat /sys/block/vdb/size)" = 8388608
+    mount -t ext4 -o nodev,nosuid,noatime /dev/vdb home/desktop
+    test "$(stat -c %u home/desktop)" = 1000
+fi
 chown 1000:1000 home/desktop /dev/vport0p1
 mkdir -p run/desktop
 chmod 700 run/desktop
 chown 1000:1000 run/desktop
 cp /window.c /session /openbox.xml tmp/
-chroot . /bin/su desktop -c 'cd /home/desktop && exec /bin/sh /tmp/session'
+chroot . /bin/su desktop -c 'cd /home/desktop && exec /bin/sh /tmp/session' || true
+if [ -f /minios-profile ]; then
+    pkill -TERM -u 1000 || true
+    for i in $(seq 1 20); do
+        pgrep -u 1000 >/dev/null || break
+        sleep .1
+    done
+    pkill -KILL -u 1000 || true
+    sync
+    umount home/desktop || mount -o remount,ro home/desktop || true
+fi

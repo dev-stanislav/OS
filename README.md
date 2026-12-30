@@ -10,6 +10,8 @@
 
 **Win+R → pc** відкриває панель програм. Верхні картки запускають клієнти Windows. Нижній рядок відкриває Telegram Desktop, Steam і Codex CLI у вікнах MiniOS через окремі Linux-машини. У чистій копії один раз запустіть потрібні інсталятори `Setup Telegram.cmd`, `Setup Steam.cmd` чи `Setup Codex.cmd`. [Запуск і збереження даних](docs/LUMA.md#програми-на-пк).
 
+Telegram і Codex за замовчуванням використовують тимчасові профілі. Опція `Linux Profiles.cmd` дозволяє [зберегти вхід локально](docs/LUMA.md#збереження-профілів) на окремих дисках.
+
 Для роботи зі своїм кодом перетягніть папку на `Codex Projects.cmd`. Відкрийте **Win+R → dev** для Linux із Python, TinyCC, Make і Git або **Win+R → codex --projects** для Codex CLI. [Імпорт та експорт проєктів](docs/LUMA.md#проєкти-та-термінал-розробки).
 
 ### Програми Windows

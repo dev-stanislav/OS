@@ -9,10 +9,11 @@ import subprocess
 import time
 
 if __package__:
-    from . import desktopkit
+    from . import desktopkit, linuxprofiles
     from .linuxvm import LocalSession, VMDriver, read_exact
 else:
     import desktopkit
+    import linuxprofiles
     from linuxvm import LocalSession, VMDriver, read_exact
 
 KIT = desktopkit.OUT
@@ -49,7 +50,11 @@ class DesktopSession(LocalSession):
     frame_timeout = 8
 
     def command(self, port, tag, resources):
-        return command(self.server.emulator, port, tag, self.server.accelerated)
+        args = command(self.server.emulator, port, tag, self.server.accelerated)
+        if self.server.persistent:
+            self.grace = 20
+            linuxprofiles.attach(args, self.server.kit, resources)
+        return args
 
     def handle(self):
         server, guest = self.server, self.request
@@ -151,7 +156,8 @@ class DesktopSession(LocalSession):
 
 
 class DesktopDriver(VMDriver):
-    def __init__(self, emulator, kit=KIT, accelerated=True):
+    def __init__(self, emulator, kit=KIT, accelerated=True, persistent=False):
         if not available(Path(kit)):
             raise ValueError('Build the Linux desktop kit first')
+        self.persistent = persistent
         super().__init__(DesktopSession, 'desktopvm', MAGIC, emulator, kit, accelerated)

@@ -43,10 +43,10 @@ def source(name):
     return (SOURCE / name).read_bytes().replace(b'\r\n', b'\n')
 
 
-def extract_kernel(cache, stage):
+def extract_kernel(cache, stage, extra=()):
     # The installer needs ext4, which is not in Alpine's netboot initramfs.
     # Extract only this kernel and the corresponding compressed modules.
-    needed = {name + '.ko.gz' for name in WINE + BOOT}
+    needed = {name + '.ko.gz' for name in WINE + BOOT + extra}
     needed.add('vmlinuz-virt')
     modules = {}
     with tarfile.open(cache / KERNEL, ignore_zeros=True) as archive:

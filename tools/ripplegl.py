@@ -629,8 +629,10 @@ def launch(executable, options, graphics=True):
                     import codexconsole
                 emulator = directory / "qemu-system-x86_64.exe"
                 if emulator.is_file() and codexconsole.available(codexconsole.KIT):
+                    disposable = "-snapshot" in options
+                    keep = codexconsole.linuxprofiles.active("codex", disposable)
                     helpers.append(codexconsole.ConsoleDriver(emulator, accelerated="whpx" in options,
-                                                               disposable="-snapshot" in options))
+                                                              disposable=disposable, persistent=keep))
             except (ImportError, OSError, RuntimeError, ValueError) as exc:
                 print("Codex console unavailable.", exc, flush=True)
         if os.name == "nt" and os.environ.get("MINIOS_LINUX_APPS", "1") != "0":
@@ -641,7 +643,8 @@ def launch(executable, options, graphics=True):
                     import desktopview
                 emulator = directory / "qemu-system-x86_64.exe"
                 if emulator.is_file() and desktopview.available(desktopview.KIT):
-                    helpers.append(desktopview.DesktopDriver(emulator, accelerated="whpx" in options))
+                    keep = desktopview.linuxprofiles.active("telegram", "-snapshot" in options)
+                    helpers.append(desktopview.DesktopDriver(emulator, accelerated="whpx" in options, persistent=keep))
             except (ImportError, OSError, RuntimeError, ValueError) as exc:
                 print("Linux desktop unavailable.", exc, flush=True)
         if (os.name == "nt" and os.environ.get("MINIOS_LINUX_APPS", "1") != "0"

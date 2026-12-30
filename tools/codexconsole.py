@@ -9,9 +9,11 @@ import subprocess
 import time
 
 if __package__:
+    from . import linuxprofiles
     from .codexprojects import prepare_workspace, workspace_lock
     from .linuxvm import LocalSession, VMDriver, read_exact
 else:
+    import linuxprofiles
     from codexprojects import prepare_workspace, workspace_lock
     from linuxvm import LocalSession, VMDriver, read_exact
 
@@ -84,6 +86,8 @@ class Session(LocalSession):
                 args = command(server.emulator, server.kit, mode, rows, cols, tty.getsockname()[1], tag,
                                accelerated=server.accelerated, workspace=workspace,
                                resize_port=control.getsockname()[1] if control else None)
+                if workspace and server.persistent and mode in ('interactive', 'projects'):
+                    linuxprofiles.attach(args, server.kit, resources)
                 vm = subprocess.Popen(args, cwd=server.kit, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                       stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             except (OSError, ValueError):
@@ -101,7 +105,7 @@ class Session(LocalSession):
                 self.bridge(machine, resize, tag, vm)
             finally:
                 try:
-                    vm.wait(timeout=6)
+                    vm.wait(timeout=12)
                 except subprocess.TimeoutExpired:
                     vm.kill()
                     vm.wait()
@@ -162,7 +166,7 @@ class Session(LocalSession):
             status = 1
             if ready and len(tail) == 10 and tail.startswith(b'\x1eEXIT:') and tail[6:9].isdigit() and tail[9] == 31:
                 status = min(255, int(tail[6:9]))
-                if vm.wait(timeout=3) != 0:
+                if vm.wait(timeout=12) != 0:
                     status = 1
             sock.sendall(struct.pack('<HB', 0, status))
         except subprocess.TimeoutExpired:
@@ -176,8 +180,9 @@ class Session(LocalSession):
 
 
 class ConsoleDriver(VMDriver):
-    def __init__(self, emulator, kit=KIT, accelerated=True, disposable=False):
+    def __init__(self, emulator, kit=KIT, accelerated=True, disposable=False, persistent=False):
         if not available(Path(kit)):
             raise ValueError('Build the Codex kit first')
         self.disposable = disposable
+        self.persistent = persistent and not disposable
         super().__init__(Session, 'codexvm', b'CXT1', emulator, kit, accelerated)
