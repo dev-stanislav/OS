@@ -1,4 +1,5 @@
 #include "desktop.h"
+#include <pcbridge/link.h>
 
 #include <fcntl.h>
 #include <signal.h>
@@ -133,11 +134,26 @@ static void tick()
         Application::get().quit();
     }
 }
+// The Linux launchers share a renderer but each has its own bundle identity.
+// Keep a missing module out of Start, even if its launcher is on disk.
+static bool visibleApp(const base::AppInfo& app)
+{
+    using pcbridge::Endpoint;
+    using pcbridge::Helper;
+    if (!app.hidden) return app.id != "luma";
+    if (!app.system) return false;
+    if (app.id == "telegramvm") return Endpoint(Helper::Desktop).port;
+    if (app.id == "steamvm") return Endpoint(Helper::Steam).port;
+    if (app.id == "winevm") return Endpoint(Helper::Wine).port;
+    if (app.id == "codexvm") return Endpoint(Helper::Codex).port;
+    return false;
+}
+
 static void start()
 {
     ui.screen = Application::get().screenSize();
     for (auto& app : base::installedApps())
-        if (!app.hidden && app.id != "luma") {
+        if (visibleApp(app)) {
             if (app.id == "gallery") app.icon = base::iconPath("apps/studio");
             if (app.id == "hello") app.icon = base::iconPath("apps/users");
             ui.installed.push_back(app);

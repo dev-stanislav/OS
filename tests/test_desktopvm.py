@@ -40,6 +40,17 @@ if desktop.available(desktop.KIT) and shutil.which("qemu-system-x86_64"):
                 wait_pixel(vm, 251, 97, lambda r, g, b: min(r, g, b) > 224)
                 vm.key("ctrl", "shift", "f")
                 wait_pixel(vm, 251, 97, blue)
+                # Repeating the launch must restore this client, not open a
+                # second display connection or a separate Windows process.
+                vm.key("meta_l", "m")
+                wait_pixel(vm, 180, 66, lambda r, g, b: r < 160 and b > 120)
+                vm.key("meta_l", "r")
+                wait_pixel(vm, 478, 400, lambda r, g, b: min(r, g, b) > 235)
+                time.sleep(.4)
+                vm.type_text("tg\n")
+                wait_pixel(vm, 180, 66, lambda r, g, b: r > 226 and g < 125 and b < 125)
+                wait_pixel(vm, 535, 501, blue)
+                assert sum(row.split()[-1:] == ["pcapps"] for row in vm.run("ps -e").splitlines()) == 1
                 vm.click(180, 66)
                 wait_app(vm, "pcapps", False)
                 power_off(vm)

@@ -1,0 +1,13 @@
+{
+  "id": "codexvm",
+  "name": "Codex CLI",
+  "version": "1.0.0",
+  "developer": "MiniOS",
+  "category": "development",
+  "description": "Run Codex CLI in a dedicated Linux terminal",
+  "descriptions": {"uk": "Запустити Codex CLI у власному терміналі Linux"},
+  "icon": "apps/codexvm",
+  "keywords": ["codex", "cli", "кодекс"],
+  "hidden": true,
+  "singleInstance": true
+}

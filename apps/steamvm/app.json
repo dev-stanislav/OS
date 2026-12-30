@@ -1,0 +1,13 @@
+{
+  "id": "steamvm",
+  "name": "Steam",
+  "version": "1.0.0",
+  "developer": "MiniOS",
+  "category": "games",
+  "description": "Open the Steam library and store inside MiniOS",
+  "descriptions": {"uk": "Відкрити бібліотеку та магазин Steam у MiniOS"},
+  "icon": "apps/steamvm",
+  "keywords": ["steam", "стім", "ігри"],
+  "hidden": true,
+  "singleInstance": true
+}

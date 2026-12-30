@@ -31,9 +31,7 @@ bool wineAvailable()
 
 void openWine(const string& path = {})
 {
-    vector<string> args{"--linux=wine"};
-    if (!path.empty()) args.push_back(path);
-    auto result = base::launchApp("pcapps", args);
+    auto result = path.empty() ? base::launchApp("winevm") : base::launchApp("pcapps", {"--linux=wine", path});
     if (!result.ok)
         showAlert(Application::get().activeWindow(), {tr("Could not open Wine"), result.error, {tr("OK")}});
 }

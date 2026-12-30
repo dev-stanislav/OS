@@ -1,0 +1,13 @@
+{
+  "id": "winevm",
+  "name": "Wine",
+  "version": "1.0.0",
+  "developer": "MiniOS",
+  "category": "utilities",
+  "description": "Open Wine drives and Windows programs inside MiniOS",
+  "descriptions": {"uk": "Відкрити диски Wine та програми Windows у MiniOS"},
+  "icon": "apps/winevm",
+  "keywords": ["wine", "windows", "exe", "msi"],
+  "hidden": true,
+  "singleInstance": true
+}

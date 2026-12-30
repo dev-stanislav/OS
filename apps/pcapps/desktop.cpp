@@ -18,6 +18,7 @@ using std::vector;
 // window controls. Leave the complete guest display accessible via View.
 struct Display {
     Helper service;
+    const char* id;
     const char* title;
     int width, height, titleBar;
     bool steam() const { return service == Helper::Steam; }
@@ -25,9 +26,9 @@ struct Display {
     bool persistent() const { return steam() || wine(); }
 };
 
-constexpr Display telegram{Helper::Desktop, "Telegram Desktop", 960, 624, 24};
-constexpr Display steam{Helper::Steam, "Steam", 1120, 680, 0};
-constexpr Display wineDesktop{Helper::Wine, "Wine", 1120, 680, 0};
+constexpr Display telegram{Helper::Desktop, "telegramvm", "Telegram Desktop", 960, 624, 24};
+constexpr Display steam{Helper::Steam, "steamvm", "Steam", 1120, 680, 0};
+constexpr Display wineDesktop{Helper::Wine, "winevm", "Wine", 1120, 680, 0};
 constexpr size_t capacity = 128;
 enum Action : uint8_t { Motion, Press, Release, Wheel, Key, Text, Reset, Fit, KeyDown, KeyUp };
 
@@ -335,7 +336,7 @@ public:
         }
         p.fill(r, t.window);
         float mid = r.h / 2;
-        p.icon(display.wine() ? "apps/winexe" : "apps/pcapps", {r.w / 2 - 32, mid - 83, 64, 64});
+        p.icon(Application::get().info().icon, {r.w / 2 - 32, mid - 83, 64, 64});
         string opening = display.wine() ? tr("Starting Wine…") :
                          display.steam() ? tr("Starting Steam…") : tr("Starting Telegram Desktop…");
         string hint = display.wine() ? tr("Open drive C: with Ctrl+Alt+E.") :
@@ -441,9 +442,10 @@ public:
 
 int linuxDesktop(int argc, char** argv, DesktopApp client)
 {
-    Application app("pcapps", argc, argv);
+    const auto& spec = client == DesktopApp::Wine ? wineDesktop : client == DesktopApp::Steam ? steam : telegram;
+    Application app(spec.id, argc, argv);
+    base::loadTranslations(base::rootPath("/Applications/pcapps.miniapp/") + base::language() + ".lang");
     app.onLaunch = [&] {
-        const auto& spec = client == DesktopApp::Wine ? wineDesktop : client == DesktopApp::Steam ? steam : telegram;
         auto area = app.workArea();
         auto* host = Window::create({.title = spec.title,
                                      .size = {std::min(float(spec.width), area.w - 20),

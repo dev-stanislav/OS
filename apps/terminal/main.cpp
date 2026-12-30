@@ -1,6 +1,7 @@
 // The graphical terminal reuses the kernel console's VT parser. All input,
 // line editing, job control and file access belong to the real PTY and shell.
 #include <minikit/minikit.h>
+#include <pcbridge/link.h>
 #include <fcntl.h>
 #include <pty.h>
 #include <signal.h>
@@ -457,16 +458,27 @@ public:
 }
 int main(int argc, char** argv)
 {
-    Application app("terminal", argc, argv);
+    string arg = argc > 1 ? argv[1] : "";
+    bool codex = arg == "--codex" || arg == "--codex-projects";
+    Application app(codex ? "codexvm" : "terminal", argc, argv);
     app.onLaunch = [&] {
         auto area = app.workArea();
-        auto* w = Window::create({.title = "Термінал",
+        auto* w = Window::create({.title = codex ? "Codex CLI" : "Термінал",
                                   .size = {std::min(844.f, area.w - 60), std::min(534.f, area.h - 50)},
                                   .minSize = {360, 180},
-                                  .autosave = "terminal"});
+                                  .autosave = app.id()});
         auto* terminal = w->setContent<Terminal>(w);
         w->show();
-        string arg = argc > 1 ? argv[1] : "";
+        if (codex) {
+            if (!pcbridge::Endpoint(pcbridge::Helper::Codex).port) {
+                showError(w, "Codex CLI", "Запустіть Setup Codex.cmd і перезапустіть MiniOS.");
+                return;
+            }
+            char executable[] = "/System/Commands/codex", projects[] = "--projects";
+            char* command[] = {executable, arg == "--codex-projects" ? projects : nullptr, nullptr};
+            terminal->launch(command);
+            return;
+        }
         if (base::startsWith(arg, "--cwd=")) {
             if (chdir(arg.substr(6).c_str()) < 0)
                 showError(w, "Не вдалося перейти до папки", base::errorText(errno));

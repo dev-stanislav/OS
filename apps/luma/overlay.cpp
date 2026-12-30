@@ -95,24 +95,25 @@ class Overlay final : public View
             for (auto& id : pins)
                 if (auto* a = installedApp(id)) matches.push_back({a->name, id, "", Icon(a->icon)});
         if (!s.empty() && installedApp("pcapps")) {
-            if (installedApp("terminal") && pcbridge::Endpoint(pcbridge::Helper::Codex).port) {
+            auto localClient = [&](const char* id) {
+                if (auto* a = installedApp(id))
+                    matches.push_back({a->name + " · Linux", a->id, "", Icon(a->icon)});
+            };
+            if (installedApp("codexvm")) {
                 if (base::matches("Codex CLI Linux кодекс", s))
-                    matches.push_back({"Codex CLI · Linux", "terminal", "--command=codex", Icon("apps/terminal")});
+                    localClient("codexvm");
                 if (base::matches("Проєкти Codex projects", s))
-                    matches.push_back({"Проєкти Codex", "terminal", "--command=codex --projects", Icon("apps/terminal")});
+                    matches.push_back({"Проєкти Codex", "codexvm", "--projects", Icon("apps/codexvm")});
                 if (base::matches("Термінал Linux dev Python tcc make", s))
                     matches.push_back({"Термінал Linux", "terminal", "--command=codex --dev", Icon("apps/terminal")});
             }
             int exact = pcbridge::find(s);
             if ((base::matches("Telegram Desktop", s) ||
                  (exact >= 0 && string(pcbridge::clients[exact].id) == "telegram")) &&
-                !base::endsWith(base::lower(s), ".exe") && pcbridge::Endpoint(pcbridge::Helper::Desktop).port)
-                matches.push_back({"Telegram Desktop · Linux", "pcapps", "--linux=telegram", Icon("apps/pcapps")});
+                !base::endsWith(base::lower(s), ".exe")) localClient("telegramvm");
             if ((base::matches("Steam Linux", s) || (exact >= 0 && string(pcbridge::clients[exact].id) == "steam")) &&
-                !base::endsWith(base::lower(s), ".exe") && pcbridge::Endpoint(pcbridge::Helper::Steam).port)
-                matches.push_back({"Steam · Linux", "pcapps", "--linux=steam", Icon("apps/pcapps")});
-            if (base::matches("Wine Windows EXE MSI", s) && pcbridge::Endpoint(pcbridge::Helper::Wine).port)
-                matches.push_back({"Wine", "pcapps", "--linux=wine", Icon("apps/winexe")});
+                !base::endsWith(base::lower(s), ".exe")) localClient("steamvm");
+            if (base::matches("Wine Windows EXE MSI", s)) localClient("winevm");
             for (unsigned i = 0; i < pcbridge::count; ++i) {
                 const auto& client = pcbridge::clients[i];
                 if (exact != int(i) && !base::matches(client.title, s) && !base::matches(client.id, s)) continue;
@@ -127,6 +128,7 @@ class Overlay final : public View
             }
         }
         for (auto& a : ui.installed) {
+            if (!s.empty() && a.hidden) continue; // Linux results precede Windows launch intents.
             if (quick && std::find(pins.begin(), pins.end(), a.id) != pins.end()) continue;
             if (s.empty() || base::matches(a.name, s) || base::matches(a.id, s) ||
                 base::matches(base::join(a.keywords, " "), s))

@@ -1,0 +1,13 @@
+{
+  "id": "telegramvm",
+  "name": "Telegram Desktop",
+  "version": "1.0.0",
+  "developer": "MiniOS",
+  "category": "internet",
+  "description": "Open Telegram Desktop inside MiniOS",
+  "descriptions": {"uk": "Відкрити Telegram Desktop у MiniOS"},
+  "icon": "apps/telegramvm",
+  "keywords": ["telegram", "tg", "чат", "телеграм"],
+  "hidden": true,
+  "singleInstance": true
+}

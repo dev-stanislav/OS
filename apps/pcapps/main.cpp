@@ -116,13 +116,13 @@ public:
         }
         base::AppInfo terminal;
         if (Endpoint(Helper::Desktop).port)
-            desktop = add<Button>("Telegram Desktop", [] { base::launchApp("pcapps", {"--linux=telegram"}); });
+            desktop = add<Button>("Telegram Desktop", [] { base::launchApp("telegramvm"); });
         if (Endpoint(Helper::Steam).port)
-            library = add<Button>("Steam", [] { base::launchApp("pcapps", {"--linux=steam"}); });
+            library = add<Button>("Steam", [] { base::launchApp("steamvm"); });
         if (Endpoint(Helper::Wine).port)
-            wine = add<Button>("Wine", [] { base::launchApp("pcapps", {"--linux=wine"}); });
+            wine = add<Button>("Wine", [] { base::launchApp("winevm"); });
         if (Endpoint(Helper::Codex).port && base::findApp("terminal", &terminal))
-            codex = add<Button>("Codex CLI", [] { base::launchApp("terminal", {"--command=codex"}); });
+            codex = add<Button>("Codex CLI", [] { base::launchApp("codexvm"); });
         host->addShortcut("Ctrl+R", [this] { reload(); });
         set(initial, selected);
     }

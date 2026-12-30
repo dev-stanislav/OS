@@ -1,5 +1,4 @@
 #include "desktop.h"
-#include <pcbridge/link.h>
 #include <cmath>
 #include <map>
 
@@ -353,29 +352,28 @@ public:
 
     static void shortcuts(Menu& menu, const string& id)
     {
-        using pcbridge::Endpoint;
-        using pcbridge::Helper;
         bool all = id == "launcher" || id == "pcapps";
         bool section = false;
-        auto add = [&](const char* title, const char* icon, const char* command) {
+        auto add = [&](const char* title, const char* icon, const char* app, const char* argument = nullptr) {
             if (!section) menu.items.push_back(MenuItem::line());
             section = true;
-            menu.items.emplace_back(title, [command] { runInput(command); }, Shortcut{}, Icon(icon));
+            menu.items.emplace_back(title, [app, argument] {
+                if (argument) launch(app, {argument});
+                else launch(app);
+            }, Shortcut{}, Icon(icon));
         };
         if (all) {
-            if (id == "launcher" && installedApp("pcapps")) add("Програми на ПК", "apps/pcapps", "pc");
-            if (installedApp("winexe")) add("Програми Windows", "apps/winexe", "exe");
-            if (installedApp("pcapps") && Endpoint(Helper::Desktop).port)
-                add("Telegram Desktop", "symbols/message", "tg");
-            if (installedApp("pcapps") && Endpoint(Helper::Steam).port) add("Steam", "symbols/game", "steam");
+            if (id == "launcher" && installedApp("pcapps")) add("Програми на ПК", "apps/pcapps", "pcapps");
+            if (installedApp("winexe")) add("Програми Windows", "apps/winexe", "winexe");
+            if (installedApp("telegramvm")) add("Telegram Desktop", "apps/telegramvm", "telegramvm");
+            if (installedApp("steamvm")) add("Steam", "apps/steamvm", "steamvm");
         }
-        if ((all || id == "winexe") && installedApp("pcapps") && Endpoint(Helper::Wine).port)
-            add("Wine", "symbols/display", "wine");
-        if ((all || id == "terminal") && installedApp("terminal") && Endpoint(Helper::Codex).port) {
+        if ((all || id == "winexe") && installedApp("winevm")) add("Wine", "apps/winevm", "winevm");
+        if ((all || id == "terminal") && installedApp("codexvm")) {
             section = false;
-            add("Codex CLI", "symbols/code", "codex");
-            add("Проєкти Codex…", "symbols/folder-open", "codex --projects");
-            add("Термінал Linux", "apps/terminal", "dev");
+            add("Codex CLI", "apps/codexvm", "codexvm");
+            add("Проєкти Codex…", "symbols/folder-open", "codexvm", "--projects");
+            add("Термінал Linux", "apps/terminal", "terminal", "--command=codex --dev");
         }
     }
 

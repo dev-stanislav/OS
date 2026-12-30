@@ -6,23 +6,27 @@
 
 namespace luma
 {
-vector<string> pinnedApps()
+static vector<string> storedPins()
 {
     base::Prefs pref("desktop");
-    auto ids = pref.has("dock_items") ? pref.getList("dock_items")
-                                     : vector<string>{"files", "browser", "editor", "terminal",
-                                                      "paint", "calculator", "settings"};
+    if (pref.has("dock_items")) return pref.getList("dock_items");
+    return {"files", "browser", "editor", "terminal", "paint", "calculator", "settings"};
+}
+
+vector<string> pinnedApps()
+{
     vector<string> out;
-    for (auto& id : ids)
+    for (auto& id : storedPins())
         if (installedApp(id) && std::find(out.begin(), out.end(), id) == out.end()) out.push_back(id);
     return out;
 }
 
 void pinApp(const string& id, bool pin)
 {
-    auto pins = pinnedApps();
-    auto i = std::find(pins.begin(), pins.end(), id);
-    if (i != pins.end()) pins.erase(i);
+    // Temporarily disabling a helper should not unpin its client next time
+    // the user edits an unrelated pin.
+    auto pins = storedPins();
+    std::erase(pins, id);
     if (pin && installedApp(id)) pins.push_back(id);
     if (!base::Prefs("desktop").setList("dock_items", pins))
         message("Dock", "Не вдалося зберегти список програм.");
@@ -79,25 +83,26 @@ void runInput(string input)
         launch("terminal", {"--command=codex --dev"});
         return;
     }
-    if ((key == "codex" || key == "codex-cli" || key == "кодекс") &&
-        pcbridge::Endpoint(pcbridge::Helper::Codex).port) {
-        launch("terminal", {"--command=codex"});
+    if (key == "codex --projects" && installedApp("codexvm")) {
+        launch("codexvm", {"--projects"});
+        return;
+    }
+    if ((key == "codex" || key == "codex-cli" || key == "кодекс") && installedApp("codexvm")) {
+        launch("codexvm");
         return;
     }
     if (int client = pcbridge::find(key); client >= 0) {
         string id = pcbridge::clients[client].id;
-        if (!base::endsWith(key, ".exe")) {
-            if ((id == "telegram" && pcbridge::Endpoint(pcbridge::Helper::Desktop).port) ||
-                (id == "steam" && pcbridge::Endpoint(pcbridge::Helper::Steam).port)) {
-                launch("pcapps", {"--linux=" + id});
-                return;
-            }
+        if (!base::endsWith(key, ".exe") && (id == "telegram" || id == "steam") && installedApp(id + "vm")) {
+            launch(id + "vm");
+            return;
         }
         launch("pcapps", {"--open=" + id});
         return;
     }
     if (key == "wine") {
-        launch("pcapps", {"--linux=wine"});
+        if (installedApp("winevm")) launch("winevm");
+        else launch("pcapps", {"--linux=wine"});
         return;
     }
     if (key == "pc" || key == "pc apps") {

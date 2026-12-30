@@ -32,7 +32,7 @@ int main(int argc, char** argv)
         }
         args.push_back(base::pathNormalize(file));
     }
-    auto result = base::launchApp("pcapps", args);
+    auto result = argc == 1 ? base::launchApp("winevm") : base::launchApp("pcapps", args);
     if (!result.ok) fprintf(stderr, "wine: %s\n", result.error.c_str());
     return result.ok ? 0 : 1;
 }

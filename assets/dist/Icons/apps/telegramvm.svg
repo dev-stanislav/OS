@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="bg" x1="14" y1="4" x2="42" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#52dcff"/><stop offset=".55" stop-color="#0992e8"/><stop offset="1" stop-color="#2052c3"/>
+    </linearGradient>
+    <linearGradient id="fg" x1="24" y1="14" x2="32" y2="47" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d8eaff"/>
+    </linearGradient>
+  </defs>
+  <rect x="5" y="6" width="54" height="54" rx="15" fill="#2052c3"/>
+  <rect x="5" y="4" width="54" height="54" rx="15" fill="url(#bg)"/>
+  <rect x="5.7" y="4.7" width="52.6" height="52.6" rx="14.3" fill="none" stroke="#ffffff" stroke-opacity=".45"/>
+  <path d="M15 22 Q15 15 23 15 H41 Q49 15 49 23 V36 Q49 44 41 44 H33 L22 51 V44 Q15 43 15 36Z" fill="#034997" fill-opacity=".45"/>
+  <path d="M15 20 Q15 13 23 13 H41 Q49 13 49 21 V34 Q49 42 41 42 H32 L22 49 V42 Q15 41 15 34Z" fill="url(#fg)"/>
+  <path d="M23 24 H41 M23 31 H35" stroke="#117fdb" stroke-width="3.3" stroke-linecap="round"/>
+</svg>

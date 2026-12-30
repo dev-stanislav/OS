@@ -21,7 +21,7 @@ int desktopCommand(int argc, char** argv)
         printf("Usage: %s [--status|--windows]\n", name.c_str());
         return argc == 2 && std::string(argv[1]) == "--help" ? 0 : 2;
     }
-    auto launched = base::launchApp("pcapps", {"--linux=" + name});
+    auto launched = base::launchApp(name + "vm");
     if (!launched.ok) fprintf(stderr, "%s: %s\n", name.c_str(), launched.error.c_str());
     return launched.ok ? 0 : 1;
 }
