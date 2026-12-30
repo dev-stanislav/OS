@@ -95,9 +95,14 @@ class Overlay final : public View
             for (auto& id : pins)
                 if (auto* a = installedApp(id)) matches.push_back({a->name, id, "", Icon(a->icon)});
         if (!s.empty() && installedApp("pcapps")) {
-            if (base::matches("Codex CLI Linux кодекс", s) && installedApp("terminal") &&
-                pcbridge::Endpoint(pcbridge::Helper::Codex).port)
-                matches.push_back({"Codex CLI · Linux", "terminal", "--command=codex", Icon("apps/terminal")});
+            if (installedApp("terminal") && pcbridge::Endpoint(pcbridge::Helper::Codex).port) {
+                if (base::matches("Codex CLI Linux кодекс", s))
+                    matches.push_back({"Codex CLI · Linux", "terminal", "--command=codex", Icon("apps/terminal")});
+                if (base::matches("Проєкти Codex projects", s))
+                    matches.push_back({"Проєкти Codex", "terminal", "--command=codex --projects", Icon("apps/terminal")});
+                if (base::matches("Термінал Linux dev Python tcc make", s))
+                    matches.push_back({"Термінал Linux", "terminal", "--command=codex --dev", Icon("apps/terminal")});
+            }
             int exact = pcbridge::find(s);
             if ((base::matches("Telegram Desktop", s) ||
                  (exact >= 0 && string(pcbridge::clients[exact].id) == "telegram")) &&

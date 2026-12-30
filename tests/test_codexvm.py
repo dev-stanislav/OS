@@ -30,6 +30,9 @@ def test_terminal(context):
             sock.sendall(b"\x03\x00ok\n\0\0\x11")
             return
         events.put((mode, rows, cols))
+        if mode == "projects":
+            sock.sendall(b"\0\0\0")
+            return
         sock.sendall(b"\x05\x00Ready")
         keys = b""
         while len(keys) < 4:
@@ -67,6 +70,18 @@ def test_terminal(context):
                 time.sleep(.5)
                 vm.key("ret")
                 wait_app(vm, "terminal", False)
+
+                # The last two entries above Task Manager in Start's Dock
+                # menu are the project picker and the development shell.
+                time.sleep(.5)
+                vm.move(438, 743)
+                time.sleep(.4)
+                vm.click(button="right")
+                wait_pixel(vm, 535, 649, lambda r, g, b: min(r, g, b) > 185)
+                vm.click(543, 661)
+                mode, rows, cols = events.get(timeout=14)
+                assert mode == "projects", mode
+                wait_app(vm, "codex", False)
                 power_off(vm)
         finally:
             service.stop()

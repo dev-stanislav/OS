@@ -1,4 +1,5 @@
 #include "desktop.h"
+#include <pcbridge/link.h>
 #include <cmath>
 #include <map>
 
@@ -349,12 +350,42 @@ public:
         if (i >= 0) invalidate(tiles[i].box.inset(-4));
         if (i >= 0 && i == hit(e.pos)) run(tiles[i].id, fresh);
     }
+
+    static void shortcuts(Menu& menu, const string& id)
+    {
+        using pcbridge::Endpoint;
+        using pcbridge::Helper;
+        bool all = id == "launcher" || id == "pcapps";
+        bool section = false;
+        auto add = [&](const char* title, const char* icon, const char* command) {
+            if (!section) menu.items.push_back(MenuItem::line());
+            section = true;
+            menu.items.emplace_back(title, [command] { runInput(command); }, Shortcut{}, Icon(icon));
+        };
+        if (all) {
+            if (id == "launcher" && installedApp("pcapps")) add("Програми на ПК", "apps/pcapps", "pc");
+            if (installedApp("winexe")) add("Програми Windows", "apps/winexe", "exe");
+            if (installedApp("pcapps") && Endpoint(Helper::Desktop).port)
+                add("Telegram Desktop", "symbols/message", "tg");
+            if (installedApp("pcapps") && Endpoint(Helper::Steam).port) add("Steam", "symbols/game", "steam");
+        }
+        if ((all || id == "winexe") && installedApp("pcapps") && Endpoint(Helper::Wine).port)
+            add("Wine", "symbols/display", "wine");
+        if ((all || id == "terminal") && installedApp("terminal") && Endpoint(Helper::Codex).port) {
+            section = false;
+            add("Codex CLI", "symbols/code", "codex");
+            add("Проєкти Codex…", "symbols/folder-open", "codex --projects");
+            add("Термінал Linux", "apps/terminal", "dev");
+        }
+    }
+
     bool contextMenuAt(Point point) override
     {
         int i = hit(point);
         if (i < 0) return false;
-        hidePreviews();
         string id = tiles[i].id;
+        hover(-1);
+        hidePreviews();
         Menu menu;
         auto* app = installedApp(id);
         if (app) {
@@ -384,6 +415,7 @@ public:
                                     [id, pinned] { pinApp(id, !pinned); });
         } else
             menu.items.emplace_back("Відкрити", [this, id] { run(id); });
+        shortcuts(menu, id);
         menu.items.push_back(MenuItem::line());
         menu.items.emplace_back("Диспетчер завдань", [] { launch("activity"); }, "Ctrl+Shift+Esc");
         menu.popup(this, point);
