@@ -50,8 +50,8 @@ mount -o bind /proc proc
 mount -o bind /sys sys
 mount -t tmpfs tmpfs run
 cp /etc/ssl/certs/ca-certificates.crt etc/ssl/certs/ca-certificates.crt
-cp /mnt/steam.deb tmp/steam.deb
-cp /configure tmp/
+if [ "$(cat /client)" = steam ]; then cp /mnt/steam.deb tmp/steam.deb; fi
+cp /configure /packages tmp/
 echo '127.0.0.1 localhost minios' > etc/hosts
 echo 'nameserver 10.0.2.3' > etc/resolv.conf
 echo 'Installing packages in the build VM'
@@ -66,4 +66,4 @@ umount /rootfs/dev
 umount /rootfs/run
 umount /rootfs/home
 umount /rootfs
-shutdown STEAM_SYSTEM_READY
+shutdown UBUNTU_SYSTEM_READY

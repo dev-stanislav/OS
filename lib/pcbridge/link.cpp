@@ -24,6 +24,7 @@ Endpoint::Endpoint(Helper service)
     case Helper::Codex: key = "codexvm="; magic = "CXT1"; break;
     case Helper::Desktop: key = "desktopvm="; magic = "LXA1"; break;
     case Helper::Steam: key = "steamvm="; magic = "SVM1"; break;
+    case Helper::Wine: key = "winevm="; magic = "WVM1"; break;
     default: return;
     }
     char args[2048] = {};

@@ -1,0 +1,20 @@
+mkdir -p /tmp/valve
+dpkg-deb --extract /tmp/steam.deb /tmp/valve/
+cp /tmp/valve/usr/share/keyrings/steam.gpg /usr/share/keyrings/
+cp /tmp/valve/etc/apt/sources.list.d/steam-stable.list /etc/apt/sources.list.d/steam-stable.list
+
+install_client() {
+    apt-get install -y --no-install-recommends /tmp/steam.deb steam-libs-amd64 steam-libs-i386:i386 \
+      libgl1-mesa-dri libgl1-mesa-dri:i386 libgl1:i386 libgl1 libglx-mesa0 libglx-mesa0:i386 \
+      udev x11-utils xdg-desktop-portal xdg-desktop-portal-gtk bubblewrap \
+      libegl1 libegl1:i386 libgbm1 libgbm1:i386 libxss1 libxss1:i386 \
+      libglx0:i386 libglx0 libvulkan1 libvulkan1:i386 libgtk-3-0t64 dbus-x11 xdg-utils \
+      xvfb x11-xserver-utils xauth openbox fonts-dejavu-core fonts-liberation \
+      tcc libc6-dev libx11-dev libxext-dev libxdamage-dev libxtst-dev libturbojpeg0-dev \
+      xkb-data bzip2 rsync locales procps
+    command -v steam
+    # Keep the signed package lists. Valve checks the configured repository
+    # against apt-cache policy at launch, even with all dependencies installed.
+    apt-cache policy | grep -F 'https://repo.steampowered.com/steam' >/dev/null
+    rm -rf /tmp/valve /tmp/steam.deb
+}

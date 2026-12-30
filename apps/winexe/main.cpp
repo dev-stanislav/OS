@@ -1,4 +1,5 @@
 #include "app.h"
+#include <pcbridge/link.h>
 
 namespace winexe
 {
@@ -22,6 +23,29 @@ constexpr Example examples[] = {
     {"Hello32.exe", "Console", "symbols/terminal", 0xff455b7a, "x86"},
     {"Echo64.exe", "Keyboard input", "symbols/keyboard", 0xffda5988, "x64"},
 };
+
+bool wineAvailable()
+{
+    return pcbridge::Endpoint(pcbridge::Helper::Wine).port;
+}
+
+void openWine(const string& path = {})
+{
+    vector<string> args{"--linux=wine"};
+    if (!path.empty()) args.push_back(path);
+    auto result = base::launchApp("pcapps", args);
+    if (!result.ok)
+        showAlert(Application::get().activeWindow(), {tr("Could not open Wine"), result.error, {tr("OK")}});
+}
+
+void chooseWine(Window* host)
+{
+    string folder = wincompat::importsFolder();
+    if (!base::isDirectory(folder)) folder = base::userDir("Downloads");
+    if (!base::isDirectory(folder)) folder = base::homeDir();
+    showFileDialog(host, {.title = tr("Open in Wine…"), .directory = folder, .extensions = {"exe", "msi"}},
+                   [](const vector<string>& paths) { if (!paths.empty()) openWine(paths[0]); });
+}
 
 class Tile final : public View
 {
@@ -73,23 +97,28 @@ public:
     }
     bool contextMenuAt(Point at) override
     {
-        if (!installed) return false;
+        bool wine = wineAvailable();
+        if (!installed && !wine) return false;
         string file = path;
-        Menu({{tr("Open"), [file] { launch(file); }},
-              {tr("Show in Files"), [file] { base::openPath(base::pathParent(file)); }},
-              {tr("Uninstall package…"), [file] {
-                  auto title = tr("Move this whole package to Trash?");
-                  auto message = base::pathName(wincompat::packageRoot(file)) + "\n" +
-                                 tr("All programs in this package will be removed. Saved data is kept.");
-                  showAlert(Application::get().activeWindow(),
-                            {title, message, {tr("Cancel"), tr("Uninstall")}, AlertOptions::Warning, 0, true},
-                            [file](int choice, bool) {
-                      if (choice != 1) return;
-                      string error;
-                      if (wincompat::uninstall(file, error)) showInstalled();
-                      else showAlert(Application::get().activeWindow(), {tr("Could not uninstall"), error, {tr("OK")}});
-                  });
-              }}}).popup(this, at);
+        vector<MenuItem> actions{{tr("Open"), [file] { launch(file); }}};
+        if (wine) actions.push_back({tr("Open in Wine"), [file] { openWine(file); }});
+        actions.push_back({tr("Show in Files"), [file] { base::openPath(base::pathParent(file)); }});
+        if (installed) {
+            actions.push_back({tr("Uninstall package…"), [file] {
+                auto title = tr("Move this whole package to Trash?");
+                auto message = base::pathName(wincompat::packageRoot(file)) + "\n" +
+                               tr("All programs in this package will be removed. Saved data is kept.");
+                showAlert(Application::get().activeWindow(),
+                          {title, message, {tr("Cancel"), tr("Uninstall")}, AlertOptions::Warning, 0, true},
+                          [file](int choice, bool) {
+                    if (choice != 1) return;
+                    string error;
+                    if (wincompat::uninstall(file, error)) showInstalled();
+                    else showAlert(Application::get().activeWindow(), {tr("Could not uninstall"), error, {tr("OK")}});
+                });
+            }});
+        }
+        Menu(std::move(actions)).popup(this, at);
         return true;
     }
     void mouseEnter() override { invalidate(); }
@@ -182,6 +211,11 @@ public:
             if (!result.ok) showAlert(this->host, {tr("Could not open folder"), result.error, {tr("OK")}});
         }, ButtonStyle::Link);
         files->setIcon("symbols/folder");
+        if (wineAvailable()) {
+            wine = add<Button>(tr("Open in Wine…"), [this] { chooseWine(this->host); });
+            drive = add<Button>(tr("Wine drives"), [] { openWine(); }, ButtonStyle::Link);
+            host->addShortcut("Ctrl+Shift+O", [this] { chooseWine(this->host); });
+        }
         info = add<Button>(Icon("symbols/info"), tr("Compatibility"), [this] { showInfo(this->host); });
         scroll = add<ScrollView>();
         grid = scroll->setContent<Grid>();
@@ -204,6 +238,10 @@ public:
         tabs->setFrame({23, 134, std::min(358.f, r.w - 258.f), 30});
         files->setFrame({r.w - 231, 134, 210, 30});
         scroll->setFrame({0, 176, r.w, r.h - 220});
+        if (wine) {
+            wine->setFrame({22, r.h - 37, 165, 30});
+            drive->setFrame({190, r.h - 37, 116, 30});
+        }
         info->setFrame({r.w - 48, r.h - 37, 28, 28});
     }
     void paint(Painter& p) override
@@ -218,12 +256,16 @@ public:
         p.text(tr("Windows programs"), {122, 34, r.w - 320, 32}, {22, Weight::Bold}, t.text);
         p.text("PE32  ·  PE32+     /     x86  ·  x64", {123, 67, r.w - 322, 21}, {13, Weight::Medium}, t.textSecondary);
         p.hline(22, r.h - 44, r.w - 44, t.separator);
-        p.text(tr("Supports a subset of Win32. Some apps require Windows."),
-               {24, r.h - 39, r.w - 74, 31}, {12}, t.textSecondary);
+        if (wine)
+            p.text(tr("Offline · Separate virtual disk"), {316, r.h - 39, r.w - 366, 31}, {12}, t.textSecondary);
+        else
+            p.text(tr("Supports a subset of Win32. Some apps require Windows."),
+                   {24, r.h - 39, r.w - 74, 31}, {12}, t.textSecondary);
     }
 private:
     Window* host;
     Button *open, *files, *info, *games;
+    Button *wine = nullptr, *drive = nullptr;
     SegmentedControl* tabs;
     ScrollView* scroll;
     Grid* grid;
@@ -248,6 +290,10 @@ void showInfo(Window* host)
     text += "\n\n";
     text += tr("Try Install games or press Win+R and enter Counter.exe. "
                "No .NET, Direct3D, drivers, external DLLs or network in the interpreter.");
+    if (wineAvailable()) {
+        text += "\n\n";
+        text += tr("Use Open in Wine for a separate 32-bit and 64-bit Windows environment. Programs on C: are saved.");
+    }
     showAlert(host, {tr("Compatibility"), text, {tr("OK")}});
 }
 

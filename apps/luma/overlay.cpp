@@ -106,6 +106,8 @@ class Overlay final : public View
             if ((base::matches("Steam Linux", s) || (exact >= 0 && string(pcbridge::clients[exact].id) == "steam")) &&
                 !base::endsWith(base::lower(s), ".exe") && pcbridge::Endpoint(pcbridge::Helper::Steam).port)
                 matches.push_back({"Steam · Linux", "pcapps", "--linux=steam", Icon("apps/pcapps")});
+            if (base::matches("Wine Windows EXE MSI", s) && pcbridge::Endpoint(pcbridge::Helper::Wine).port)
+                matches.push_back({"Wine", "pcapps", "--linux=wine", Icon("apps/winexe")});
             for (unsigned i = 0; i < pcbridge::count; ++i) {
                 const auto& client = pcbridge::clients[i];
                 if (exact != int(i) && !base::matches(client.title, s) && !base::matches(client.id, s)) continue;

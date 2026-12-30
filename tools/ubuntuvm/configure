@@ -1,0 +1,34 @@
+#!/bin/bash
+set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C.UTF-8
+export DEBIAN_FRONTEND=noninteractive
+exec </dev/null
+printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d
+chmod 755 /usr/sbin/policy-rc.d
+dpkg --add-architecture i386
+cat >/etc/apt/sources.list.d/ubuntu.sources <<EOF
+Types: deb
+URIs: https://archive.ubuntu.com/ubuntu/
+Suites: noble noble-updates noble-security
+Components: main universe
+Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+EOF
+. /tmp/packages
+cat >/etc/apt/apt.conf.d/90minios <<EOF
+Acquire::Languages "none";
+Acquire::Retries "2";
+Acquire::ForceIPv4 "true";
+APT::Keep-Downloaded-Packages "false";
+Dpkg::Use-Pty "0";
+EOF
+apt-get -o APT::Update::Error-Mode=any update
+install_client
+command -v Xvfb
+command -v tcc
+useradd -m -u 1000 -s /bin/bash player
+test "$(id -u player)" = 1000
+apt-get clean
+rm -f /tmp/configure /tmp/packages
+rm -f /usr/sbin/policy-rc.d
+: >/etc/machine-id

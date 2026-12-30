@@ -3,6 +3,7 @@
 #include "desktop.h"
 #include <minikit/minikit.h>
 #include <pcbridge/link.h>
+#include <base/files.h>
 #include <algorithm>
 #include <cstring>
 
@@ -20,12 +21,15 @@ struct Display {
     const char* title;
     int width, height, titleBar;
     bool steam() const { return service == Helper::Steam; }
+    bool wine() const { return service == Helper::Wine; }
+    bool persistent() const { return steam() || wine(); }
 };
 
 constexpr Display telegram{Helper::Desktop, "Telegram Desktop", 960, 624, 24};
 constexpr Display steam{Helper::Steam, "Steam", 1120, 680, 0};
+constexpr Display wineDesktop{Helper::Wine, "Wine", 1120, 680, 0};
 constexpr size_t capacity = 128;
-enum Action : uint8_t { Motion, Press, Release, Wheel, Key, Text, Reset };
+enum Action : uint8_t { Motion, Press, Release, Wheel, Key, Text, Reset, Fit, KeyDown, KeyUp };
 
 struct Input {
     Action kind;
@@ -40,34 +44,65 @@ struct Frame {
     string error;
     int usedMiB = -1;
 
-    void read(HostLink& channel, Display display, bool first, vector<Input>& events)
+    bool open(HostLink& channel, Display display, const string& path)
     {
-        if (first) {
-            Endpoint endpoint(display.service);
-            if (!endpoint.port) {
-                error = display.steam() ? "Run Setup Steam.cmd and restart MiniOS." :
-                                         "Run Setup Telegram.cmd and restart MiniOS.";
-                return;
-            }
-            error = "Could not start the Linux desktop.";
-            if (!channel.open(endpoint)) return;
-            string message = endpoint.hello + char(0);
-            unsigned char result[5]{};
-            auto limit = base::nowMs() + 97000;
-            if (!channel.transfer(message.data(), message.size(), true, limit) ||
-                !channel.transfer(result, sizeof(result), false, limit) || memcmp(result, message.data(), 4)) return;
-            if (result[4] == 1)
-                error = display.steam() ? "Steam is already open or closing." : "Telegram Desktop is already open.";
-            if (result[4]) return;
+        Endpoint endpoint(display.service);
+        if (!endpoint.port) {
+            error = display.wine() ? "Run Setup Wine.cmd and restart MiniOS." :
+                    display.steam() ? "Run Setup Steam.cmd and restart MiniOS." :
+                                      "Run Setup Telegram.cmd and restart MiniOS.";
+            return false;
         }
+
+        // Read only a local file explicitly selected in MiniOS. Its name and
+        // path are never interpreted as a host command or sent to the helper.
+        uint8_t mode = 0;
+        string data;
+        if (!path.empty()) {
+            auto ext = base::pathExtension(path);
+            mode = ext == "exe" ? 1 : ext == "msi" ? 2 : 0;
+            struct stat st{};
+            error = "Choose a readable EXE or MSI up to 32 MiB.";
+            if (!display.wine() || !mode || stat(path.c_str(), &st) || !S_ISREG(st.st_mode) ||
+                st.st_size <= 0 || st.st_size > (32 << 20) || !base::readFile(path, &data, 32 << 20) ||
+                data.size() != size_t(st.st_size)) return false;
+        }
+
+        error = "Could not start the Linux desktop.";
+        if (!channel.open(endpoint)) return false;
+        string message = endpoint.hello + char(mode);
+        unsigned char result[5]{};
+        auto limit = base::nowMs() + 97000;
+        auto status = [&] {
+            return channel.transfer(result, sizeof(result), false, limit) && !memcmp(result, message.data(), 4);
+        };
+        if (!channel.transfer(message.data(), message.size(), true, limit) || !status()) return false;
+        if (result[4] == 1)
+            error = display.wine() ? "Close the other Wine window first." :
+                    display.steam() ? "Steam is already open or closing." : "Telegram Desktop is already open.";
+        if (mode) {
+            if (result[4] != 3) return false;
+            error = "Could not load this EXE or MSI in Wine.";
+            uint32_t length = uint32_t(data.size());
+            if (!channel.transfer(&length, sizeof(length), true, limit) ||
+                !channel.transfer(data.data(), length, true, limit)) return false;
+            limit = base::nowMs() + 97000;
+            if (!status()) return false;
+        }
+        return result[4] == 0;
+    }
+
+    void read(HostLink& channel, Display display, const string& path, bool first, vector<Input>& events)
+    {
+        if (first && !open(channel, display, path)) return;
         error = "The Linux desktop session ended.";
         uint32_t count = uint32_t(events.size()), length = 0;
-        auto until = base::nowMs() + 18000;
+        auto until = base::nowMs() + (display.persistent() ? 85000 : 18000);
         string packet(reinterpret_cast<const char*>(&count), sizeof(count));
         if (count) packet.append(reinterpret_cast<const char*>(events.data()), count * sizeof(Input));
         if (count > capacity || !channel.transfer(packet.data(), packet.size(), true, until) ||
             !channel.transfer(&length, sizeof(length), false, until)) return;
-        if (display.steam() && length == 0xffffffffu) {
+        if (display.persistent() && length == 0xffffffffu) {
             uint32_t used = 0;
             if (!channel.transfer(&used, sizeof(used), false, until) || used > 32768) return;
             usedMiB = int(used);
@@ -80,7 +115,8 @@ struct Frame {
             error = "Could not display this frame.";
             if (length < 2 || uint8_t(jpeg[0]) != 255 || uint8_t(jpeg[1]) != 216 ||
                 !gfx_image_info(jpeg.data(), length, &w, &h, &format) ||
-                w != display.width || h != display.height) return;
+                w < 96 || h < 64 || w > display.width || h > display.height ||
+                (!display.persistent() && (w != display.width || h != display.height))) return;
             image = Image::decode(jpeg.data(), length);
             if (!image) return;
         } else if (first)
@@ -92,6 +128,7 @@ struct Frame {
 class Desktop final : public View
 {
     const Display display;
+    const string program;
     std::shared_ptr<HostLink> channel;
     std::shared_ptr<int> alive = std::make_shared<int>(0);
     vector<Input> events;
@@ -99,7 +136,7 @@ class Desktop final : public View
     string error;
     int timer = 0, idle = 0, usedMiB = -1;
     bool pending = false;
-    bool full = false;
+    bool full = false, fit = false, game = false, hadWindow = false;
     int top() const { return full ? 0 : display.titleBar; }
     void toggleTitle()
     {
@@ -109,8 +146,10 @@ class Desktop final : public View
     Rect viewport() const
     {
         auto r = bounds();
-        float scale = std::min(r.w / display.width, r.h / (display.height - top()));
-        float w = display.width * scale, h = (display.height - top()) * scale;
+        int width = image ? image.width() : display.width;
+        int height = (image ? image.height() : display.height) - top();
+        float scale = std::min(r.w / width, r.h / height);
+        float w = width * scale, h = height * scale;
         return {(r.w - w) / 2, (r.h - h) / 2, w, h};
     }
 
@@ -137,8 +176,9 @@ class Desktop final : public View
         pending = true;
         auto start = base::nowMs();
         runAsync(
-            [reply, link = channel, first, spec = display, batch = std::move(events)]() mutable {
-                reply->read(*link, spec, first, batch);
+            [reply, link = channel, first, spec = display, file = first ? program : string(),
+             batch = std::move(events)]() mutable {
+                reply->read(*link, spec, file, first, batch);
             },
             [this, guard, reply, start] {
                 if (guard.expired()) return;
@@ -146,14 +186,18 @@ class Desktop final : public View
                 if (!reply->error.empty()) {
                     error = tr(reply->error.c_str());
                     channel.reset();
+                    fit = game = hadWindow = false;
                     events.clear();
                     image = {};
+                    Application::get().updateMenus();
                     usedMiB = -1;
                     invalidate();
                     return;
                 }
                 if (reply->usedMiB >= 0) {
+                    fit = game = false;
                     if (image || usedMiB != reply->usedMiB) {
+                        if (image) Application::get().updateMenus();
                         image = {};
                         events.clear();
                         usedMiB = reply->usedMiB;
@@ -163,7 +207,9 @@ class Desktop final : public View
                     return;
                 }
                 if (reply->image) {
+                    hadWindow = true;
                     usedMiB = -1;
+                    if (!image) Application::get().updateMenus();
                     image = std::move(reply->image);
                     invalidate();
                     idle = 0;
@@ -200,21 +246,70 @@ class Desktop final : public View
         queue({action, uint8_t(detail), x, y});
     }
 
+    void wineTool(uint32_t key)
+    {
+        if (!display.wine() || !channel || !error.empty() || events.size() >= capacity) return;
+        events.push_back({Key, 255, 0, 0, 6, key});
+        schedule();
+    }
+
+    void toggleFit()
+    {
+        if (!image) return;
+        fit = !fit;
+        queue({Fit, uint8_t(fit)});
+        Application::get().updateMenus();
+    }
+
+    void toggleGame()
+    {
+        if (!image) return;
+        queue({Reset});
+        game = !game;
+        Application::get().updateMenus();
+    }
+
+    bool gameKey(const KeyEvent& e, Action action)
+    {
+        const int keys[] = {KEY_ENTER, KEY_BACKSPACE, KEY_DELETE, KEY_TAB, KEY_ESC, KEY_LEFT, KEY_RIGHT,
+                            KEY_UP, KEY_DOWN, KEY_HOME, KEY_END, KEY_PAGEUP, KEY_PAGEDOWN, KEY_INSERT,
+                            KEY_LEFTSHIFT, KEY_RIGHTSHIFT, KEY_LEFTCTRL, KEY_RIGHTCTRL, KEY_LEFTALT, KEY_RIGHTALT,
+                            KEY_SPACE, KEY_F1, KEY_F2, KEY_F3, KEY_F4, KEY_F5, KEY_F6, KEY_F7, KEY_F8, KEY_F9,
+                            KEY_F10, KEY_F11, KEY_F12};
+        for (unsigned i = 0; i < sizeof(keys) / sizeof(keys[0]); ++i) {
+            if (e.code != keys[i] && !(i == 0 && e.code == KEY_KPENTER)) continue;
+            queue({action, uint8_t(i)});
+            return true;
+        }
+        if (e.base < 32 || e.base > 126) return false;
+        queue({action, 255, 0, 0, 0, e.base});
+        return true;
+    }
+
     static int button(int b) { return b == 2 ? 3 : b == 3 ? 2 : 1; }
 
 public:
-    Desktop(Window* host, Display spec) : display(spec)
+    Desktop(Display spec, string file) : display(spec), program(std::move(file))
     {
         focusable = true;
         if (display.titleBar)
             Application::get().setMenus({{tr("View"), vector<MenuItem>{
                 {tr("Toggle Linux title bar"), [this] { toggleTitle(); }, "Ctrl+Shift+F"}}}});
-        host->addShortcut("F5", [this] {
-            if (error.empty()) return;
-            error.clear();
-            invalidate();
-            schedule();
-        });
+        if (display.persistent()) {
+            vector<MenuItem> items;
+            if (display.wine()) {
+                items.push_back({tr("Drive C:"), [this] { wineTool('e'); }, "Ctrl+Alt+E"});
+                items.push_back({tr("Drive D:"), [this] { wineTool('i'); }, "Ctrl+Alt+I"});
+                items.push_back({tr("Uninstall programs…"), [this] { wineTool('p'); }, "Ctrl+Alt+P"});
+                items.push_back({tr("Wine settings…"), [this] { wineTool('w'); }, "Ctrl+Alt+W"});
+                items.push_back(MenuItem::line());
+            }
+            items.push_back(MenuItem(tr("Fit active window"), [this] { toggleFit(); }, "Ctrl+Shift+F")
+                                .checkIf([this] { return fit; }).enableIf([this] { return bool(image); }));
+            items.push_back(MenuItem(tr("Game controls"), [this] { toggleGame(); }, "Ctrl+Shift+G")
+                                .checkIf([this] { return game; }).enableIf([this] { return bool(image); }));
+            Application::get().setMenus({{display.wine() ? "Wine" : tr("View"), std::move(items)}});
+        }
         schedule();
     }
 
@@ -229,7 +324,7 @@ public:
         auto r = bounds();
         const auto& t = theme();
         if (image) {
-            p.fill(r, t.dark ? 0xff181c25 : 0xffebeff4);
+            p.fill(r, display.persistent() ? 0xff18222f : t.dark ? 0xff181c25 : 0xffebeff4);
             auto view = viewport();
             float offset = top() * view.w / display.width;
             p.save();
@@ -240,16 +335,20 @@ public:
         }
         p.fill(r, t.window);
         float mid = r.h / 2;
-        p.icon("apps/pcapps", {r.w / 2 - 32, mid - 83, 64, 64});
-        string opening = display.steam() ? tr("Starting Steam…") : tr("Starting Telegram Desktop…");
-        string hint = display.steam() ? tr("The first Steam update may take several minutes.") :
+        p.icon(display.wine() ? "apps/winexe" : "apps/pcapps", {r.w / 2 - 32, mid - 83, 64, 64});
+        string opening = display.wine() ? tr("Starting Wine…") :
+                         display.steam() ? tr("Starting Steam…") : tr("Starting Telegram Desktop…");
+        string hint = display.wine() ? tr("Open drive C: with Ctrl+Alt+E.") :
+                      display.steam() ? tr("The first Steam update may take several minutes.") :
                                         tr("Linux · Temporary profile");
+        if (display.wine() && hadWindow) opening = tr("Wine is running");
         p.text(error.empty() ? opening : error,
                {16, mid - 6, r.w - 32, 30}, {18, Weight::SemiBold}, t.text, TextAlign::Center);
         p.text(error.empty() ? hint : tr("Press F5 to try again."),
                {16, mid + 27, r.w - 32, 26}, {14}, t.textSecondary, TextAlign::Center);
         if (usedMiB >= 0)
-            p.text(string(tr("Used on the Steam disk")) + " · " + std::to_string(usedMiB) + " MiB",
+            p.text(string(tr(display.wine() ? "Used on the Wine disk" : "Used on the Steam disk")) +
+                       " · " + std::to_string(usedMiB) + " MiB",
                    {16, mid + 56, r.w - 32, 24}, {13, Weight::Medium}, t.accentText, TextAlign::Center);
     }
 
@@ -281,13 +380,43 @@ public:
         pointer(Wheel, e.pos, e.dy < 0 ? 4 : 5);
         return true;
     }
+    void keyUp(const KeyEvent& e) override
+    {
+        if (game && image && focused()) gameKey(e, KeyUp);
+    }
+
     bool keyDown(const KeyEvent& e) override
     {
-        if (!image || !focused() || e.mods.super) return false;
+        if (!focused() || e.mods.super) return false;
+        if (!error.empty() && e.is(KEY_F5)) {
+            error.clear();
+            invalidate();
+            schedule();
+            return true;
+        }
+        if (display.wine() && e.mods.ctrl && e.mods.alt && !e.mods.shift &&
+            (e.code == KEY_E || e.code == KEY_I || e.code == KEY_P || e.code == KEY_W)) {
+            if (!e.repeat) {
+                if (game) queue({Reset});
+                wineTool(e.code == KEY_E ? 'e' : e.code == KEY_I ? 'i' : e.code == KEY_P ? 'p' : 'w');
+            }
+            return true;
+        }
+        if (!image) return false;
         if (display.titleBar && e.mods.ctrl && e.mods.shift && !e.mods.alt && e.code == KEY_F) {
             if (!e.repeat) toggleTitle();
             return true;
         }
+        if (display.persistent() && e.mods.ctrl && e.mods.shift && !e.mods.alt) {
+            if (e.code == KEY_F || e.code == KEY_G) {
+                if (!e.repeat) {
+                    if (e.code == KEY_F) toggleFit();
+                    else toggleGame();
+                }
+                return true;
+            }
+        }
+        if (game) return e.repeat || gameKey(e, KeyDown);
         uint16_t mods = uint16_t(e.mods.shift | (e.mods.ctrl << 1) | (e.mods.alt << 2));
         const int keys[] = {KEY_ENTER, KEY_BACKSPACE, KEY_DELETE, KEY_TAB, KEY_ESC, KEY_LEFT, KEY_RIGHT,
                             KEY_UP, KEY_DOWN, KEY_HOME, KEY_END, KEY_PAGEUP, KEY_PAGEDOWN, KEY_INSERT};
@@ -314,13 +443,13 @@ int linuxDesktop(int argc, char** argv, DesktopApp client)
 {
     Application app("pcapps", argc, argv);
     app.onLaunch = [&] {
-        const auto& spec = client == DesktopApp::Steam ? steam : telegram;
+        const auto& spec = client == DesktopApp::Wine ? wineDesktop : client == DesktopApp::Steam ? steam : telegram;
         auto area = app.workArea();
         auto* host = Window::create({.title = spec.title,
                                      .size = {std::min(float(spec.width), area.w - 20),
                                               std::min(float(spec.height - spec.titleBar + 38), area.h - 12)},
                                      .minSize = {480, 338}});
-        auto* view = host->setContent<Desktop>(host, spec);
+        auto* view = host->setContent<Desktop>(spec, spec.wine() && argc == 3 ? argv[2] : "");
         host->show();
         host->setFocus(view);
         host->activate();

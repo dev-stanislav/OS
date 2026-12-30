@@ -1,4 +1,5 @@
 """tools/fat.py against mtools and fsck.fat."""
+import io
 import os
 import random
 import unittest
@@ -15,6 +16,36 @@ class FatTest(ToolTest):
 
     def put(self, image, path, data):
         self.tool("fat.py", "put", image, self.write("in", data), path)
+
+    def test_stream(self):
+        class Source(io.BytesIO):
+            def read(self, size=-1):
+                if not 0 <= size <= 1 << 20:
+                    raise AssertionError("unbounded read")
+                return super().read(size)
+
+        image = self.make()
+        with fat.open_image(image, write=True) as handle:
+            volume = fat.Fat(handle)
+            volume.write("a", b"old")
+            before = volume.table.copy()
+            with self.assertRaises(fat.FatError):
+                volume.write_stream("a", Source(b"tiny"), 2000)
+            self.assertEqual(volume.table, before)
+            self.assertEqual(volume.read("a"), b"old")
+            # Make a hole and force allocation to span two separate runs.
+            volume.write("b", b"1")
+            volume.write("c", b"2")
+            hole = volume.find("b").cluster
+            volume.remove("b")
+            volume.next = hole
+            data = bytes(range(255)) * 9545
+            volume.write_stream("a", Source(data), len(data))
+            volume.commit()
+            reopened = fat.Fat(handle)
+            self.assertEqual(reopened.read("a"), data)
+            self.assertEqual(reopened.read("c"), b"2")
+            self.assertFalse(reopened.exists("b"))
 
     @needs("fsck.fat", "mcopy", "mdir")
     def test_mtools_agree(self):

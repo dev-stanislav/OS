@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<openbox_config xmlns="http://openbox.org/3.4/rc">
+  <desktops><number>1</number></desktops>
+  <keyboard>
+    <keybind key="C-A-e"><action name="Execute"><command>wine explorer.exe 'C:\'</command></action></keybind>
+    <keybind key="C-A-i"><action name="Execute"><command>wine explorer.exe 'D:\'</command></action></keybind>
+    <keybind key="C-A-p"><action name="Execute"><command>wine uninstaller.exe</command></action></keybind>
+    <keybind key="C-A-w"><action name="Execute"><command>winecfg</command></action></keybind>
+    <keybind key="A-Tab"><action name="NextWindow"/></keybind>
+  </keyboard>
+  <applications>
+    <application class="*" type="normal">
+      <focus>yes</focus>
+      <position force="no"><x>center</x><y>center</y></position>
+    </application>
+  </applications>
+</openbox_config>

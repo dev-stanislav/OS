@@ -119,6 +119,8 @@ public:
             desktop = add<Button>("Telegram Desktop", [] { base::launchApp("pcapps", {"--linux=telegram"}); });
         if (Endpoint(Helper::Steam).port)
             library = add<Button>("Steam", [] { base::launchApp("pcapps", {"--linux=steam"}); });
+        if (Endpoint(Helper::Wine).port)
+            wine = add<Button>("Wine", [] { base::launchApp("pcapps", {"--linux=wine"}); });
         if (Endpoint(Helper::Codex).port && base::findApp("terminal", &terminal))
             codex = add<Button>("Codex CLI", [] { base::launchApp("terminal", {"--command=codex"}); });
         host->addShortcut("Ctrl+R", [this] { reload(); });
@@ -133,13 +135,14 @@ public:
         refresh->setFrame({r.w - 147, 32, 123, 32});
         exe->setFrame({r.w - 178, r.h - 42, 163, 32});
         float width = (r.w - 58) / 2;
-        float height = (r.h - (telegram || codex || desktop || library ? 232 : 180)) / 3;
+        float height = (r.h - (telegram || codex || desktop || library || wine ? 232 : 180)) / 3;
         float right = r.w - 22;
         auto place = [&](Button* b, float w) {
             if (!b) return;
             b->setFrame({right - w, r.h - 96, w, 32});
             right -= w + 8;
         };
+        place(wine, 68);
         place(codex, 100);
         place(steam, 132);
         place(library, 82);
@@ -160,8 +163,8 @@ public:
         p.text(tr("Open in Windows"), {99, 16, r.w - 260, 32}, {22, Weight::Bold}, t.text);
         p.textBox(tr("Installed apps open in a separate window on this computer."),
                   {100, 49, r.w - 260, 43}, {13}, t.textSecondary);
-        if (telegram || codex || desktop || library) {
-            p.icon(telegram ? "apps/browser" : "apps/terminal", {24, r.h - 98, 36, 36});
+        if (telegram || codex || desktop || library || wine) {
+            p.icon(telegram ? "apps/browser" : wine ? "apps/winexe" : "apps/terminal", {24, r.h - 98, 36, 36});
             p.text(labelWidth < 145 ? "MiniOS" : tr("Open in MiniOS"), {68, r.h - 95, labelWidth, 30},
                    {14, Weight::SemiBold}, t.text);
         }
@@ -176,7 +179,7 @@ private:
     Tile* tiles[count]{};
     Button *refresh, *exe;
     Button *telegram = nullptr, *steam = nullptr, *codex = nullptr, *desktop = nullptr;
-    Button* library = nullptr;
+    Button *library = nullptr, *wine = nullptr;
     float labelWidth = 0;
     string note;
     Color light = 0;
@@ -200,6 +203,8 @@ int main(int argc, char** argv)
     using namespace mk;
     if (argc == 2 && string(argv[1]) == "--linux=telegram") return linuxDesktop(argc, argv, DesktopApp::Telegram);
     if (argc == 2 && string(argv[1]) == "--linux=steam") return linuxDesktop(argc, argv, DesktopApp::Steam);
+    if ((argc == 2 || argc == 3) && string(argv[1]) == "--linux=wine")
+        return linuxDesktop(argc, argv, DesktopApp::Wine);
     int target = -1;
     if (argc == 2 && base::startsWith(argv[1], "--open=")) target = find(argv[1] + 7);
     Reply result = target < 0 ? request() : request(Action::Open, target);
@@ -209,9 +214,14 @@ int main(int argc, char** argv)
         auto area = app.workArea();
         bool desktop = Endpoint(Helper::Desktop).port;
         bool steam = Endpoint(Helper::Steam).port;
-        bool extra = desktop || steam || Endpoint(Helper::Video).port || Endpoint(Helper::Codex).port;
+        bool wine = Endpoint(Helper::Wine).port;
+        bool extra = desktop || steam || wine || Endpoint(Helper::Video).port || Endpoint(Helper::Codex).port;
         float width = steam && desktop ? 844.f : desktop || steam ? 784.f : 722.f;
         float minimum = steam && desktop ? 784.f : desktop || steam ? 710.f : extra ? 656.f : 610.f;
+        if (wine) {
+            width += 76;
+            minimum += 76;
+        }
         auto* host = Window::create({.title = tr("PC Apps"),
                                      .size = {std::min(width, area.w - 24), std::min(extra ? 560.f : 508.f, area.h - 16)},
                                      .minSize = {minimum, 470}});

@@ -26,12 +26,13 @@ def available(kit):
     return all((kit / name).is_file() for name in ('kernel', 'initrd.gz', 'apps.img'))
 
 
-def display(emulator, port, tag, accelerated, memory, disks):
+def display(emulator, port, tag, accelerated, memory, disks, *, network=True, media=''):
+    nic = ['-netdev', 'user,id=n', '-device', 'e1000,netdev=n'] if network else ['-nic', 'none']
     return desktopkit.qemu(emulator, memory, accelerated) + [
         '-serial', 'null', '-kernel', 'kernel', '-initrd', 'initrd.gz', '-rtc', 'base=utc',
-        '-append', f'console=ttyS0 quiet panic=-1 display_id={tag}',
+        '-append', f'console=ttyS0 quiet panic=-1 display_id={tag}' + (f' media={media}' if media else ''),
         *disks,
-        '-netdev', 'user,id=n', '-device', 'e1000,netdev=n', '-device', 'virtio-serial-pci',
+        *nic, '-device', 'virtio-serial-pci',
         '-chardev', f'socket,id=graphics,host=127.0.0.1,port={port},server=off,nodelay=on',
         '-device', 'virtserialport,chardev=graphics,name=org.minios.app,nr=1']
 
@@ -42,17 +43,21 @@ def command(emulator, port, tag, accelerated):
 
 
 class DesktopSession(LocalSession):
+    modes = (0,)
     progress = False
     grace = 0
+    frame_timeout = 8
 
-    def command(self, port, tag):
+    def command(self, port, tag, resources):
         return command(self.server.emulator, port, tag, self.server.accelerated)
 
     def handle(self):
         server, guest = self.server, self.request
         guest.settimeout(3)
         try:
-            if not secrets.compare_digest(read_exact(guest, 37), server.hello + b'\x00'):
+            hello = read_exact(guest, 37)
+            self.mode = hello[-1]
+            if not secrets.compare_digest(hello[:-1], server.hello) or self.mode not in self.modes:
                 return
             if server.stopping.is_set() or not server.slot.acquire(blocking=False):
                 guest.sendall(server.hello[:4] + b'\x01')
@@ -70,7 +75,7 @@ class DesktopSession(LocalSession):
         with ExitStack() as stack:
             try:
                 listener = self.listen(stack)
-                args = self.command(listener.getsockname()[1], tag)
+                args = self.command(listener.getsockname()[1], tag, stack)
                 vm = subprocess.Popen(args, cwd=server.kit, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                       stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             except OSError:
@@ -88,7 +93,7 @@ class DesktopSession(LocalSession):
                     return
                 guest.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                 guest.sendall(server.hello[:4] + b'\x00')
-                machine.settimeout(8)
+                machine.settimeout(self.frame_timeout)
                 self.frames(machine)
             finally:
                 if self.grace and vm.poll() is None:
@@ -136,13 +141,13 @@ class DesktopSession(LocalSession):
             if count > MAX_EVENTS:
                 break
             machine.sendall(header + read_exact(guest, 12 * count))
-            header = read_exact(machine, 4, 8)
+            header = read_exact(machine, 4, self.frame_timeout)
             length, = struct.unpack('<I', header)
             if self.progress and length == PROGRESS:
                 length = 4
             if length > MAX_FRAME:
                 break
-            guest.sendall(header + read_exact(machine, length, 8))
+            guest.sendall(header + read_exact(machine, length, self.frame_timeout))
 
 
 class DesktopDriver(VMDriver):

@@ -1,7 +1,7 @@
 #!/bin/bash
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LC_ALL=C.UTF-8
-/usr/bin/dbus-uuidgen --ensure=/etc/machine-id
-/usr/bin/dbus-daemon --system --fork
+if [ ! -s /etc/machine-id ]; then /usr/bin/dbus-uuidgen >/etc/machine-id; fi
+if [ -f /usr/share/dbus-1/system.conf ]; then /usr/bin/dbus-daemon --system --fork; fi
 su -s /bin/bash player -c 'cd /home/player && exec /bin/bash /tmp/session'
 # Clients and their descendants belong to this VM alone. Drain writes to
 # the user disk, even if a program kept a handle after its window closed.
@@ -14,4 +14,5 @@ pkill -KILL -u player || true
 sync
 umount /home || mount -o remount,ro /home || true
 sync
-/usr/bin/systemctl --force --force poweroff
+/run/minios/ld-musl-x86_64.so.1 /run/minios/busybox poweroff -f
+while :; do sleep 1; done

@@ -13,7 +13,13 @@ shutdown() {
     while :; do sleep 1; done
 }
 trap shutdown EXIT
-for m in virtio_blk e1000 crc16 mbcache jbd2 ext4 loop; do insmod "/modules/$m.ko" || exit 1; done
+client=$(cat /client)
+case $client in
+    steam) drivers='e1000 loop' ;;
+    wine) drivers='fat vfat nls_cp437 nls_iso8859-1 nls_utf8 cdrom isofs' ;;
+    *) exit 1 ;;
+esac
+for m in virtio_blk crc16 mbcache jbd2 ext4 $drivers; do insmod "/modules/$m.ko" || exit 1; done
 mkdir -p /dev/pts /dev/shm /rootfs
 mount -t devpts devpts /dev/pts -o gid=5,mode=620,ptmxmode=666
 mount -t tmpfs tmpfs /dev/shm
@@ -22,12 +28,19 @@ ln -sf /proc/self/fd/0 /dev/stdin
 ln -sf /proc/self/fd/1 /dev/stdout
 ln -sf /proc/self/fd/2 /dev/stderr
 ip link set lo up
-ip link set eth0 up
-ip addr add 10.0.2.15/24 dev eth0
-ip route add default via 10.0.2.2
+if [ "$client" = steam ]; then
+    ip link set eth0 up
+    ip addr add 10.0.2.15/24 dev eth0
+    ip route add default via 10.0.2.2
+fi
 hostname minios
 mount -t ext4 -o noatime /dev/vda /rootfs
 cd /rootfs
+if [ "$client" = wine ] && [ -b /dev/vdc ]; then
+    test "$(cat /sys/block/vdc/ro)" = 1
+    mount -t vfat -o ro,nodev,nosuid,iocharset=iso8859-1,utf8,uid=1000,gid=1000,umask=0077 /dev/vdc mnt ||
+        mount -t iso9660 -o ro,nodev,nosuid,utf8 /dev/vdc mnt
+fi
 test "$(cat /sys/block/vdb/size)" = 67108864
 mount -t ext4 -o noatime,nodev,nosuid /dev/vdb home
 test "$(stat -c %u home/player)" = 1000
@@ -35,6 +48,10 @@ mount -o move /dev dev
 mount -o move /sys sys
 mount -o move /proc proc
 mount -t tmpfs tmpfs run
+# Keep the boot environment's poweroff utility. A minimal client image
+# does not need to install systemd just to power down this VM.
+mkdir -m 700 run/minios
+cp /bin/busybox /lib/ld-musl-x86_64.so.1 run/minios/
 mount -t tmpfs tmpfs tmp
 chmod 1777 tmp
 mkdir -p tmp/.X11-unix tmp/.ICE-unix run/dbus run/user/1000

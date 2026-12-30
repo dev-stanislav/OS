@@ -18,7 +18,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#ifdef STEAM
+#ifdef UBUNTU
 #include <sys/statvfs.h>
 #define WIDTH 1120
 #define HEIGHT 680
@@ -29,7 +29,7 @@
 #define MAX_FRAME (2 * 1024 * 1024)
 #define MAX_EVENTS 128
 
-enum Action { Motion, Press, Release, Wheel, Key, Text, Reset };
+enum Action { Motion, Press, Release, Wheel, Key, Text, Reset, Fit, KeyDown, KeyUp };
 struct Event {
     uint8_t kind, detail;
     uint16_t x, y, mods;
@@ -41,6 +41,11 @@ static Window root;
 static Atom clients;
 static int stream;
 static unsigned int buttons;
+static unsigned char held[256];
+static int fit;
+
+struct Region { int x, y, width, height; };
+static struct Region region = {0, 0, WIDTH, HEIGHT};
 
 static int transfer(void *data, size_t length, int sending)
 {
@@ -60,6 +65,49 @@ static uint64_t milliseconds(void)
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+/* Zoom the X window, not its backing program. Fixed-size DirectDraw and
+ * GDI games keep their original pixel coordinates and button hit targets. */
+static struct Region active_region(void)
+{
+    struct Region full = {0, 0, WIDTH, HEIGHT};
+    if (!fit) return full;
+    if (buttons) return region;
+    Atom property = XInternAtom(display, "_NET_ACTIVE_WINDOW", True), type;
+    int bits;
+    unsigned long count, left;
+    unsigned char *data = NULL;
+    if (!property) return full;
+    Window window = None;
+    if (XGetWindowProperty(display, root, property, 0, 1, False, XA_WINDOW, &type, &bits,
+                           &count, &left, &data) == Success && type == XA_WINDOW && bits == 32 && count == 1)
+        window = *(Window *)data;
+    if (data) XFree(data);
+    if (!window || window == root) return full;
+
+    /* Include the enclosing window manager's title bar. */
+    for (int i = 0; i < 8; ++i) {
+        Window base, parent, *children = NULL;
+        unsigned int n;
+        if (!XQueryTree(display, window, &base, &parent, &children, &n)) return full;
+        if (children) XFree(children);
+        if (!parent || parent == root) break;
+        window = parent;
+    }
+    XWindowAttributes attr;
+    Window child;
+    int x, y;
+    if (!XGetWindowAttributes(display, window, &attr) || attr.map_state != IsViewable ||
+        !XTranslateCoordinates(display, window, root, 0, 0, &x, &y, &child)) return full;
+    int right = x + attr.width, bottom = y + attr.height;
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (right > WIDTH) right = WIDTH;
+    if (bottom > HEIGHT) bottom = HEIGHT;
+    if (right - x < 96 || bottom - y < 64) return full;
+    struct Region result = {x, y, right - x, bottom - y};
+    return result;
 }
 
 /* Wait for a real client window. A process starting, an empty root window and
@@ -94,7 +142,7 @@ static int xerror(Display *d, XErrorEvent *error)
     return 0;
 }
 
-#ifdef STEAM
+#ifdef UBUNTU
 /* No window during updates and renderer restarts. Send only the total disk
  * usage, so MiniOS can display progress without parsing Steam's private logs. */
 static int starting(void)
@@ -129,9 +177,13 @@ static void set_button(int button, int down)
     buttons ^= mask;
 }
 
-static void release_buttons(void)
+static void reset_input(void)
 {
     for (int i = 1; i <= 3; ++i) set_button(i, 0);
+    for (int code = 1; code < 256; ++code) {
+        if (held[code]) XTestFakeKeyEvent(display, code, False, 0);
+        held[code] = 0;
+    }
 }
 
 static void key_event(KeySym sym, int down)
@@ -172,9 +224,15 @@ static int dispatch(struct Event e)
 {
     const KeySym special[] = {XK_Return, XK_BackSpace, XK_Delete, XK_Tab, XK_Escape,
                               XK_Left, XK_Right, XK_Up, XK_Down, XK_Home, XK_End,
-                              XK_Page_Up, XK_Page_Down, XK_Insert};
+                              XK_Page_Up, XK_Page_Down, XK_Insert, XK_Shift_L, XK_Shift_R,
+                              XK_Control_L, XK_Control_R, XK_Alt_L, XK_Alt_R, XK_space,
+                              XK_F1, XK_F2, XK_F3, XK_F4, XK_F5, XK_F6, XK_F7, XK_F8, XK_F9, XK_F10, XK_F11, XK_F12};
     if (e.x >= WIDTH || e.y >= HEIGHT || e.mods > 7) return 0;
-    if (e.kind <= Wheel) XTestFakeMotionEvent(display, 0, e.x, e.y, 0);
+    if (e.kind <= Wheel) {
+        int x = region.x + e.x * region.width / WIDTH;
+        int y = region.y + e.y * region.height / HEIGHT;
+        XTestFakeMotionEvent(display, 0, x, y, 0);
+    }
     switch (e.kind) {
     case Motion: break;
     case Press:
@@ -187,19 +245,35 @@ static int dispatch(struct Event e)
         XTestFakeButtonEvent(display, e.detail, True, 0);
         XTestFakeButtonEvent(display, e.detail, False, 0);
         break;
-    case Key:
-        if (e.detail < sizeof(special) / sizeof(special[0]))
-            type_key(special[e.detail], e.mods, 0);
-        else if (e.detail == 255 && e.value >= 32 && e.value <= 126)
-            type_key(e.value, e.mods, 0);
-        else return 0;
+    case Fit:
+        if (e.detail > 1) return 0;
+        reset_input();
+        fit = e.detail;
         break;
+    case Key:
+    case KeyDown:
+    case KeyUp: {
+        KeySym sym;
+        if (e.detail < sizeof(special) / sizeof(special[0])) sym = special[e.detail];
+        else if (e.detail == 255 && e.value >= 32 && e.value <= 126) sym = e.value;
+        else return 0;
+        if (e.kind == Key) type_key(sym, e.mods, 0);
+        else {
+            KeyCode code = XKeysymToKeycode(display, sym);
+            int down = e.kind == KeyDown;
+            if (code && held[code] != down) {
+                XTestFakeKeyEvent(display, code, down, 0);
+                held[code] = down;
+            }
+        }
+        break;
+    }
     case Text:
         if (e.value < 32 || (e.value >= 127 && e.value < 160) ||
             (e.value >= 0xd800 && e.value <= 0xdfff) || e.value > 0x10ffff) return 0;
         type_key(e.value <= 255 ? e.value : 0x01000000 | e.value, 0, 1);
         break;
-    case Reset: release_buttons(); break;
+    case Reset: reset_input(); break;
     default: return 0;
     }
     return 1;
@@ -207,18 +281,20 @@ static int dispatch(struct Event e)
 
 static int frame(tjhandle encoder)
 {
-    XImage *image = XGetImage(display, root, 0, 0, WIDTH, HEIGHT, AllPlanes, ZPixmap);
+    region = active_region();
+    XImage *image = XGetImage(display, root, region.x, region.y, region.width, region.height, AllPlanes, ZPixmap);
     if (!image) return 0;
-#ifdef STEAM
-    if (background_only(image)) {
+#ifdef UBUNTU
+    if (region.width == WIDTH && region.height == HEIGHT && background_only(image)) {
         XDestroyImage(image);
         return starting();
     }
 #endif
     unsigned char *jpeg = NULL;
     unsigned long size = 0;
-    int ok = image->bits_per_pixel == 32 && image->bytes_per_line >= WIDTH * 4 &&
-             !tjCompress2(encoder, (unsigned char *)image->data, WIDTH, image->bytes_per_line, HEIGHT, TJPF_BGRX,
+    int ok = image->bits_per_pixel == 32 && image->bytes_per_line >= region.width * 4 &&
+             !tjCompress2(encoder, (unsigned char *)image->data, region.width, image->bytes_per_line, region.height,
+                          TJPF_BGRX,
                           &jpeg, &size, TJSAMP_444, 91, TJFLAG_FASTDCT) && size > 0 && size <= MAX_FRAME;
     XDestroyImage(image);
     uint32_t length = size;
@@ -232,7 +308,7 @@ static int run(const char *tag, pid_t child, tjhandle encoder)
     int damage_event, error;
     if (!XDamageQueryExtension(display, &damage_event, &error)) return 1;
     Damage damage = XDamageCreate(display, root, XDamageReportNonEmpty);
-#ifndef STEAM
+#ifndef UBUNTU
     uint64_t start = milliseconds();
     while (!visible()) {
         if (kill(child, 0) || milliseconds() - start > 60000) return 1;
@@ -249,9 +325,17 @@ static int run(const char *tag, pid_t child, tjhandle encoder)
         if (!transfer(&count, 4, 0)) return 0;
         if (kill(child, 0)) return 0;
         if (count > MAX_EVENTS || !transfer(events, count * sizeof(struct Event), 0)) return 1;
-#ifdef STEAM
+#ifdef UBUNTU
         if (!visible()) {
-            release_buttons();
+            reset_input();
+            fit = 0;
+            /* The file manager is also available between visible programs. */
+            for (uint32_t i = 0; i < count; ++i) {
+                const struct Event *e = &events[i];
+                if (e->kind == Key && e->mods == 6 && e->detail == 255 &&
+                    (e->value == 'e' || e->value == 'i' || e->value == 'p' || e->value == 'w')) dispatch(*e);
+            }
+            XFlush(display);
             if (!starting()) return 0;
             force = 2;
             continue;
@@ -291,7 +375,7 @@ int main(int argc, char **argv)
     stream = open("/dev/vport0p1", O_RDWR | O_CLOEXEC);
     tjhandle encoder = tjInitCompress();
     int status = stream >= 0 && encoder ? run(argv[1], child, encoder) : 1;
-    release_buttons();
+    reset_input();
     if (encoder) tjDestroy(encoder);
     if (stream >= 0) close(stream);
     XCloseDisplay(display);

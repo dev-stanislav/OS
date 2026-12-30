@@ -10,7 +10,7 @@ for option in $(cat /proc/cmdline); do
     esac
 done
 [ "${#display_id}" = 32 ] || exit 1
-tcc -DSTEAM /tmp/window.c -o /tmp/window -lX11 -lXfixes -lXdamage -lXtst -lturbojpeg
+tcc -DUBUNTU /tmp/window.c -o /tmp/window -lX11 -lXfixes -lXdamage -lXtst -lturbojpeg
 Xvfb :1 -screen 0 1120x680x24 -dpi 96 -nolisten tcp -noreset +extension XTEST +extension GLX &
 for i in $(seq 1 100); do
     if xset q >/dev/null 2>&1; then break; fi

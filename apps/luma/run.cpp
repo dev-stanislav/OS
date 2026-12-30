@@ -92,6 +92,10 @@ void runInput(string input)
         launch("pcapps", {"--open=" + id});
         return;
     }
+    if (key == "wine") {
+        launch("pcapps", {"--linux=wine"});
+        return;
+    }
     if (key == "pc" || key == "pc apps") {
         launch("pcapps");
         return;

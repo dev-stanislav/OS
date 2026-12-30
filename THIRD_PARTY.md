@@ -51,11 +51,20 @@ The optional Steam installer builds a local image using the
 signed amd64 and i386 packages from [Ubuntu](https://archive.ubuntu.com/ubuntu/),
 and the [Valve Steam launcher and libraries](https://repo.steampowered.com/steam/).
 The bootstrap kernel and filesystem tools are from Alpine 3.25, listed in
-`tools/steamvm/alpine.lock`. The bootstrap inputs have fixed SHA-256 digests.
+`tools/ubuntuvm/alpine.lock`. The bootstrap inputs have fixed SHA-256 digests.
 Ubuntu and Valve package updates are resolved by apt at setup time. Package
 license files are installed under `/usr/share/doc` inside the image. The
 proprietary Steam client updates itself from Valve on first use. No Steam
 client, system image, game or user library is included in the source tree.
+
+The optional Wine kit uses the same Ubuntu bootstrap in a separate VM.
+It installs [Wine](https://www.winehq.org/) (LGPL-2.1-or-later) with
+[32-bit](https://packages.ubuntu.com/noble/wine32) and
+[64-bit](https://packages.ubuntu.com/noble/wine64) support from Ubuntu,
+plus Xvfb, Openbox, Mesa, FreeType, fonts and the packages listed in
+`tools/winevm/packages`. See the installed packages' `/usr/share/doc`
+directories for copyright notices. Wine, Windows installers, third-party
+games and the user's drives are not distributed with the source.
 
 Bootable images additionally contain GRUB 2 (GPL 3 or later), built and shipped
 by the machine which runs `make iso` or `make disk`; its source is available from

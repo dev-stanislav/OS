@@ -1,0 +1,48 @@
+#!/bin/bash
+set -e
+export HOME=/home/player DISPLAY=:1 XDG_RUNTIME_DIR=/run/user/1000 XDG_CURRENT_DESKTOP=Openbox
+export PATH=/bin:/usr/bin:/sbin:/usr/sbin:/usr/games:/usr/local/bin
+export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe LP_NUM_THREADS=2 SDL_AUDIODRIVER=dummy
+export WINEPREFIX=/home/player/.wine WINEDEBUG=-all
+umask 077
+for option in $(cat /proc/cmdline); do
+    case "$option" in
+        display_id=*) display_id="${option#display_id=}" ;;
+    esac
+done
+[ "${#display_id}" = 32 ] || exit 1
+tcc -DUBUNTU /tmp/window.c -o /tmp/window -lX11 -lXfixes -lXdamage -lXtst -lturbojpeg
+Xvfb :1 -screen 0 1120x680x24 -dpi 96 -nolisten tcp -noreset +extension XTEST +extension GLX &
+for i in $(seq 1 100); do
+    if xset q >/dev/null 2>&1; then break; fi
+    sleep .1
+done
+xset s off
+xsetroot -solid '#18222f'
+openbox --config-file /tmp/openbox.xml &
+desktop=$!
+# All programs run as the unprivileged desktop user, on the private X
+# server, with only the prefix and a read-only installation medium.
+(
+    if [ ! -e "$WINEPREFIX/system.reg" ]; then wineboot -i; fi
+    if mountpoint -q /mnt; then
+        ln -sfn /mnt "$WINEPREFIX/dosdevices/d:"
+    fi
+    mode=desktop
+    for option in $(cat /proc/cmdline); do
+        case "$option" in
+            media=exe) mode=exe ;;
+            media=msi) mode=msi ;;
+            media=files) mode=files ;;
+        esac
+    done
+    case "$mode" in
+        exe) wine 'D:\Setup.exe' ;;
+        msi) wine msiexec /i 'D:\Setup.msi' ;;
+        files) wine explorer.exe 'D:\' ;;
+        *) wine explorer.exe 'C:\' ;;
+    esac
+) &
+/tmp/window "$display_id" "$desktop" || true
+timeout 6 wineboot -e || true
+timeout 3 wineserver -w || true

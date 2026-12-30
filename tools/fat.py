@@ -214,19 +214,27 @@ class Fat:
             run.append(cluster)
         return b"".join(data)
 
-    def _store(self, data):
-        """New clusters with these contents; returns the first (0 for nothing)."""
-        if not data:
+    def _store(self, length, read):
+        """Copy a file in bounded runs, including on fragmented media."""
+        if not length:
             return 0
-        clusters = self._allocate(-(-len(data) // self.cluster_size))
-        start = 0
-        for i in range(1, len(clusters) + 1):
-            if i < len(clusters) and clusters[i] == clusters[i - 1] + 1:
-                continue
-            piece = data[start * self.cluster_size:i * self.cluster_size]
-            size = (i - start) * self.cluster_size
-            self._write(self._place(clusters[start]), piece.ljust(size, b"\0"))
-            start = i
+        clusters = self._allocate(-(-length // self.cluster_size))
+        try:
+            start = 0
+            for i in range(1, len(clusters) + 1):
+                size = (i - start) * self.cluster_size
+                if i < len(clusters) and clusters[i] == clusters[i - 1] + 1 and size < 1 << 20:
+                    continue
+                offset = start * self.cluster_size
+                wanted = min(size, length - offset)
+                piece = read(offset, wanted)
+                if len(piece) != wanted:
+                    raise FatError("short source file")
+                self._write(self._place(clusters[start]), piece.ljust(size, b"\0"))
+                start = i
+        except Exception:
+            self._free(clusters[0])
+            raise
         return clusters[0]
 
     # Directories
@@ -375,7 +383,14 @@ class Fat:
     def write(self, path, data, mtime=None):
         """Create or replace a file.  The old contents stay valid until the entry
         points to the new ones."""
-        if len(data) > 0xFFFFFFFF:
+        self._write_file(path, len(data), lambda offset, size: data[offset:offset + size], mtime)
+
+    def write_stream(self, path, source, length, mtime=None):
+        """Read exactly length bytes from a regular file or an archive entry."""
+        self._write_file(path, length, lambda offset, size: source.read(size), mtime)
+
+    def _write_file(self, path, length, read, mtime):
+        if not 0 <= length <= 0xFFFFFFFF:
             raise FatError("%s is too large for FAT" % path)
         parent, _, name = path.strip("/").rpartition("/")
         first = self.make_dirs(parent)
@@ -383,15 +398,15 @@ class Fat:
         old = [e for e in self.entries(first) if e.name.casefold() == name.casefold()]
         if old and old[0].is_dir:
             raise FatError("%s is a directory" % path)
-        cluster = self._store(data)
+        cluster = self._store(length, read)
         if not old:
-            self._add(first, name, ARCHIVE, cluster, len(data), mtime)
+            self._add(first, name, ARCHIVE, cluster, length, mtime)
             return
         date, clock = fat_time(mtime)
         self.commit()                   # the new chain before the reference to it
         at = old[0].slots[-1]
         raw = bytearray(self._read(at, 32))
-        raw[18:32] = struct.pack("<HHHHHI", date, cluster >> 16, clock, date, cluster & 0xFFFF, len(data))
+        raw[18:32] = struct.pack("<HHHHHI", date, cluster >> 16, clock, date, cluster & 0xFFFF, length)
         self._write(at, bytes(raw))
         self._free(old[0].cluster)
 

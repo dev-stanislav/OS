@@ -657,6 +657,19 @@ def launch(executable, options, graphics=True):
                                                           disposable="-snapshot" in options))
             except (ImportError, OSError, RuntimeError, ValueError) as exc:
                 print("Steam unavailable.", exc, flush=True)
+        if (os.name == "nt" and os.environ.get("MINIOS_LINUX_APPS", "1") != "0"
+                and os.environ.get("MINIOS_WINE", "1") != "0"):
+            try:
+                if __package__:
+                    from . import wineview
+                else:
+                    import wineview
+                emulator = directory / "qemu-system-x86_64.exe"
+                if emulator.is_file() and wineview.ubuntukit.available(wineview.KIT):
+                    helpers.append(wineview.WineDriver(emulator, accelerated="whpx" in options,
+                                                        disposable="-snapshot" in options))
+            except (ImportError, OSError, RuntimeError, ValueError) as exc:
+                print("Wine unavailable.", exc, flush=True)
         for helper in helpers:
             line += " " + helper.option
         with subprocess.Popen([executable, *options, "-append", line]) as vm:

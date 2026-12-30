@@ -9,7 +9,7 @@ from unittest import mock
 from common import ToolTest
 import desktopkit
 import desktopview
-import steamkit
+import ubuntukit
 import steamview
 
 
@@ -22,15 +22,15 @@ def disk(size):
 
 class SteamKit(ToolTest):
     def test_inputs(self):
-        packages = desktopkit.packages(steamkit.SOURCE / "alpine.lock")
-        self.assertIn(steamkit.KERNEL, packages)
+        packages = desktopkit.packages(ubuntukit.SOURCE / "alpine.lock")
+        self.assertIn(ubuntukit.KERNEL, packages)
         self.assertIn("e2fsprogs", " ".join(packages))
-        for url, size, digest in {**steamkit.FILES, **packages}.values():
+        for url, size, digest in {**ubuntukit.FILES, **ubuntukit.STEAM, **packages}.values():
             self.assertTrue(url.startswith("https://"))
             self.assertLess(size, 50 << 20)
             self.assertRegex(digest, "^[0-9a-f]{64}$")
-        self.assertNotIn("library.qcow2", steamkit.ARTIFACTS)
-        self.assertNotIn(b"mkfs", steamkit.source("init"))
+        self.assertNotIn("library.qcow2", ubuntukit.ARTIFACTS)
+        self.assertNotIn(b"mkfs", ubuntukit.source("init"))
 
     def test_disks(self):
         folder = Path(self.directory)
@@ -57,22 +57,22 @@ class SteamKit(ToolTest):
         self.assertEqual(target.read_bytes(), disk(32))
         data = disk(32) + b"persistent data"
         target.write_bytes(data)
-        steamview.library(folder)
+        ubuntukit.library(folder)
         self.assertEqual(target.read_bytes(), data)
         for offset, value in ((8, 104), (16, 8), (72, 4)):
             bad = disk(32)
             struct.pack_into(">I" if offset == 16 else ">Q", bad, offset, value)
             target.write_bytes(bad)
             with self.assertRaises(OSError):
-                steamview.library(folder)
+                ubuntukit.library(folder)
             self.assertEqual(target.read_bytes(), bad)
         target.write_bytes(b"do not overwrite")
         with self.assertRaises(OSError):
-            steamview.library(folder)
+            ubuntukit.library(folder)
         self.assertEqual(target.read_bytes(), b"do not overwrite")
 
     def test_launch(self):
-        build = steamkit.builder("qemu", False)
+        build = ubuntukit.builder("qemu", False)
         run = steamview.command("qemu", 1248, "a" * 32, True, False)
         trial = steamview.command("qemu", 1248, "a" * 32, False, True)
         for args in (build, run, trial):
