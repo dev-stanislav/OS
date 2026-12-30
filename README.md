@@ -1,4 +1,20 @@
-# MiniOS
+# MiniOS Core · власне ядро
+
+Гілка `minios-core` містить власне ядро MiniOS, системні служби й оболонку Luma.
+В ISO для x86_64 завантажувач GRUB запускає ядро MiniOS напряму.
+Для виконання Codex CLI та ripgrep воно підтримує частину системних викликів Linux.
+
+**[Завантажити ISO Core для x86_64](https://github.com/dev-stanislav/OS/releases/download/core-v0.2.0-alpha.1/MiniOS-Core-0.2.0-alpha.1-x86_64.iso)** ·
+[SHA-256 та опис випуску](https://github.com/dev-stanislav/OS/releases/tag/core-v0.2.0-alpha.1) ·
+[Гілка Linux](https://github.com/dev-stanislav/OS/tree/minios-linux) ·
+[Спільна гілка main](https://github.com/dev-stanislav/OS/tree/main)
+
+1. Завантажте ISO через BIOS або UEFI з вимкненим Secure Boot і виберіть перший пункт GRUB.
+2. Введіть `user` як ім’я користувача та пароль. Натисніть **Win+R** і введіть `codex`.
+3. Збережіть потрібні файли перед вимкненням. Зміни в live-сеансі зберігаються в оперативній пам’яті.
+
+Для збірки цього образу виконайте `make -j3 ARCH=x86_64 MODE=release native-iso`.
+Результат з’явиться в `build/x86_64-release/minios-native.iso`.
 
 ## MiniOS Native · x86_64
 
