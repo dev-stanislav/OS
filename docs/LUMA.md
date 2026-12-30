@@ -92,6 +92,8 @@ python.exe -I -B -X utf8 tools\codexprojects.py --list
 python.exe -I -B -X utf8 tools\codexprojects.py --export Demo.zip --project Demo
 ```
 
+У папці `examples/ColorTool` є готовий проєкт мовою C. Перетягніть цю папку на **Codex Projects.cmd**, відкрийте `dev` і виберіть ColorTool. Команда `make check` компілює програму та запускає десять перевірок на Python. Спробуйте `./color 0091FF`, щоб побачити `rgb(0, 145, 255)`. Завершіть сеанс командою `exit`.
+
 Після оновлення старої копії MiniOS повторно запустіть **Setup Codex.cmd**, щоб додати інструменти та меню вибору до Linux. Інсталятор зберігає `workspace.img`.
 
 ## Програми Windows
