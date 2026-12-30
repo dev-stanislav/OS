@@ -4,7 +4,7 @@ import tempfile
 import time
 
 from tests.test_boot import power_off, tool
-from tests.test_gui import login, wait_app, wait_desktop
+from tests.test_gui import login, wait_app, wait_desktop, wait_pixel
 from tests.test_winexe import open_program, region
 
 KIND = 'gui'
@@ -40,7 +40,10 @@ def test_wingames(context):
             login(vm)
             vm.move(1120, 620)
             open_program(vm, 'arcadesetup.exe')
-            time.sleep(1)
+            # The process can exist before the first PE window is drawn.
+            # Wait for the setup title bar and the enabled Install button.
+            wait_pixel(vm, 408, 185, lambda r, g, b: r > 225 and g < 120 and b < 130)
+            wait_pixel(vm, 827, 473, lambda r, g, b: r < 35 and 90 < g < 150 and b > 220)
             vm.screenshot(os.path.join(context.out, 'winsetup-' + context.arch + '.png'))
             vm.key('ret')
             wait_color(vm, '4168df', minimum=900)
